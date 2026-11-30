@@ -272,8 +272,10 @@ REVOKE ALL ON FUNCTION public.meu_acesso() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.meu_acesso() TO authenticated;
 
 -- ── Login por e-mail (convites; service role) ───────────────
--- Só logins com e-mail confirmado: um cadastro não confirmado com o e-mail de outra
--- pessoa não pode ser ligado a uma clínica.
+-- auth_user_id_by_email: só logins com e-mail confirmado (um cadastro não confirmado com
+-- o e-mail de outra pessoa não pode ser ligado a uma clínica). Mantida para buscas que só
+-- aceitam conta confirmada; o fluxo de convite usa auth_user_by_email_any, logo abaixo.
+-- Não apagar.
 
 CREATE OR REPLACE FUNCTION public.auth_user_id_by_email(p_email TEXT)
 RETURNS UUID
@@ -352,8 +354,8 @@ CREATE TRIGGER clinic_users_guarda_dono
 -- A tela /register envia name e clinic_name em user_metadata. O convite do servidor
 -- cria o login com convite = 'true': esse login não ganha clínica (o servidor cria o
 -- vínculo em clinic_users). Qualquer um pode pôr convite = 'true' num cadastro público,
--- mas fica sem clínica e sem acesso; e auth_user_id_by_email só acha e-mail confirmado,
--- então um pré-cadastro não confirmado nunca é tratado como conta existente.
+-- mas fica sem clínica e sem acesso; e o convite (auth_user_by_email_any) só trata como
+-- conta existente um login confirmado: pré-cadastro não confirmado sem vínculo é apagado antes.
 
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
