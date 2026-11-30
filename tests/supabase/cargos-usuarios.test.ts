@@ -89,6 +89,13 @@ describe.each(['2026-11-29-cargos-usuarios.sql', 'schema.sql'])('%s', (file) => 
     expect(funcao(sql, 'auth_user_id_by_email')).toContain('AND email_confirmed_at IS NOT NULL')
   })
 
+  it('auth_user_by_email_any só para o servidor', () => {
+    expect(funcao(sql, 'auth_user_by_email_any')).toContain('RETURNS TABLE (id UUID, confirmed BOOLEAN)')
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.auth_user_by_email_any(text) FROM PUBLIC, anon, authenticated')
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.auth_user_by_email_any(text) TO service_role')
+    expect(sql).not.toMatch(/GRANT[^;]*auth_user_by_email_any[^;]*(authenticated|anon)/)
+  })
+
   it('funções de acesso liberadas para authenticated', () => {
     for (const f of ['meu_acesso()', 'clinicas_leitura(text[])', 'clinicas_escrita(text[])', 'nivel_efetivo(uuid, text)', 'user_clinic_ids()']) {
       expect(sql).toContain(`GRANT EXECUTE ON FUNCTION public.${f} TO authenticated`)

@@ -284,6 +284,22 @@ $fn$;
 REVOKE ALL ON FUNCTION public.auth_user_id_by_email(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.auth_user_id_by_email(text) TO service_role;
 
+-- Qualquer login com o e-mail, confirmado ou não (convites; service role). O servidor
+-- usa para achar pré-cadastros não confirmados: sem vínculo, são apagados antes do convite.
+
+CREATE OR REPLACE FUNCTION public.auth_user_by_email_any(p_email TEXT)
+RETURNS TABLE (id UUID, confirmed BOOLEAN)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT u.id, u.email_confirmed_at IS NOT NULL FROM auth.users u
+  WHERE lower(u.email) = lower(p_email)
+  LIMIT 1
+$fn$;
+REVOKE ALL ON FUNCTION public.auth_user_by_email_any(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.auth_user_by_email_any(text) TO service_role;
+
 -- ── Trava do último Dono ────────────────────────────────────
 -- Nenhuma alteração ou exclusão pode deixar a clínica sem um Dono ativo.
 -- Exclusão da própria clínica (cascata) passa.
