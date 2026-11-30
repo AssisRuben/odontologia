@@ -1,0 +1,84 @@
+# Roteiro de homologação: cargos e usuários
+
+Para quem vai testar: siga na ordem. Marque cada item. Se algo não bater, pare e anote o que apareceu na tela. Use só dados de teste (nomes e e-mails inventados, por exemplo `teste+dentista@exemplo.com`).
+
+O arquivo de SQL é `supabase/2026-11-29-cargos-usuarios.sql`. Ele só pode ser aplicado depois que o código desta etapa estiver no ar, e o dono pede para rodar na homologação **antes** de juntar o código (merge).
+
+## 0. Antes de começar
+
+- [ ] Confirmar que existe um backup recente do banco (Supabase > Database > Backups) e anotar a data.
+- [ ] No SQL Editor, listar as policies de storage e guardar o resultado:
+  `SELECT policyname FROM pg_policies WHERE schemaname = 'storage';`
+- [ ] Anotar quantos logins existem hoje (a tabela clinic_users ainda não existe): `select count(*) from professionals where user_id is not null;`. Este é o número de logins de antes.
+
+## 1. Configurar o e-mail e o endereço do convite (Supabase da homologação)
+
+- [ ] Em Authentication > URL Configuration, incluir em Redirect URLs: `https://homolog.sistemadental.com.br/definir-senha`.
+- [ ] Em Authentication > Email Templates > "Invite user", conferir que o texto está em português e que o link do botão aponta para o endereço do sistema.
+- [ ] (Antes da etapa de produção) incluir também `https://sistemadental.com.br/definir-senha` na produção, com o endereço de produção correto.
+
+## 2. Rodar o SQL
+
+- [ ] Abrir SQL Editor > New query, colar o arquivo inteiro e clicar em Run.
+- [ ] Se o arquivo parar com erro dizendo que há mais de um login em uma clínica (ou um login em mais de uma clínica), nada foi alterado. Leia a mensagem: ela diz o que fazer (deixar um só login por clínica, `professionals.user_id = NULL` nos demais), depois rode de novo.
+- [ ] Ler as mensagens (NOTICE) no resultado. Se aparecerem policies de storage com outros nomes, elas são só avisadas, não apagadas: anotar os nomes e avisar o desenvolvedor.
+- [ ] Rodar o mesmo arquivo uma segunda vez: deve terminar sem erro e sem criar Donos novos.
+- [ ] Conferir: `select count(*) from clinic_users;` deve ser igual ao número de logins de antes (item 0).
+- [ ] Conferir as policies de storage de novo, com a mesma consulta do item 0.
+- [ ] Depois deste arquivo, **não** rodar de novo estes SQLs antigos, porque recriam a função e as policies antigas: `2026-11-02-isolamento-por-clinica.sql`, `2026-11-02-whatsapp-automatico.sql`, `2026-11-04-cobranca-asaas.sql`, `2026-11-05-funil-orcamentos.sql`, `2026-11-05-livro-caixa.sql`.
+- [ ] No Supabase, tentar apagar (Authentication > Users) o login do único Dono de uma clínica de teste: deve falhar com o erro `ULTIMO_DONO`. É o esperado.
+
+## 3. Preparar os três logins de teste
+
+- [ ] Entrar como Dono da conta de teste. Menu completo, todos os cartões em Configurações (incluindo **Usuários** e **Cargos**).
+- [ ] Em Configurações > Cargos, conferir que existem Dono (Acesso total, sem lápis nem lixeira), Dentista e Recepcionista.
+- [ ] Em Configurações > Usuários, convidar `teste+dentista@exemplo.com` (nome "Dentista Teste", cargo Dentista, ligado a um profissional da agenda) e `teste+recepcao@exemplo.com` (nome "Recepção Teste", cargo Recepcionista).
+- [ ] Os dois ficam com situação "Convite enviado".
+
+## 4. O link do convite
+
+- [ ] Sem ninguém logado no navegador (janela anônima): abrir o link do e-mail do Dentista, definir uma senha e entrar. Deve cair em uma tela que o cargo permite.
+- [ ] Em um navegador onde **outro usuário já está logado** (por exemplo o Dono), abrir o link do convite da Recepção: deve criar a senha da Recepção, e **não** pode trocar a senha do usuário que já estava logado. Depois, conferir que o Dono ainda entra com a senha de antes.
+- [ ] Abrir um link já usado ou vencido: deve aparecer "Este link expirou". Em Usuários, **Reenviar convite** gera um novo.
+- [ ] Abrir `/definir-senha` sem link nenhum: também mostra "Este link expirou".
+
+## 5. Conferir cada cargo
+
+### Dono
+- [ ] Menu, barra de baixo e "Mais" completos; 10 cartões ou mais em Configurações; todas as abas e botões da ficha do paciente.
+
+### Dentista (`teste+dentista@exemplo.com`)
+- [ ] O menu não mostra Financeiro, Relatórios e Configurações.
+- [ ] Abrir `/financeiro` pelo endereço: aparece "Você não tem acesso a este módulo".
+- [ ] Abrir `/api/comissoes` no navegador, logado como Dentista: deve ser recusado (erro de acesso), sem mostrar dados.
+- [ ] Ficha do paciente: não há a aba Pagamentos; abrir `?aba=pagamentos` na ficha cai na Visão Geral.
+- [ ] Orçamentos: não aparecem "Cobrado", "Gerar cobrança" nem opção de link de pagamento no WhatsApp.
+- [ ] Mensagens e Convênios (só vê): as telas abrem, mas somem Enviar WhatsApp, Criar guia, lote e registrar pagamento.
+- [ ] Agenda e prontuário: consegue criar consulta, evolução e anamnese.
+- [ ] Relatórios: não abre (sem acesso).
+
+### Recepcionista (`teste+recepcao@exemplo.com`)
+- [ ] A ficha não tem as abas Anamneses, Tratamentos e Evoluções, nem o cartão "Últimas Evoluções".
+- [ ] Na Agenda, o popover da consulta não tem "Adicionar evolução".
+- [ ] Configurações mostra só Laboratórios, Mensagens, Convênios e Agente.
+- [ ] Em `/configuracoes/mensagens`, o horário fica desabilitado e não há botão Salvar.
+- [ ] Financeiro abre e permite lançar despesas e pagamentos.
+
+## 6. Usuários e cargos (como Dono)
+
+- [ ] Criar o cargo "Auxiliar" só com Estoque ("Vê e altera"). Convidar um terceiro e-mail de teste com esse cargo, abrir o link, definir senha: o menu mostra só Estoque.
+- [ ] Cargo que só tem Financeiro: ao entrar, cai em `/agenda` e é levado para `/financeiro`.
+- [ ] Cargo com tudo em "Não vê": aviso "Seu cargo ainda não tem acesso a nenhum módulo", com botão Sair.
+- [ ] Trocar o cargo e o profissional da agenda de um usuário; a pessoa vê a mudança ao recarregar.
+- [ ] Desativar um usuário: ele não entra mais (aviso de desativado). Reativar: volta a entrar.
+- [ ] Tentar apagar um cargo que tem usuário: o botão fica desabilitado. Apagar um cargo sem usuários: funciona.
+- [ ] Criar um cargo usando "Copiar de" Recepcionista: a grade vem preenchida igual.
+- [ ] Um login sem vínculo com nenhuma clínica entra e vê o aviso com "Configurações → Usuários".
+- [ ] Não é possível desativar nem trocar o cargo do único Dono.
+
+## 7. Produção (só com autorização do dono)
+
+- [ ] O dono autorizou por escrito (mensagem) a aplicar na produção.
+- [ ] Backup recente conferido (item 0) e Redirect URL de produção incluído (item 1).
+- [ ] Repetir os itens 0, 2 e 3 na produção. Conferir que a conta da clínica atual entra como **Dono** e vê tudo, e que os itens de menu e Configurações são os mesmos de antes.
+- [ ] Só então convidar a equipe real, um a um, em Configurações > Usuários.

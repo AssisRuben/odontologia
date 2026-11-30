@@ -15,6 +15,10 @@
 -- os outros em Configurações → Usuários. Só clínicas ainda sem nenhum vínculo em
 -- clinic_users são migradas; rodar de novo não cria Donos.
 --
+-- ATENÇÃO: depois deste arquivo, NÃO rode de novo os SQLs antigos 2026-11-02-isolamento-por-clinica.sql,
+-- 2026-11-02-whatsapp-automatico.sql, 2026-11-04-cobranca-asaas.sql, 2026-11-05-funil-orcamentos.sql
+-- e 2026-11-05-livro-caixa.sql: eles recriam a função e as policies antigas.
+--
 -- Como aplicar: Supabase Dashboard > SQL Editor > New query >
 -- cole este arquivo inteiro > Run. Pode rodar mais de uma vez.
 -- (Bancos novos criados com supabase/schema.sql já vêm assim.)
