@@ -55,20 +55,18 @@ describe.each(['2026-11-29-cargos-usuarios.sql', 'schema.sql'])('%s', (file) => 
     expect(corpo).not.toContain('FROM professionals WHERE user_id = auth.uid()')
   })
 
-  it('handle_new_user não cria clínica para convidado (invited_at, não user_metadata)', () => {
+  it('handle_new_user não cria clínica para convidado (convite no user_metadata)', () => {
     const corpo = funcao(sql, 'handle_new_user')
-    const releitura = corpo.indexOf('SELECT u.invited_at INTO v_invited_at FROM auth.users u WHERE u.id = NEW.id')
-    const convite = corpo.indexOf('v_invited_at IS NOT NULL')
-    expect(releitura).toBeGreaterThan(-1)
-    expect(convite).toBeGreaterThan(releitura)
+    const convite = corpo.indexOf("NEW.raw_user_meta_data->>'convite' = 'true'")
+    expect(convite).toBeGreaterThan(-1)
     expect(corpo.indexOf('INSERT INTO clinics')).toBeGreaterThan(convite)
-    expect(corpo).not.toContain("raw_user_meta_data->>'convite'")
     expect(corpo).toContain('seed_clinic_roles')
     expect(corpo).toContain('INSERT INTO clinic_users')
   })
 
-  it('gatilho de cadastro roda no fim da transação (o Supabase grava invited_at depois do INSERT)', () => {
-    expect(sql).toMatch(/CREATE CONSTRAINT TRIGGER on_auth_user_created\s+AFTER INSERT ON auth\.users\s+DEFERRABLE INITIALLY DEFERRED\s+FOR EACH ROW EXECUTE FUNCTION public\.handle_new_user\(\);/)
+  it('gatilho de cadastro é AFTER INSERT comum (não adiado)', () => {
+    expect(sql).toMatch(/CREATE TRIGGER on_auth_user_created\s+AFTER INSERT ON auth\.users\s+FOR EACH ROW EXECUTE FUNCTION public\.handle_new_user\(\);/)
+    expect(sql).not.toContain('CONSTRAINT TRIGGER on_auth_user_created')
   })
 
   it('migração só cria Dono em clínica ainda sem vínculos e explica como destravar', () => {

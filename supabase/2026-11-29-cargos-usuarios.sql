@@ -327,12 +327,11 @@ CREATE TRIGGER clinic_users_guarda_dono
   FOR EACH ROW EXECUTE FUNCTION public.clinic_users_guarda_dono();
 
 -- ── Cadastro: cria clínica + profissional + cargos + Dono ───
--- A tela /register envia name e clinic_name em user_metadata. Login criado por
--- convite (auth.users.invited_at, que o Supabase preenche só em inviteUserByEmail)
--- não ganha clínica: o servidor cria o vínculo em clinic_users. Não usar
--- user_metadata para isso: qualquer um pode preenchê-lo num cadastro público.
--- O Supabase grava invited_at num UPDATE logo depois do INSERT (mesma transação), por
--- isso o gatilho é adiado para o fim da transação e relê a linha de auth.users.
+-- A tela /register envia name e clinic_name em user_metadata. O convite do servidor
+-- cria o login com convite = 'true': esse login não ganha clínica (o servidor cria o
+-- vínculo em clinic_users). Qualquer um pode pôr convite = 'true' num cadastro público,
+-- mas fica sem clínica e sem acesso; e auth_user_id_by_email só acha e-mail confirmado,
+-- então um pré-cadastro não confirmado nunca é tratado como conta existente.
 
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
@@ -344,12 +343,10 @@ DECLARE
   new_prof_id   UUID;
   v_nome        TEXT;
   v_dono        UUID;
-  v_invited_at  TIMESTAMPTZ;
 BEGIN
-  SELECT u.invited_at INTO v_invited_at FROM auth.users u WHERE u.id = NEW.id;
-  IF NOT FOUND OR v_invited_at IS NOT NULL
+  IF NEW.raw_user_meta_data->>'convite' = 'true'
      OR EXISTS (SELECT 1 FROM clinic_users WHERE user_id = NEW.id) THEN
-    RETURN NULL;
+    RETURN NEW;
   END IF;
 
   v_nome := COALESCE(NULLIF(NEW.raw_user_meta_data->>'name', ''), NEW.email);
@@ -369,14 +366,13 @@ BEGIN
   INSERT INTO clinic_users (clinic_id, user_id, role_id, professional_id, name)
   VALUES (new_clinic_id, NEW.id, v_dono, new_prof_id, v_nome);
 
-  RETURN NULL;
+  RETURN NEW;
 END;
 $fn$;
 
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
-CREATE CONSTRAINT TRIGGER on_auth_user_created
+CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
-  DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
 COMMIT;
