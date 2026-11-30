@@ -34,6 +34,7 @@ import { ModalEnviarWhatsApp } from '@/components/mensagens/ModalEnviarWhatsApp'
 import ListaPagamentos from '@/components/pagamentos/ListaPagamentos'
 import { ModalNovaCobranca } from '@/components/pagamentos/ModalNovaCobranca'
 import { normalizePhone } from '@/lib/messaging/phone'
+import { abaPermitida, usePode } from '@/lib/acesso/tela'
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -111,7 +112,12 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
   const [waNotice, setWaNotice]       = useState(false)
   const [modalCobrancaOpen, setModalCobrancaOpen] = useState(false)
   const [treatRefresh, setTreatRefresh] = useState(0)
-  const { clinicId } = useClinicStore()
+  const { clinicId, permissoes, isOwner } = useClinicStore()
+  const editarPaciente = usePode('pacientes', 'write')
+  const verProntuario = usePode('prontuario', 'read')
+  const escreverProntuario = usePode('prontuario', 'write')
+  const cobrar = usePode('financeiro', 'write')
+  const enviarMensagem = usePode('mensagens', 'write')
   // Nova evolução pelo prontuário (sem consulta) e, se a IA sugerir retorno, a nova consulta.
   const [evolucaoAberta, setEvolucaoAberta] = useState(false)
   const [professionals, setProfessionals] = useState<Professional[]>([])
@@ -210,6 +216,9 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
     ? 'Paciente optou por não receber WhatsApp'
     : (normalizePhone(patient.whatsapp ?? null) ?? normalizePhone(patient.phone ?? null)) ? null : 'Sem WhatsApp válido'
   const patientCode = patient.id.replace(/-/g, '').slice(0, 6).toUpperCase()
+  // Abas que o cargo vê; se a pedida (?aba=) não está entre elas, abre a primeira.
+  const abas = permissoes === null ? [] : TABS.filter((t) => abaPermitida(t.id, permissoes, isOwner))
+  const aba: Tab | null = abas.some((t) => t.id === activeTab) ? activeTab : (abas[0]?.id ?? null)
 
   return (
     <div className="min-h-screen bg-porcelana">
@@ -269,44 +278,44 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
                       {tag}
                     </span>
                   ))}
-                  <button
+                  {editarPaciente && <button
                     onClick={() => setModalCatOpen(true)}
                     className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border border-dashed border-linha-forte text-tinta-3 hover:border-petroleo hover:text-petroleo transition-colors"
                   >
                     <Tag className="w-3 h-3" />
                     Categorizar
-                  </button>
+                  </button>}
                 </div>
               </div>
 
               {/* Ações */}
               <div className="flex items-center gap-2 shrink-0">
-                <button
+                {enviarMensagem && <button
                   onClick={() => setModalWaOpen(true)}
                   disabled={!!waDisabledHint}
                   title={waDisabledHint ?? undefined}
                   className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg border border-linha text-sm font-medium text-tinta-2 hover:bg-porcelana transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent">
                   <MessageCircle className="w-4 h-4 text-[#25D366]" />
                   <span className="hidden sm:inline">Enviar WhatsApp</span>
-                </button>
-                <button
+                </button>}
+                {editarPaciente && <button
                   onClick={() => setModalEditOpen(true)}
                   className="hidden sm:flex items-center gap-2 px-4 py-2 rounded-lg border border-linha text-sm font-medium text-tinta-2 hover:bg-porcelana transition-colors">
                   <Edit2 className="w-4 h-4" />
                   Editar
-                </button>
+                </button>}
               </div>
             </div>
           </div>
 
           {/* Tabs */}
           <div className="flex overflow-x-auto -mb-px mt-3 gap-0 scrollbar-hide">
-            {TABS.map((tab) => (
+            {abas.map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
                 className={`px-3 sm:px-4 py-3 text-xs sm:text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${
-                  activeTab === tab.id
+                  aba === tab.id
                     ? 'border-petroleo text-petroleo'
                     : 'border-transparent text-tinta-3 hover:text-tinta'
                 }`}
@@ -322,7 +331,7 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
 
         {/* ── Visão Geral ─────────────────────────────────────────────────── */}
-        {activeTab === 'visao-geral' && (
+        {aba === 'visao-geral' && (
           <div className="flex flex-col lg:flex-row gap-6">
             {/* Coluna esquerda */}
             <div className="lg:w-80 xl:w-96 shrink-0 space-y-4">
@@ -388,11 +397,11 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
                 />
               </div>
 
-              {/* Card Últimas Evoluções */}
-              <div className="bg-white rounded-xl border border-linha p-4 sm:p-5">
+              {/* Card Últimas Evoluções (só com acesso ao prontuário) */}
+              {verProntuario && <div className="bg-white rounded-xl border border-linha p-4 sm:p-5">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-sm font-semibold text-tinta">Últimas Evoluções</h3>
-                  <button
+                  {escreverProntuario && <button
                     type="button"
                     onClick={() => setEvolucaoAberta(true)}
                     disabled={!clinicId}
@@ -400,7 +409,7 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Adicionar
-                  </button>
+                  </button>}
                 </div>
 
                 {lastEvolutions.length === 0 ? (
@@ -412,18 +421,18 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
                     ))}
                   </div>
                 )}
-              </div>
+              </div>}
             </div>
           </div>
         )}
 
         {/* ── Consultas ───────────────────────────────────────────────────── */}
-        {activeTab === 'consultas' && (
+        {aba === 'consultas' && (
           <TabConsultas consultas={appointments} evolucoes={evolutions} />
         )}
 
         {/* ── Tratamentos ─────────────────────────────────────────────────── */}
-        {activeTab === 'tratamentos' && clinicId && (
+        {aba === 'tratamentos' && clinicId && (
           <TabTratamentos
             patientId={patient.id}
             clinicId={clinicId}
@@ -432,22 +441,24 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
         )}
 
         {/* ── Próteses ────────────────────────────────────────────────────── */}
-        {activeTab === 'proteses' && clinicId && (
+        {aba === 'proteses' && clinicId && (
           <TabProteses patient={{ id: patient.id, name: patient.name }} />
         )}
 
         {/* ── Pagamentos ──────────────────────────────────────────────────── */}
-        {activeTab === 'pagamentos' && (
+        {aba === 'pagamentos' && (
           <>
           <div className="bg-white rounded-xl border border-linha overflow-hidden">
             <div className="px-5 py-4 border-b border-linha flex items-center justify-between">
               <h3 className="text-sm font-semibold text-tinta">Pagamentos</h3>
               <div className="flex items-center gap-3">
                 <span className="text-xs text-tinta-3">{payments.length} lançamento(s)</span>
-                <button onClick={() => setModalCobrancaOpen(true)}
-                  className="flex items-center gap-1.5 px-3 h-8 bg-petroleo text-white text-xs font-medium rounded-lg hover:bg-petroleo-escuro transition-colors">
-                  <Plus className="w-3.5 h-3.5" /> Nova cobrança
-                </button>
+                {cobrar && (
+                  <button onClick={() => setModalCobrancaOpen(true)}
+                    className="flex items-center gap-1.5 px-3 h-8 bg-petroleo text-white text-xs font-medium rounded-lg hover:bg-petroleo-escuro transition-colors">
+                    <Plus className="w-3.5 h-3.5" /> Nova cobrança
+                  </button>
+                )}
               </div>
             </div>
             <ListaPagamentos payments={payments} invoices={invoices} onChanged={reloadPayments} />
@@ -467,22 +478,24 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
         )}
 
         {/* ── Evoluções ───────────────────────────────────────────────────── */}
-        {activeTab === 'evolucoes' && (
+        {aba === 'evolucoes' && (
           <div className="space-y-3">
             <div className="bg-white rounded-xl border border-linha px-5 py-3.5 flex items-center justify-between gap-3">
               <h3 className="text-sm font-semibold text-tinta">
                 Evoluções
                 {evolutions.length > 0 && <span className="ml-1.5 font-normal text-tinta-4">{evolutions.length}</span>}
               </h3>
-              <button
-                type="button"
-                onClick={() => setEvolucaoAberta(true)}
-                disabled={!clinicId}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-petroleo text-white text-xs font-medium hover:bg-petroleo-escuro transition-colors disabled:opacity-50"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Nova evolução
-              </button>
+              {escreverProntuario && (
+                <button
+                  type="button"
+                  onClick={() => setEvolucaoAberta(true)}
+                  disabled={!clinicId}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-petroleo text-white text-xs font-medium hover:bg-petroleo-escuro transition-colors disabled:opacity-50"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Nova evolução
+                </button>
+              )}
             </div>
             {evolutions.length === 0 ? (
               <div className="bg-white rounded-xl border border-linha flex items-center justify-center h-40 text-sm text-tinta-4">
@@ -497,17 +510,17 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
         )}
 
         {/* ── Anamneses ───────────────────────────────────────────────────── */}
-        {activeTab === 'anamneses' && clinicId && (
+        {aba === 'anamneses' && clinicId && (
           <TabAnamneses patientId={patient.id} clinicId={clinicId} />
         )}
 
         {/* ── Orçamentos ──────────────────────────────────────────────────── */}
-        {activeTab === 'orcamentos' && clinicId && (
+        {aba === 'orcamentos' && clinicId && (
           <TabOrcamentos patientId={patient.id} clinicId={clinicId} patient={patient} />
         )}
 
         {/* ── Documentos ──────────────────────────────────────────────────── */}
-        {activeTab === 'documentos' && clinicId && (
+        {aba === 'documentos' && clinicId && (
           <TabDocumentos patientId={patient.id} clinicId={clinicId} />
         )}
       </div>

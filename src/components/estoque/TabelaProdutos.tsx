@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import { MoreHorizontal } from 'lucide-react'
 import type { InventoryItem } from '@/types'
 import { useMenuAncorado } from '@/lib/ui/useMenuAncorado'
@@ -86,6 +87,9 @@ function Menu({ item, onAcao }: { item: InventoryItem; onAcao: Props['onAcao'] }
 
 function Botoes({ item, onAcao }: { item: InventoryItem; onAcao: Props['onAcao'] }) {
   const btn = 'px-2.5 py-1.5 rounded-lg border border-linha text-xs font-medium text-tinta hover:bg-porcelana-2'
+  // Quem só vê o estoque não tem entrada, saída nem edição.
+  const podeEscrever = usePode('estoque', 'write')
+  if (!podeEscrever) return null
   return (
     <div className="flex items-center justify-end gap-1.5">
       {item.active && <button className={btn} onClick={() => onAcao('entrada', item)}>Entrada</button>}

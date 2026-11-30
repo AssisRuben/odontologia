@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import { Printer, X } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
 import { todayYmd } from '@/lib/messaging/time'
@@ -74,6 +75,7 @@ function agrupar(itens: ItemLote[]) {
 }
 
 export function AbaLotes({ loteInicial }: { loteInicial: string | null }) {
+  const podeEscrever = usePode('convenios', 'write')
   const [lotes, setLotes] = useState<Lote[] | null>(null)
   const [erro, setErro] = useState('')
   const [aberto, setAberto] = useState<string | null>(loteInicial)
@@ -272,7 +274,7 @@ export function AbaLotes({ loteInicial }: { loteInicial: string | null }) {
                             </span>
                           )}
                           <span className="text-tinta w-24 text-right">{formatCurrency(i.value)}</span>
-                          {!enviado && (
+                          {!enviado && podeEscrever && (
                             <button
                               type="button"
                               onClick={() => tirar(l, i)}
@@ -296,7 +298,7 @@ export function AbaLotes({ loteInicial }: { loteInicial: string | null }) {
                     >
                       <Printer className="w-4 h-4" /> Imprimir
                     </button>
-                    {!enviado && (
+                    {!enviado && podeEscrever && (
                       <button
                         type="button"
                         onClick={() => setEnviando(l)}
@@ -306,7 +308,7 @@ export function AbaLotes({ loteInicial }: { loteInicial: string | null }) {
                         Marcar como enviado
                       </button>
                     )}
-                    {l.status === 'enviado' && (
+                    {l.status === 'enviado' && podeEscrever && (
                       <button
                         type="button"
                         onClick={() => setPagando(l)}

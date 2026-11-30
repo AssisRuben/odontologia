@@ -13,6 +13,7 @@ import { aplicarSituacao, lerSituacao, opcoesSituacao, valorDaSituacao, type Val
 import type { Appointment, AppointmentStatus } from '@/types'
 import { createClient } from '@/lib/supabase/client'
 import type { WhatsAppIndicator } from './useWhatsAppStatus'
+import { usePode } from '@/lib/acesso/tela'
 
 interface PopoverConsultaProps {
   appointment: Appointment
@@ -32,6 +33,9 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
   const status: AppointmentStatus = lerSituacao(situacao).status
   const [salvando, setSalvando] = useState(false)
   const [erroStatus, setErroStatus] = useState('')
+  const editarAgenda = usePode('agenda', 'write')
+  const escreverProntuario = usePode('prontuario', 'write')
+  const verPaciente = usePode('pacientes', 'read')
 
   // Muda a situação na hora; se o banco recusar, volta a anterior e avisa.
   async function mudarStatus(novo: ValorSituacao) {
@@ -110,7 +114,7 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
                 <span className="sr-only">Situação da consulta</span>
                 <select
                   value={situacao}
-                  disabled={salvando}
+                  disabled={salvando || !editarAgenda}
                   onChange={(e) => mudarStatus(e.target.value as ValorSituacao)}
                   title="Mudar situação"
                   className="appearance-none cursor-pointer bg-transparent pl-2 pr-6 py-0.5 rounded-full text-xs font-semibold text-current focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current disabled:cursor-wait disabled:opacity-60"
@@ -124,7 +128,7 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
             </div>
             {erroStatus && <p role="alert" className="mb-1 text-xs text-red-600">{erroStatus}</p>}
             <h3 className="text-sm font-bold text-tinta leading-snug break-words">
-              {apt.patient_id ? (
+              {apt.patient_id && verPaciente ? (
                 <Link
                   href={`/pacientes/${apt.patient_id}`}
                   onClick={onClose}
@@ -212,7 +216,7 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
               <CheckCircle2 className="w-3.5 h-3.5" />
               Consulta confirmada
             </div>
-          ) : status === 'scheduled' ? (
+          ) : status === 'scheduled' && editarAgenda ? (
             <button
               onClick={() => mudarStatus('confirmed')}
               disabled={salvando}
@@ -223,15 +227,17 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
             </button>
           ) : null}
 
-          <button
-            onClick={() => { onClose(); onAddEvolucao() }}
-            className="w-full flex items-center justify-center gap-1.5 h-8 rounded-lg bg-[#10B981] text-white text-xs font-medium hover:bg-[#059669] transition-colors"
-          >
-            <ClipboardPlus className="w-3.5 h-3.5" />
-            Adicionar evolução
-          </button>
+          {escreverProntuario && (
+            <button
+              onClick={() => { onClose(); onAddEvolucao() }}
+              className="w-full flex items-center justify-center gap-1.5 h-8 rounded-lg bg-[#10B981] text-white text-xs font-medium hover:bg-[#059669] transition-colors"
+            >
+              <ClipboardPlus className="w-3.5 h-3.5" />
+              Adicionar evolução
+            </button>
+          )}
           <div className="flex gap-2">
-            {apt.patient_id && (
+            {apt.patient_id && verPaciente && (
               <Link
                 href={`/pacientes/${apt.patient_id}`}
                 onClick={onClose}
@@ -241,13 +247,15 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
                 Prontuário
               </Link>
             )}
-            <button
-              onClick={() => { onClose(); onEdit(aplicarSituacao(apt, situacao)) }}
-              className="flex-1 flex items-center justify-center gap-1.5 h-8 rounded-lg bg-[#F59E0B] text-white text-xs font-medium hover:bg-[#D97706] transition-colors"
-            >
-              <Edit2 className="w-3.5 h-3.5" />
-              Editar
-            </button>
+            {editarAgenda && (
+              <button
+                onClick={() => { onClose(); onEdit(aplicarSituacao(apt, situacao)) }}
+                className="flex-1 flex items-center justify-center gap-1.5 h-8 rounded-lg bg-[#F59E0B] text-white text-xs font-medium hover:bg-[#D97706] transition-colors"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+                Editar
+              </button>
+            )}
           </div>
         </div>
       </div>

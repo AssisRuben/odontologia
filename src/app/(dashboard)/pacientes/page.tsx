@@ -7,6 +7,7 @@ import { format, parseISO } from 'date-fns'
 import { createClient } from '@/lib/supabase/client'
 import { lerTudo } from '@/lib/supabase/lerTudo'
 import { useClinicStore } from '@/store/clinicStore'
+import { usePode } from '@/lib/acesso/tela'
 import { getInitials, formatPhone } from '@/lib/utils'
 import { aniversariantesDoMes, estadoDaLista, retornosPendentes } from '@/lib/pacientes/listas'
 import type { Patient } from '@/types'
@@ -42,6 +43,7 @@ async function carregarConsultas(clinicId: string): Promise<ConsultaResumo[]> {
 
 export default function PacientesPage() {
   const { clinicId, loading: clinicLoading } = useClinicStore()
+  const podeEscrever = usePode('pacientes', 'write')
   const [patients, setPatients] = useState<Patient[]>([])
   const [search, setSearch] = useState('')
   const [activeTab, setActiveTab] = useState<Tab>('buscar')
@@ -124,14 +126,16 @@ export default function PacientesPage() {
     <div className="h-[calc(100vh-56px)] flex flex-col">
       <div className="px-4 sm:px-6 pt-4 sm:pt-6 pb-3 flex items-center justify-between gap-3">
         <h1 className="text-2xl sm:text-[26px] font-semibold text-tinta leading-tight">Pacientes</h1>
-        <button
-          onClick={() => setShowForm(true)}
-          className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-petroleo text-white rounded-lg text-sm font-medium hover:bg-petroleo-escuro transition-colors shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span className="hidden sm:inline">Cadastrar paciente</span>
-          <span className="sm:hidden">Novo</span>
-        </button>
+        {podeEscrever && (
+          <button
+            onClick={() => setShowForm(true)}
+            className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-petroleo text-white rounded-lg text-sm font-medium hover:bg-petroleo-escuro transition-colors shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span className="hidden sm:inline">Cadastrar paciente</span>
+            <span className="sm:hidden">Novo</span>
+          </button>
+        )}
       </div>
 
       <div className="border-b border-linha px-2 sm:px-6 overflow-x-auto">
@@ -190,7 +194,7 @@ export default function PacientesPage() {
                 : activeTab === 'retornos' ? 'Nenhum paciente com retorno pendente'
                 : 'Nenhum paciente encontrado'}
             </p>
-            {activeTab === 'buscar' && !q && (
+            {activeTab === 'buscar' && !q && podeEscrever && (
               <button onClick={() => setShowForm(true)} className="text-sm text-petroleo font-medium hover:underline">
                 Cadastrar primeiro paciente
               </button>
