@@ -13,7 +13,7 @@ O arquivo de SQL é `supabase/2026-11-29-cargos-usuarios.sql`. Em cada ambiente 
 - [ ] Confirmar que existe um backup recente do banco (Supabase > Database > Backups) e anotar a data.
 - [ ] No SQL Editor, listar as policies de storage e guardar o resultado:
   `SELECT policyname FROM pg_policies WHERE schemaname = 'storage';`
-- [ ] Anotar quantos logins existem hoje (a tabela clinic_users ainda não existe): `select count(*) from professionals where user_id is not null;`. Este é o número de logins de antes.
+- [ ] Anotar quantos logins existem hoje (a tabela clinic_users ainda não existe): `select count(DISTINCT user_id) from professionals where user_id is not null;`. Este é o número de logins de antes.
 
 ## 1. Configurar o e-mail e o endereço do convite (Supabase da homologação)
 
@@ -45,6 +45,8 @@ O arquivo de SQL é `supabase/2026-11-29-cargos-usuarios.sql`. Em cada ambiente 
 - [ ] Em um navegador onde **outro usuário já está logado** (por exemplo o Dono), abrir o link do convite da Recepção: deve criar a senha da Recepção, e **não** pode trocar a senha do usuário que já estava logado. Depois, conferir que o Dono ainda entra com a senha de antes.
 - [ ] Abrir um link já usado ou vencido: deve aparecer "Este link expirou". Em Usuários, **Reenviar convite** gera um novo.
 - [ ] Abrir `/definir-senha` sem link nenhum: também mostra "Este link expirou".
+- [ ] Para um usuário que já entrou (ou abriu o link e fechou sem definir a senha), a linha dele em Usuários mostra **Enviar link de senha**: o aviso diz "Link enviado para" e o e-mail; o link leva a **Definir senha**. A sua própria linha não tem esse botão.
+- [ ] Depois de definir a senha por um link, a barra de endereço não mostra mais `#access_token=...`.
 
 ## 5. Conferir cada cargo
 
@@ -52,7 +54,8 @@ O arquivo de SQL é `supabase/2026-11-29-cargos-usuarios.sql`. Em cada ambiente 
 - [ ] Menu, barra de baixo e "Mais" completos; todos os cartões em Configurações (Configurações da clínica, Gestão de profissionais, Usuários, Cargos, Taxas de maquininhas, Laboratórios de prótese, Configurações de mensagens, Gestão de convênios, Modelos de anamnese, Pagamentos, Inteligência artificial e Agente do WhatsApp); todas as abas e botões da ficha do paciente.
 
 ### Dentista (`teste+dentista@exemplo.com`)
-- [ ] O menu não mostra Financeiro, Relatórios e Configurações.
+- [ ] O menu não mostra Financeiro e Relatórios. Configurações aparece, só com os cartões Laboratórios de prótese, Configurações de mensagens e Gestão de convênios.
+- [ ] Em Configurações > Gestão de convênios e Configurações de mensagens (só vê): as telas abrem para leitura, sem Adicionar, Excluir, Salvar operadora, Desativar nem botões de conectar. Em Laboratórios de prótese (vê e altera) dá para adicionar e editar.
 - [ ] Abrir `/financeiro` pelo endereço: aparece "Você não tem acesso a este módulo".
 - [ ] Abrir `/api/comissoes` no navegador, logado como Dentista: deve ser recusado (erro de acesso), sem mostrar dados.
 - [ ] Ficha do paciente: não há a aba Pagamentos; abrir `?aba=pagamentos` na ficha cai na Visão Geral.
@@ -75,6 +78,7 @@ O arquivo de SQL é `supabase/2026-11-29-cargos-usuarios.sql`. Em cada ambiente 
 - [ ] Cargo com tudo em "Não vê": aviso "Seu cargo ainda não tem acesso a nenhum módulo", com botão Sair.
 - [ ] Trocar o cargo e o profissional da agenda de um usuário; a pessoa vê a mudança ao recarregar.
 - [ ] Desativar um usuário: ele não entra mais (aviso de desativado). Reativar: volta a entrar.
+- [ ] Dar o cargo Dono a outro usuário de teste e depois voltar o cargo dele para Recepcionista: funciona. A sua própria linha fica sem caixas de escolha nem Desativar.
 - [ ] Tentar apagar um cargo que tem usuário: o botão fica desabilitado. Apagar um cargo sem usuários: funciona.
 - [ ] Criar um cargo usando "Copiar de" Recepcionista: a grade vem preenchida igual.
 - [ ] Um login sem vínculo com nenhuma clínica entra e vê o aviso com "Configurações → Usuários".
