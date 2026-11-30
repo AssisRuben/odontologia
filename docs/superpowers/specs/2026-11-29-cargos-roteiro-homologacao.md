@@ -2,7 +2,11 @@
 
 Para quem vai testar: siga na ordem. Marque cada item. Se algo não bater, pare e anote o que apareceu na tela. Use só dados de teste (nomes e e-mails inventados, por exemplo `teste+dentista@exemplo.com`).
 
-O arquivo de SQL é `supabase/2026-11-29-cargos-usuarios.sql`. Ele só pode ser aplicado depois que o código desta etapa estiver no ar, e o dono pede para rodar na homologação **antes** de juntar o código (merge).
+O arquivo de SQL é `supabase/2026-11-29-cargos-usuarios.sql`. Em cada ambiente a ordem é: **primeiro o SQL, depois o merge e o deploy do código**. Isso é seguro porque o código antigo continua funcionando depois do SQL: os logins existentes viram Dono com todos os módulos, `professionals.user_id` é mantido e o cadastro novo também cria o Dono.
+
+**Homologação:** (1) backup e conferências (item 0); (2) rodar o SQL na homologação (item 2); (3) fazer o merge do PR na `develop`; (4) aguardar o deploy da homologação; (5) testes (itens 3 a 6).
+
+**Produção (só com autorização do dono e backup conferido):** (1) conferências; (2) rodar o SQL na produção; (3) PR `develop` para `main` e merge; (4) aguardar o deploy; (5) conferências na produção (item 7).
 
 ## 0. Antes de começar
 
@@ -23,10 +27,10 @@ O arquivo de SQL é `supabase/2026-11-29-cargos-usuarios.sql`. Ele só pode ser 
 - [ ] Se o arquivo parar com erro dizendo que há mais de um login em uma clínica (ou um login em mais de uma clínica), nada foi alterado. Leia a mensagem: ela diz o que fazer (deixar um só login por clínica, `professionals.user_id = NULL` nos demais), depois rode de novo.
 - [ ] Ler as mensagens (NOTICE) no resultado. Se aparecerem policies de storage com outros nomes, elas são só avisadas, não apagadas: anotar os nomes e avisar o desenvolvedor.
 - [ ] Rodar o mesmo arquivo uma segunda vez: deve terminar sem erro e sem criar Donos novos.
-- [ ] Conferir: `select count(*) from clinic_users;` deve ser igual ao número de logins de antes (item 0).
+- [ ] Se o pré-check passou, conferir: `select count(*) from clinic_users;` deve ser igual ao número de logins de antes (item 0).
 - [ ] Conferir as policies de storage de novo, com a mesma consulta do item 0.
 - [ ] Depois deste arquivo, **não** rodar de novo estes SQLs antigos, porque recriam a função e as policies antigas: `2026-11-02-isolamento-por-clinica.sql`, `2026-11-02-whatsapp-automatico.sql`, `2026-11-04-cobranca-asaas.sql`, `2026-11-05-funil-orcamentos.sql`, `2026-11-05-livro-caixa.sql`.
-- [ ] No Supabase, tentar apagar (Authentication > Users) o login do único Dono de uma clínica de teste: deve falhar com o erro `ULTIMO_DONO`. É o esperado.
+- [ ] **SÓ NA HOMOLOGAÇÃO, com uma clínica de teste. NUNCA NA PRODUÇÃO.** No Supabase, tentar apagar (Authentication > Users) o login do único Dono dessa clínica de teste: deve falhar com o erro `ULTIMO_DONO`. É o esperado.
 
 ## 3. Preparar os três logins de teste
 
@@ -45,7 +49,7 @@ O arquivo de SQL é `supabase/2026-11-29-cargos-usuarios.sql`. Ele só pode ser 
 ## 5. Conferir cada cargo
 
 ### Dono
-- [ ] Menu, barra de baixo e "Mais" completos; 10 cartões ou mais em Configurações; todas as abas e botões da ficha do paciente.
+- [ ] Menu, barra de baixo e "Mais" completos; todos os cartões em Configurações (Configurações da clínica, Gestão de profissionais, Usuários, Cargos, Taxas de maquininhas, Laboratórios de prótese, Configurações de mensagens, Gestão de convênios, Modelos de anamnese, Pagamentos, Inteligência artificial e Agente do WhatsApp); todas as abas e botões da ficha do paciente.
 
 ### Dentista (`teste+dentista@exemplo.com`)
 - [ ] O menu não mostra Financeiro, Relatórios e Configurações.
@@ -80,5 +84,5 @@ O arquivo de SQL é `supabase/2026-11-29-cargos-usuarios.sql`. Ele só pode ser 
 
 - [ ] O dono autorizou por escrito (mensagem) a aplicar na produção.
 - [ ] Backup recente conferido (item 0) e Redirect URL de produção incluído (item 1).
-- [ ] Repetir os itens 0, 2 e 3 na produção. Conferir que a conta da clínica atual entra como **Dono** e vê tudo, e que os itens de menu e Configurações são os mesmos de antes.
+- [ ] Repetir na produção **somente** estes passos: do item 0 (backup e consultas, contagem de logins); do item 2 (rodar o SQL, ler NOTICEs, rodar de novo, conferir contagem e policies). **Não** repetir o teste do `ULTIMO_DONO` (apagar login) nem criar usuários ou cargos de teste. Depois do deploy, entrar com a conta da clínica atual: deve entrar como **Dono** e ver tudo, com menu e Configurações iguais aos de antes.
 - [ ] Só então convidar a equipe real, um a um, em Configurações > Usuários.
