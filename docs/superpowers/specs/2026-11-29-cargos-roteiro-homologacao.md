@@ -10,6 +10,7 @@ O arquivo de SQL é `supabase/2026-11-29-cargos-usuarios.sql`. Em cada ambiente 
 
 ## 0. Antes de começar
 
+- [ ] (Desenvolvedor) Na branch, rodar `npm run test:rls`: testa o SQL num banco em memória (banco novo, arquivo da migração duas vezes e o schema antigo) e precisa terminar com `0 falha(s)`.
 - [ ] Confirmar que existe um backup recente do banco (Supabase > Database > Backups) e anotar a data.
 - [ ] No SQL Editor, listar as policies de storage e guardar o resultado:
   `SELECT policyname FROM pg_policies WHERE schemaname = 'storage';`
