@@ -15,7 +15,7 @@ async function readJson(req: NextRequest): Promise<Record<string, unknown>> {
 }
 
 export async function GET() {
-  return withClinic('conexao GET', async ({ clinicId, admin }) => ({
+  return withClinic('conexao GET', { modulo: 'configuracoes', nivel: 'read' }, async ({ clinicId, admin }) => ({
     status: 200,
     body: await getAiView(clinicId, createAiDeps(admin), new Date()),
   }))
@@ -23,7 +23,7 @@ export async function GET() {
 
 export async function PUT(req: NextRequest) {
   const input = await readJson(req)
-  return withClinic('conexao PUT', async ({ clinicId, admin }) => {
+  return withClinic('conexao PUT', { modulo: 'configuracoes', nivel: 'write' }, async ({ clinicId, admin }) => {
     const r = await saveAiConnection(clinicId, input, createAiDeps(admin))
     if (!r.ok) return { status: r.status, body: { error: r.error } }
     return { status: 200, body: { ok: true } }
@@ -31,7 +31,7 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE() {
-  return withClinic('conexao DELETE', async ({ clinicId, admin }) => {
+  return withClinic('conexao DELETE', { modulo: 'configuracoes', nivel: 'write' }, async ({ clinicId, admin }) => {
     await createAiDeps(admin).remove(clinicId)
     return { status: 200, body: { ok: true } }
   })

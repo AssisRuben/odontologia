@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
   const paciente = req.nextUrl.searchParams.get('paciente')
-  return withClinic('tratamentos pendentes', async ({ clinicId, admin }) => {
+  return withClinic('tratamentos pendentes', { modulo: 'estoque', nivel: 'read' }, async ({ clinicId, admin }) => {
     if (!paciente || !isUuid(paciente)) return { status: 422, body: { error: 'Paciente inválido' } }
     return { status: 200, body: { ids: await createKitsRepo(admin).pendentes(clinicId, paciente) } }
   })

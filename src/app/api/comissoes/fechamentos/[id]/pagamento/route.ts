@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest, ctx: RouteContext<'/api/comissoes/fechamentos/[id]/pagamento'>) {
   const { id } = await ctx.params
-  return withClinic('comissoes pagamento POST', async ({ clinicId, admin }) => {
+  return withClinic('comissoes pagamento POST', { modulo: 'financeiro', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 422, body: { error: 'Identificador inválido' } }
     const v = validarPagamentoComissao(await req.json().catch(() => null))
     if (!v.ok) return { status: v.status, body: { error: v.error } }
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<'/api/comissoes/f
 
 export async function DELETE(_req: NextRequest, ctx: RouteContext<'/api/comissoes/fechamentos/[id]/pagamento'>) {
   const { id } = await ctx.params
-  return withClinic('comissoes pagamento DELETE', async ({ clinicId, admin }) => {
+  return withClinic('comissoes pagamento DELETE', { modulo: 'financeiro', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 422, body: { error: 'Identificador inválido' } }
     try {
       await createComissoesRepo(admin).desfazerPagamento(clinicId, id)

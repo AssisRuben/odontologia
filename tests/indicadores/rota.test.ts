@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fakeAdmin, type Query } from '../fakeSupabase'
+import { acessoFalso } from '../acessoFalso'
+import { CARGOS_PRONTOS } from '@/lib/acesso/cargosProntos'
 
 const CLINIC = '00000000-0000-4000-8000-0000000000c1'
 const PROF = '11111111-1111-4111-8111-111111111111'
@@ -7,9 +9,10 @@ const PAC = '22222222-2222-4222-8222-222222222222'
 
 let resolver: (q: Query, i: number) => unknown = () => ({ data: null, error: null })
 let queriesVistas: Query[] = []
+let acessoAtual: () => ReturnType<typeof acessoFalso> = () => acessoFalso({ clinicId: CLINIC })
 
 vi.mock('@/lib/auth/currentClinic', () => ({
-  getCurrentClinic: async () => ({ clinicId: CLINIC, userId: 'u1' }),
+  getAcesso: async () => acessoAtual(),
 }))
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () =>
@@ -49,6 +52,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-11-08T15:00:00Z'))
   queriesVistas = []
+  acessoAtual = () => acessoFalso({ clinicId: CLINIC })
   cenario()
 })
 afterEach(() => vi.useRealTimers())
@@ -115,6 +119,20 @@ describe('GET /api/indicadores', () => {
     for (const q of queriesVistas) {
       expect(q.calls.some((c) => c[0] === 'eq' && c[1] === 'clinic_id' && c[2] === CLINIC)).toBe(true)
     }
+  })
+
+  it('sem leitura de financeiro o corpo não traz o bloco financeiro', async () => {
+    const dentista = CARGOS_PRONTOS.find((c) => c.nome === 'Dentista')!.permissoes
+    acessoAtual = () =>
+      acessoFalso({ clinicId: CLINIC, isOwner: false, permissoes: { ...dentista, relatorios: 'read' } })
+    const r = await GET(get('?mes=2026-10'))
+    expect(r.status).toBe(200)
+    expect(await r.json()).not.toHaveProperty('financeiro')
+  })
+
+  it('com financeiro o bloco financeiro vem no corpo', async () => {
+    const b = await (await GET(get('?mes=2026-10'))).json()
+    expect(b).toHaveProperty('financeiro')
   })
 
   it('limites da janela de 6 meses', async () => {

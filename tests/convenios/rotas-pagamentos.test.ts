@@ -12,7 +12,7 @@ let queriesVistas: Query[] = []
 const rpc = vi.fn()
 
 vi.mock('@/lib/auth/currentClinic', () => ({
-  getCurrentClinic: async () => ({ clinicId: CLINIC, userId: 'u1' }),
+  getAcesso: async () => (await import('../acessoFalso')).acessoFalso({ clinicId: CLINIC }),
 }))
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => {

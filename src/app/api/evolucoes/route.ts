@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
   } catch {
     body = null
   }
-  return withClinic('evolucoes', async ({ clinicId, admin }) => {
+  return withClinic('evolucoes', { modulo: 'prontuario', nivel: 'write' }, async ({ clinicId, admin }) => {
     const p = parseSalvarEvolucao(body)
     if (!p.ok) return { status: p.status, body: { error: p.error } }
     return salvarEvolucao(clinicId, p.input, {

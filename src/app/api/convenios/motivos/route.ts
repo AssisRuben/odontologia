@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams.get('q') ?? ''
-  return withClinic('convenios motivos GET', async ({ admin }) => {
+  return withClinic('convenios motivos GET', { modulo: 'convenios', nivel: 'read' }, async ({ admin }) => {
     return { status: 200, body: { motivos: await createConveniosRepo(admin).buscarMotivos(q) } }
   })
 }

@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   } catch {
     body = null
   }
-  return withClinic('evolucao/organizar', async ({ clinicId, userId, admin }) => {
+  return withClinic('evolucao/organizar', { modulo: 'prontuario', nivel: 'write' }, async ({ clinicId, userId, admin }) => {
     const p = parseOrganizar(body)
     if (!p.ok) return { status: p.status, body: { error: p.error } }
 

@@ -11,7 +11,7 @@ const COLUMNS = 'id, clinic_id, phone, patient_id, contact_name, handler, handof
 export async function GET(req: NextRequest) {
   const filtro = parseFiltro(req.nextUrl.searchParams.get('filtro'))
   const antes = req.nextUrl.searchParams.get('antes')
-  return withClinic('conversas GET', async ({ clinicId, admin }) => {
+  return withClinic('conversas GET', { modulo: 'mensagens', nivel: 'read' }, async ({ clinicId, admin }) => {
     if (antes && Number.isNaN(Date.parse(antes))) return { status: 422, body: { error: 'Cursor inválido' } }
     let q = admin.from('conversations').select(COLUMNS).eq('clinic_id', clinicId)
     if (filtro === 'aguardando') q = q.or('handler.eq.human,unread.eq.true')

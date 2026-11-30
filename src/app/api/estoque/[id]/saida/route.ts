@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
-  return withClinic('estoque saida', async ({ clinicId, userId, admin }) => {
+  return withClinic('estoque saida', { modulo: 'estoque', nivel: 'write' }, async ({ clinicId, userId, admin }) => {
     if (!isUuid(id)) return { status: 404, body: { error: 'Produto não encontrado' } }
     const v = parseSaida(await req.json().catch(() => null))
     if (!v.ok) return { status: 422, body: { error: v.error } }
