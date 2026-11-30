@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { ChevronLeft } from 'lucide-react'
+import { usePode } from '@/lib/acesso/tela'
 
 type Laboratorio = {
   id: string
@@ -31,6 +32,7 @@ async function lerErro(res: Response): Promise<string> {
 }
 
 export default function LaboratoriosPage() {
+  const podeEditar = usePode('protese', 'write')
   const [itens, setItens] = useState<Laboratorio[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -128,6 +130,7 @@ export default function LaboratoriosPage() {
       </div>
 
       <div className="space-y-4">
+        {podeEditar && (
         <form onSubmit={adicionar} className="bg-white rounded-xl ring-1 ring-linha p-5 space-y-3">
           <h2 className="text-sm font-semibold text-tinta">Adicionar laboratório</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -144,6 +147,7 @@ export default function LaboratoriosPage() {
             </button>
           </div>
         </form>
+        )}
 
         {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
 
@@ -153,12 +157,12 @@ export default function LaboratoriosPage() {
           </div>
         ) : itens.length === 0 ? (
           <p className="text-sm text-tinta-3 bg-white rounded-xl ring-1 ring-linha px-5 py-6">
-            Nenhum laboratório cadastrado. Adicione o primeiro para usar nos trabalhos de prótese.
+            {podeEditar ? 'Nenhum laboratório cadastrado. Adicione o primeiro para usar nos trabalhos de prótese.' : 'Nenhum laboratório cadastrado.'}
           </p>
         ) : (
           <div className="bg-white rounded-xl ring-1 ring-linha divide-y divide-linha">
             {itens.map((l) =>
-              editId === l.id ? (
+              podeEditar && editId === l.id ? (
                 <form key={l.id} onSubmit={salvarEdicao} className="px-5 py-4 space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <input aria-label="Nome" value={edit.name}
@@ -191,13 +195,17 @@ export default function LaboratoriosPage() {
                     </p>
                     {l.notes && <p className="text-xs text-tinta-3 mt-0.5">{l.notes}</p>}
                   </div>
-                  <button type="button" disabled={busy} onClick={() => abrirEdicao(l)} className={btnSecundario}>
-                    Editar
-                  </button>
-                  <button type="button" disabled={busy} onClick={() => enviar(`/api/laboratorios/${l.id}`, 'PATCH', { active: !l.active })}
-                    className={btnSecundario}>
-                    {l.active ? 'Desativar' : 'Ativar'}
-                  </button>
+                  {podeEditar && (
+                    <>
+                      <button type="button" disabled={busy} onClick={() => abrirEdicao(l)} className={btnSecundario}>
+                        Editar
+                      </button>
+                      <button type="button" disabled={busy} onClick={() => enviar(`/api/laboratorios/${l.id}`, 'PATCH', { active: !l.active })}
+                        className={btnSecundario}>
+                        {l.active ? 'Desativar' : 'Ativar'}
+                      </button>
+                    </>
+                  )}
                 </div>
               ),
             )}

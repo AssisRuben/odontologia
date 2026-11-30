@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Search, Plus } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { validarItemTabela } from '@/lib/convenios/cadastro'
+import { usePode } from '@/lib/acesso/tela'
 import { formatCurrency } from '@/lib/utils'
 import { parseValor, valorParaTexto } from '@/lib/convenios/valor'
 import type { InsurancePlan, InsurancePlanProcedure, TussProcedure } from '@/types'
@@ -19,6 +20,7 @@ function mensagemErro(err: { code?: string; message: string }): string {
 }
 
 export function TabelaOperadora({ plan }: Props) {
+  const podeEditar = usePode('convenios', 'write')
   const [items, setItems] = useState<InsurancePlanProcedure[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -143,7 +145,7 @@ export function TabelaOperadora({ plan }: Props) {
     <div className="space-y-3">
       <p className="text-xs font-semibold text-tinta-3 uppercase tracking-wide">Tabela de procedimentos</p>
 
-      {!adicionando && (
+      {podeEditar && !adicionando && (
         <div className="space-y-2">
           <div className="relative">
             <Search className="w-4 h-4 text-tinta-4 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -173,7 +175,7 @@ export function TabelaOperadora({ plan }: Props) {
         </div>
       )}
 
-      {adicionando && (
+      {podeEditar && adicionando && (
         <form onSubmit={handleAdd} className="bg-white rounded-lg border border-linha p-3 space-y-3">
           {manual ? (
             <div className="grid grid-cols-3 gap-2">
@@ -214,7 +216,7 @@ export function TabelaOperadora({ plan }: Props) {
       ) : items.length === 0 ? (
         <p className="text-sm text-tinta-3 py-3">Nenhum procedimento na tabela.</p>
       ) : (
-        <div className="bg-white rounded-lg border border-linha divide-y divide-porcelana">
+        <fieldset disabled={!podeEditar} className="bg-white rounded-lg border border-linha divide-y divide-porcelana min-w-0">
           {items.map(item => (
             <div key={item.id} className={`flex flex-wrap items-center gap-3 px-3 py-2 ${item.active ? '' : 'opacity-60'}`}>
               <span className="font-mono text-xs text-tinta-3 w-24 shrink-0">{item.code}</span>
@@ -233,13 +235,15 @@ export function TabelaOperadora({ plan }: Props) {
                   className="w-4 h-4 rounded border-linha-forte" />
                 Exige autorização
               </label>
-              <button type="button" onClick={() => update(item, { active: !item.active })}
-                className="text-xs font-medium text-tinta-3 hover:text-tinta px-2 py-1 rounded-lg hover:bg-porcelana">
-                {item.active ? 'Desativar' : 'Reativar'}
-              </button>
+              {podeEditar && (
+                <button type="button" onClick={() => update(item, { active: !item.active })}
+                  className="text-xs font-medium text-tinta-3 hover:text-tinta px-2 py-1 rounded-lg hover:bg-porcelana">
+                  {item.active ? 'Desativar' : 'Reativar'}
+                </button>
+              )}
             </div>
           ))}
-        </div>
+        </fieldset>
       )}
     </div>
   )

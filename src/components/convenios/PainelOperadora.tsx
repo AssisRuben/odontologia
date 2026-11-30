@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { validarOperadora } from '@/lib/convenios/cadastro'
+import { usePode } from '@/lib/acesso/tela'
 import type { InsurancePlan } from '@/types'
 import { TabelaOperadora } from './TabelaOperadora'
 
@@ -15,6 +16,7 @@ const INPUT = 'w-full h-10 px-3 rounded-lg border border-linha text-sm focus:out
 const LABEL = 'block text-sm font-medium text-tinta mb-1'
 
 export function PainelOperadora({ plan, onSaved }: Props) {
+  const podeEditar = usePode('convenios', 'write')
   const [ans, setAns] = useState(plan.ans_registry ?? '')
   const [provider, setProvider] = useState(plan.provider_code ?? '')
   const [closing, setClosing] = useState(plan.closing_day == null ? '' : String(plan.closing_day))
@@ -59,6 +61,7 @@ export function PainelOperadora({ plan, onSaved }: Props) {
     <div className="px-5 py-4 bg-porcelana-2 space-y-5">
       <form onSubmit={handleSave} className="space-y-3">
         <p className="text-xs font-semibold text-tinta-3 uppercase tracking-wide">Dados da operadora</p>
+        <fieldset disabled={!podeEditar} className="space-y-3 min-w-0">
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className={LABEL}>Registro ANS</label>
@@ -90,14 +93,17 @@ export function PainelOperadora({ plan, onSaved }: Props) {
             className="w-4 h-4 rounded border-linha-forte" />
           <span className="text-sm font-medium text-tinta">Operadora ativa</span>
         </label>
+        </fieldset>
         {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
-        <div className="flex items-center gap-3">
-          <button type="submit" disabled={saving}
-            className="px-4 h-10 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors disabled:opacity-50">
-            {saving ? 'Salvando...' : 'Salvar operadora'}
-          </button>
-          {saved && <span className="text-sm text-green-600">Salvo</span>}
-        </div>
+        {podeEditar && (
+          <div className="flex items-center gap-3">
+            <button type="submit" disabled={saving}
+              className="px-4 h-10 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors disabled:opacity-50">
+              {saving ? 'Salvando...' : 'Salvar operadora'}
+            </button>
+            {saved && <span className="text-sm text-green-600">Salvo</span>}
+          </div>
+        )}
       </form>
 
       <TabelaOperadora plan={plan} />
