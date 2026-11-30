@@ -14,8 +14,9 @@ async function readJson(req: NextRequest): Promise<Record<string, unknown>> {
   }
 }
 
+/** Leitura aberta também ao Prontuário: os botões de IA da ficha dependem do "conectado". A chave nunca sai, só last4. */
 export async function GET() {
-  return withClinic('conexao GET', { modulo: 'configuracoes', nivel: 'read' }, async ({ clinicId, admin }) => ({
+  return withClinic('conexao GET', { modulo: ['configuracoes', 'prontuario'], nivel: 'read' }, async ({ clinicId, admin }) => ({
     status: 200,
     body: await getAiView(clinicId, createAiDeps(admin), new Date()),
   }))
