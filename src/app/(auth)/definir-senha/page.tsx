@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Eye, EyeOff } from 'lucide-react'
 import { LogoDente } from '@/components/layout/LogoDente'
+import { origemDoLink } from '@/lib/auth/origemDoLink'
 import { createClient } from '@/lib/supabase/client'
 
 const LINK_EXPIRADO = 'Este link expirou. Peça ao responsável pela clínica para reenviar o convite.'
@@ -21,31 +22,31 @@ export default function DefinirSenhaPage() {
     let cancelado = false
     async function preparar() {
       const supabase = createClient()
-      const url = new URL(window.location.href)
-      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''))
       const ok = (v: boolean) => { if (!cancelado) setEstado(v ? 'pronto' : 'expirado') }
+      const origem = origemDoLink(window.location.search, window.location.hash)
 
-      if (hash.get('error') || url.searchParams.get('error')) return ok(false)
+      // Sem link válido na URL nunca se usa a sessão que já existia: a senha trocada seria de outra conta.
+      if (origem === 'erro' || origem === 'nenhum') return ok(false)
 
-      // getSession espera o cliente terminar de ler o link (code ou #access_token) por conta própria.
       try {
-        if ((await supabase.auth.getSession()).data.session) return ok(true)
-
-        const code = url.searchParams.get('code')
-        if (code) {
-          const { error: err } = await supabase.auth.exchangeCodeForSession(code)
-          return ok(!err)
+        const search = new URLSearchParams(window.location.search)
+        const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+        // O cliente tenta consumir o link sozinho ao iniciar; espera isso terminar.
+        await supabase.auth.getSession()
+        const aindaNaUrl = origemDoLink(window.location.search, window.location.hash) === origem
+        if (aindaNaUrl) {
+          // Link não consumido pelo cliente: processa à mão (falha = link inválido/expirado).
+          const { error: err } = origem === 'code'
+            ? await supabase.auth.exchangeCodeForSession(search.get('code')!)
+            : await supabase.auth.setSession({ access_token: hash.get('access_token')!, refresh_token: hash.get('refresh_token')! })
+          if (err) return ok(false)
         }
-        const access = hash.get('access_token')
-        const refresh = hash.get('refresh_token')
-        if (access && refresh) {
-          const { error: err } = await supabase.auth.setSession({ access_token: access, refresh_token: refresh })
-          return ok(!err)
-        }
+        // Confere no servidor quem é o usuário da sessão resultante.
+        const { data, error: errUser } = await supabase.auth.getUser()
+        return ok(!errUser && !!data.user)
       } catch {
-        // cai no "link expirado"
+        return ok(false)
       }
-      ok(false)
     }
     preparar()
     return () => { cancelado = true }
