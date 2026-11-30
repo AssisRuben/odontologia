@@ -127,12 +127,26 @@ describe('GET /api/indicadores', () => {
       acessoFalso({ clinicId: CLINIC, isOwner: false, permissoes: { ...dentista, relatorios: 'read' } })
     const r = await GET(get('?mes=2026-10'))
     expect(r.status).toBe(200)
-    expect(await r.json()).not.toHaveProperty('financeiro')
+    const b = await r.json()
+    expect(b).not.toHaveProperty('financeiro')
+    expect(b.cartoes).not.toHaveProperty('recebido')
+    expect(b.cartoes).not.toHaveProperty('ticket')
+    expect(b.cartoes).toHaveProperty('comparecimento')
+    expect(b.tendencia).toHaveLength(6)
+    for (const t of b.tendencia) {
+      expect(t).not.toHaveProperty('recebidoCentavos')
+      expect(t).not.toHaveProperty('ticketCentavos')
+      expect(t).toHaveProperty('comparecimento')
+    }
   })
 
   it('com financeiro o bloco financeiro vem no corpo', async () => {
     const b = await (await GET(get('?mes=2026-10'))).json()
     expect(b).toHaveProperty('financeiro')
+    expect(b.cartoes.recebido.valor).toBe(20000)
+    expect(b.cartoes).toHaveProperty('ticket')
+    expect(b.tendencia[0]).toHaveProperty('recebidoCentavos')
+    expect(b.tendencia[0]).toHaveProperty('ticketCentavos')
   })
 
   it('limites da janela de 6 meses', async () => {

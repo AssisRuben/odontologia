@@ -143,3 +143,32 @@ export function montarPainel(e: EntradaPainel, mes: string, agora: Date, profess
     tendencia,
   }
 }
+
+/** Resposta da API: sem leitura de Financeiro, os campos em dinheiro não existem. */
+export type PainelResposta = Omit<Painel, 'cartoes' | 'financeiro' | 'tendencia'> & {
+  cartoes: Omit<Painel['cartoes'], 'recebido' | 'ticket'> & { recebido?: Cartao; ticket?: Cartao }
+  financeiro?: Painel['financeiro']
+  tendencia: (Omit<Painel['tendencia'][number], 'recebidoCentavos' | 'ticketCentavos'> & {
+    recebidoCentavos?: number
+    ticketCentavos?: number | null
+  })[]
+}
+
+/** Remove financeiro, cartoes.recebido, cartoes.ticket e os valores em dinheiro de cada mês da tendência. */
+export function semDinheiro(p: Painel): PainelResposta {
+  const { financeiro: _f, ...resto } = p
+  void _f
+  const { recebido: _r, ticket: _t, ...cartoes } = p.cartoes
+  void _r
+  void _t
+  return {
+    ...resto,
+    cartoes,
+    tendencia: p.tendencia.map((t) => ({
+      mes: t.mes,
+      comparecimento: t.comparecimento,
+      aprovacao: t.aprovacao,
+      novos: t.novos,
+    })),
+  }
+}

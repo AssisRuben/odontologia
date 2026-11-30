@@ -3,7 +3,7 @@ import { withClinic } from '@/lib/ia/rotas'
 import { pode } from '@/lib/acesso/permissoes'
 import { isUuid } from '@/lib/ia/uuid'
 import { mesValido } from '@/lib/comissoes/periodo'
-import { montarPainel } from '@/lib/indicadores/painel'
+import { montarPainel, semDinheiro } from '@/lib/indicadores/painel'
 import { mesesJanela } from '@/lib/indicadores/periodo'
 import { entradaPainel } from '@/lib/indicadores/repo'
 
@@ -31,10 +31,7 @@ export async function GET(req: NextRequest) {
     const agora = new Date()
     const entrada = await entradaPainel(admin, clinicId, mesesJanela(mes), dentista, agora)
     const painel = montarPainel(entrada, mes, agora, dentista)
-    if (pode(acesso.permissoes, 'financeiro', 'read')) return { status: 200, body: painel }
-    // Sem financeiro: o bloco financeiro não sai na resposta.
-    const semFinanceiro: Partial<typeof painel> = { ...painel }
-    delete semFinanceiro.financeiro
-    return { status: 200, body: semFinanceiro }
+    // Sem financeiro: nenhum valor em dinheiro sai na resposta.
+    return { status: 200, body: pode(acesso.permissoes, 'financeiro', 'read') ? painel : semDinheiro(painel) }
   })
 }
