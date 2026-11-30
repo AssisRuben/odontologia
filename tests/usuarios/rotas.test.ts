@@ -338,10 +338,40 @@ describe('POST /api/usuarios/[id]/reenviar', () => {
     expect(r.status).toBe(200)
     expect(resetPasswordForEmail).toHaveBeenCalledWith('u-bia@exemplo.test', { redirectTo: 'https://app.exemplo.test/definir-senha' })
   })
-  it('usuário que já entrou → 409', async () => {
-    const r = await reenviar(req('POST'), ctx(V_DONO))
-    expect(r.status).toBe(409)
+  it('convite pendente devolve o e-mail para o aviso', async () => {
+    const r = await reenviar(req('POST'), ctx(V_BIA))
+    expect(await r.json()).toEqual({ ok: true, email: 'u-bia@exemplo.test' })
+    expect(resetPasswordForEmail).not.toHaveBeenCalled()
+  })
+  it('usuário que já entrou (ou abriu o link sem definir senha) → link de senha, sem convite', async () => {
+    getUserById.mockImplementation(async (id: string) =>
+      ok({ user: { id, email: `${id}@exemplo.test`, last_sign_in_at: '2026-11-03T00:00:00Z' } }),
+    )
+    const r = await reenviar(req('POST'), ctx(V_BIA))
+    expect(r.status).toBe(200)
+    expect(await r.json()).toEqual({ ok: true, email: 'u-bia@exemplo.test' })
     expect(inviteUserByEmail).not.toHaveBeenCalled()
+    expect(resetPasswordForEmail).toHaveBeenCalledWith('u-bia@exemplo.test', { redirectTo: 'https://app.exemplo.test/definir-senha' })
+  })
+  it('outro Dono que já entrou também recebe o link de senha', async () => {
+    vinculoDe('u-bia')!.role_id = R_DONO
+    getUserById.mockImplementation(async (id: string) =>
+      ok({ user: { id, email: `${id}@exemplo.test`, last_sign_in_at: '2026-11-03T00:00:00Z' } }),
+    )
+    expect((await reenviar(req('POST'), ctx(V_BIA))).status).toBe(200)
+    expect(resetPasswordForEmail).toHaveBeenCalledTimes(1)
+  })
+  it('o próprio Dono logado → 422 sem enviar nada', async () => {
+    const r = await reenviar(req('POST'), ctx(V_DONO))
+    expect(r.status).toBe(422)
+    expect(await r.json()).toEqual({ error: 'Você não pode alterar o seu próprio acesso.' })
+    expect(inviteUserByEmail).not.toHaveBeenCalled()
+    expect(resetPasswordForEmail).not.toHaveBeenCalled()
+  })
+  it('vínculo de outra clínica → 404', async () => {
+    const r = await reenviar(req('POST'), ctx('55555555-5555-4555-8555-000000000099'))
+    expect(r.status).toBe(404)
+    expect(resetPasswordForEmail).not.toHaveBeenCalled()
   })
 })
 

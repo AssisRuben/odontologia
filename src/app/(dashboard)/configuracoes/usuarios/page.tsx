@@ -25,6 +25,7 @@ export default function UsuariosPage() {
   const [loading, setLoading] = useState(true)
   const [convidando, setConvidando] = useState(false)
   const [ocupado, setOcupado] = useState<string | null>(null)
+  const [meuUserId, setMeuUserId] = useState<string | null>(null)
   const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null)
 
   useEffect(() => {
@@ -36,14 +37,16 @@ export default function UsuariosPage() {
   const carregar = useCallback(async () => {
     if (!clinicId) return
     const supabase = createClient()
-    const [u, c, p] = await Promise.all([
+    const [u, c, p, eu] = await Promise.all([
       chamar<{ usuarios: UsuarioLinha[] }>('/api/usuarios'),
       chamar<{ cargos: CargoLinha[] }>('/api/cargos'),
       supabase.from('professionals').select('id, name').eq('clinic_id', clinicId).order('name'),
+      supabase.auth.getUser(),
     ])
     if (u.ok) setUsuarios(u.data.usuarios); else setToast({ text: u.error, error: true })
     if (c.ok) setCargos(c.data.cargos); else setToast({ text: c.error, error: true })
     if (p.data) setProfissionais(p.data as ProfissionalOpcao[])
+    setMeuUserId(eu.data.user?.id ?? null)
     setLoading(false)
   }, [clinicId])
 
@@ -66,7 +69,7 @@ export default function UsuariosPage() {
     setOcupado(u.id)
     const r = await chamar(`/api/usuarios/${u.id}/reenviar`, { method: 'POST' })
     setOcupado(null)
-    setToast(r.ok ? { text: `Convite reenviado para ${u.email}.`, error: false } : { text: r.error, error: true })
+    setToast(r.ok ? { text: `Link enviado para ${u.email}.`, error: false } : { text: r.error, error: true })
   }
 
   return (
@@ -107,12 +110,14 @@ export default function UsuariosPage() {
             <tbody className="divide-y divide-porcelana">
               {usuarios.map((u) => {
                 const bloqueado = ocupado === u.id
+                // Só a própria linha fica travada (o servidor recusa mudar o próprio acesso); outros Donos são editáveis.
+                const propria = !meuUserId || u.userId === meuUserId
                 return (
                   <tr key={u.id}>
                     <td className="px-4 py-3 text-tinta font-medium">{u.nome || '—'}</td>
                     <td className="px-4 py-3 text-tinta-2">{u.email}</td>
                     <td className="px-4 py-3">
-                      {u.ehDono ? (
+                      {propria ? (
                         <span className="text-tinta-2">{u.cargoNome}</span>
                       ) : (
                         <select
@@ -122,14 +127,14 @@ export default function UsuariosPage() {
                           onChange={(e) => editar(u, { cargoId: e.target.value })}
                           className={selectCls}
                         >
-                          {cargos.filter((c) => !c.ehDono || c.id === u.cargoId).map((c) => (
+                          {cargos.map((c) => (
                             <option key={c.id} value={c.id}>{c.nome}</option>
                           ))}
                         </select>
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      {u.ehDono ? (
+                      {propria ? (
                         <span className="text-tinta-2">{u.profissionalNome ?? '—'}</span>
                       ) : (
                         <select
@@ -150,11 +155,11 @@ export default function UsuariosPage() {
                     </td>
                     <td className="px-4 py-3 text-tinta-2">{situacao(u)}</td>
                     <td className="px-4 py-3">
-                      {!u.ehDono && (
+                      {!propria && (
                         <div className="flex items-center justify-end gap-3 whitespace-nowrap">
-                          {u.convitePendente && u.ativo && (
+                          {u.ativo && (
                             <button onClick={() => reenviar(u)} disabled={bloqueado} className="text-xs text-petroleo hover:underline disabled:opacity-50">
-                              Reenviar convite
+                              {u.convitePendente ? 'Reenviar convite' : 'Enviar link de senha'}
                             </button>
                           )}
                           <button

@@ -34,6 +34,8 @@ O sistema já traz três cargos:
 
 A pessoa recebe um e-mail com um link. Ao abrir o link, ela cria a própria senha na tela **Definir senha** e já entra no sistema. Se o link expirar ("Este link expirou"), use **Reenviar convite** na linha dela, na lista.
 
+Se a pessoa já entrou alguma vez (ou abriu o link mas não chegou a criar a senha) e precisa de uma senha nova, o botão da linha dela se chama **Enviar link de senha**: ela recebe um e-mail para criar outra senha na mesma tela **Definir senha**. Em qualquer caso aparece o aviso "Link enviado para" com o e-mail da pessoa.
+
 Cada e-mail pertence a uma só clínica.
 
 ## Trocar o cargo ou desativar
@@ -42,7 +44,7 @@ Na lista de **Usuários**, troque o **Cargo** ou o **Profissional da agenda** di
 
 Para tirar o acesso de alguém, clique em **Desativar**. A pessoa não entra mais, mas o histórico dela (consultas, evoluções) continua. Para devolver o acesso, clique em **Reativar**.
 
-O último Dono da clínica não pode ser desativado nem ter o cargo trocado, para a clínica nunca ficar sem administrador.
+Você pode dar o cargo **Dono** a outra pessoa, e também trocar o cargo ou desativar outro Dono. Só a sua própria linha fica travada: ninguém muda o próprio acesso. O último Dono da clínica não pode ser desativado nem ter o cargo trocado, para a clínica nunca ficar sem administrador.
 
 ## Criar ou editar um cargo
 
@@ -62,7 +64,9 @@ Com **Só vê**, a pessoa abre as telas do módulo e lê as informações, mas o
 
 ## Dúvidas comuns
 
-**A pessoa não recebeu o e-mail do convite.** Peça para olhar o spam e, se não estiver lá, use **Reenviar convite**.
+**A pessoa não recebeu o e-mail do convite.** Peça para olhar o spam e, se não estiver lá, use **Reenviar convite** (ou **Enviar link de senha**).
+
+**A pessoa esqueceu a senha.** Na lista de **Usuários**, clique em **Enviar link de senha** na linha dela.
 
 **Quero que alguém tenha quase tudo, menos o Financeiro.** Crie um cargo novo copiando de **Recepcionista** ou **Dentista**, ajuste a grade e salve.
 
