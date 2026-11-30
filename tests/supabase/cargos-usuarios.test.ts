@@ -55,24 +55,40 @@ describe.each(['2026-11-29-cargos-usuarios.sql', 'schema.sql'])('%s', (file) => 
     expect(corpo).not.toContain('FROM professionals WHERE user_id = auth.uid()')
   })
 
-  it('handle_new_user não cria clínica para convidado', () => {
+  it('handle_new_user não cria clínica para convidado (invited_at, não user_metadata)', () => {
     const corpo = funcao(sql, 'handle_new_user')
-    const convite = corpo.indexOf("raw_user_meta_data->>'convite'")
-    expect(convite).toBeGreaterThan(-1)
+    const releitura = corpo.indexOf('SELECT u.invited_at INTO v_invited_at FROM auth.users u WHERE u.id = NEW.id')
+    const convite = corpo.indexOf('v_invited_at IS NOT NULL')
+    expect(releitura).toBeGreaterThan(-1)
+    expect(convite).toBeGreaterThan(releitura)
     expect(corpo.indexOf('INSERT INTO clinics')).toBeGreaterThan(convite)
+    expect(corpo).not.toContain("raw_user_meta_data->>'convite'")
     expect(corpo).toContain('seed_clinic_roles')
     expect(corpo).toContain('INSERT INTO clinic_users')
+  })
+
+  it('gatilho de cadastro roda no fim da transação (o Supabase grava invited_at depois do INSERT)', () => {
+    expect(sql).toMatch(/CREATE CONSTRAINT TRIGGER on_auth_user_created\s+AFTER INSERT ON auth\.users\s+DEFERRABLE INITIALLY DEFERRED\s+FOR EACH ROW EXECUTE FUNCTION public\.handle_new_user\(\);/)
+  })
+
+  it('migração só cria Dono em clínica ainda sem vínculos e explica como destravar', () => {
+    const mig = sql.slice(sql.indexOf('DO $mig$'), sql.indexOf('END $mig$;'))
+    const filtro = 'AND NOT EXISTS (SELECT 1 FROM clinic_users cu2 WHERE cu2.clinic_id = p.clinic_id)'
+    expect(mig.split(filtro).length - 1).toBe(3)
+    expect(mig).toMatch(/RAISE EXCEPTION[^;]*UPDATE professionals SET user_id = NULL[^;]*Configurações → Usuários/)
+    expect(mig).not.toContain('vincule manualmente')
   })
 
   it('guarda o último Dono e pré-verifica a migração', () => {
     expect(sql).toContain("'ULTIMO_DONO'")
     expect(sql).toMatch(/CREATE TRIGGER clinic_users_guarda_dono\s+BEFORE UPDATE OR DELETE ON clinic_users/)
-    expect(sql).toMatch(/RAISE EXCEPTION[^;]*vincule manualmente antes de rodar/)
+    expect(sql).toMatch(/RAISE EXCEPTION 'Migração de cargos parada/)
   })
 
   it('auth_user_id_by_email só para o servidor', () => {
     expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.auth_user_id_by_email(text) TO service_role')
     expect(sql).not.toMatch(/GRANT[^;]*auth_user_id_by_email[^;]*authenticated/)
+    expect(funcao(sql, 'auth_user_id_by_email')).toContain('AND email_confirmed_at IS NOT NULL')
   })
 
   it('funções de acesso liberadas para authenticated', () => {

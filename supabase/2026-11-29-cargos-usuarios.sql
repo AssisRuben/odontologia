@@ -8,8 +8,10 @@
 -- cada professionals.user_id vira Dono da sua clínica.
 --
 -- Pré-verificação: se um login aparece em mais de uma clínica, ou uma clínica tem
--- mais de um login ainda sem vínculo, o arquivo para com erro e NADA muda. Vincule
--- esses logins manualmente em clinic_users e rode de novo.
+-- mais de um login, o arquivo para com erro, lista os ids e NADA muda. Deixe um só
+-- login por clínica (professionals.user_id = NULL nos demais), rode de novo e convide
+-- os outros em Configurações → Usuários. Só clínicas ainda sem nenhum vínculo em
+-- clinic_users são migradas; rodar de novo não cria Donos.
 --
 -- Como aplicar: Supabase Dashboard > SQL Editor > New query >
 -- cole este arquivo inteiro > Run. Pode rodar mais de uma vez.
@@ -110,43 +112,50 @@ GRANT EXECUTE ON FUNCTION public.seed_clinic_roles(UUID) TO service_role;
 
 DO $mig$
 DECLARE
-  v_multi   INTEGER;
-  v_ambig   INTEGER;
+  v_multi   TEXT;
+  v_ambig   TEXT;
   v_criados INTEGER;
 BEGIN
-  -- Logins sem vínculo que aparecem em mais de uma clínica.
-  SELECT count(*) INTO v_multi FROM (
+  -- Só entram clínicas que ainda não têm nenhum vínculo: numa nova execução, um login
+  -- removido de clinic_users (mas ainda em professionals.user_id) não volta como Dono.
+
+  -- Logins que apareceriam como Dono em mais de uma clínica.
+  SELECT string_agg(user_id::text, ', ' ORDER BY user_id) INTO v_multi FROM (
     SELECT p.user_id
     FROM professionals p
     WHERE p.user_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM clinic_users cu WHERE cu.user_id = p.user_id)
+      AND NOT EXISTS (SELECT 1 FROM clinic_users cu2 WHERE cu2.clinic_id = p.clinic_id)
     GROUP BY p.user_id
     HAVING count(DISTINCT p.clinic_id) > 1
   ) x;
 
-  -- Clínicas com mais de um login distinto ainda sem vínculo.
-  SELECT count(*) INTO v_ambig FROM (
+  -- Clínicas com mais de um login distinto.
+  SELECT string_agg(clinic_id::text, ', ' ORDER BY clinic_id) INTO v_ambig FROM (
     SELECT p.clinic_id
     FROM professionals p
     WHERE p.user_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM clinic_users cu WHERE cu.user_id = p.user_id)
+      AND NOT EXISTS (SELECT 1 FROM clinic_users cu2 WHERE cu2.clinic_id = p.clinic_id)
     GROUP BY p.clinic_id
     HAVING count(DISTINCT p.user_id) > 1
   ) x;
 
-  IF v_multi > 0 OR v_ambig > 0 THEN
-    RAISE EXCEPTION 'Migração de cargos parada: % login(s) em mais de uma clínica e % clínica(s) com mais de um login sem vínculo. Nada foi alterado: vincule manualmente antes de rodar (clinic_users).', v_multi, v_ambig;
+  IF v_multi IS NOT NULL OR v_ambig IS NOT NULL THEN
+    RAISE EXCEPTION 'Migração de cargos parada. Nada foi alterado. Logins (user_id) em mais de uma clínica: [%]. Clínicas (clinic_id) com mais de um login: [%]. Cada clínica precisa de um único login para virar Dono: antes de rodar de novo, faça UPDATE professionals SET user_id = NULL nos logins que NÃO devem virar Dono (deixe só um por clínica, e cada login numa só clínica). Depois da migração, convide essas pessoas de novo em Configurações → Usuários.',
+      COALESCE(v_multi, ''), COALESCE(v_ambig, '');
   END IF;
 
   PERFORM public.seed_clinic_roles(c.id) FROM clinics c;
 
-  -- Cada login vira Dono da sua clínica, ligado ao profissional mais antigo dele.
+  -- Em cada clínica ainda sem vínculos, o login vira Dono, ligado ao profissional mais antigo dele.
   INSERT INTO clinic_users (clinic_id, user_id, role_id, professional_id, name)
   SELECT DISTINCT ON (p.user_id) p.clinic_id, p.user_id, r.id, p.id, p.name
   FROM professionals p
   JOIN clinic_roles r ON r.clinic_id = p.clinic_id AND r.is_owner
   WHERE p.user_id IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM clinic_users cu WHERE cu.user_id = p.user_id)
+    AND NOT EXISTS (SELECT 1 FROM clinic_users cu2 WHERE cu2.clinic_id = p.clinic_id)
   ORDER BY p.user_id, p.created_at, p.id
   ON CONFLICT DO NOTHING;
   GET DIAGNOSTICS v_criados = ROW_COUNT;
@@ -257,6 +266,8 @@ REVOKE ALL ON FUNCTION public.meu_acesso() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.meu_acesso() TO authenticated;
 
 -- ── Login por e-mail (convites; service role) ───────────────
+-- Só logins com e-mail confirmado: um cadastro não confirmado com o e-mail de outra
+-- pessoa não pode ser ligado a uma clínica.
 
 CREATE OR REPLACE FUNCTION public.auth_user_id_by_email(p_email TEXT)
 RETURNS UUID
@@ -264,7 +275,9 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER SET search_path = public
 AS $fn$
-  SELECT id FROM auth.users WHERE lower(email) = lower(p_email) LIMIT 1
+  SELECT id FROM auth.users
+  WHERE lower(email) = lower(p_email) AND email_confirmed_at IS NOT NULL
+  LIMIT 1
 $fn$;
 REVOKE ALL ON FUNCTION public.auth_user_id_by_email(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.auth_user_id_by_email(text) TO service_role;
@@ -314,9 +327,12 @@ CREATE TRIGGER clinic_users_guarda_dono
   FOR EACH ROW EXECUTE FUNCTION public.clinic_users_guarda_dono();
 
 -- ── Cadastro: cria clínica + profissional + cargos + Dono ───
--- A tela /register envia name e clinic_name em user_metadata. O convite do Dono
--- cria o login com convite = 'true': esse login não ganha clínica (o servidor
--- cria o vínculo em clinic_users).
+-- A tela /register envia name e clinic_name em user_metadata. Login criado por
+-- convite (auth.users.invited_at, que o Supabase preenche só em inviteUserByEmail)
+-- não ganha clínica: o servidor cria o vínculo em clinic_users. Não usar
+-- user_metadata para isso: qualquer um pode preenchê-lo num cadastro público.
+-- O Supabase grava invited_at num UPDATE logo depois do INSERT (mesma transação), por
+-- isso o gatilho é adiado para o fim da transação e relê a linha de auth.users.
 
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
@@ -328,9 +344,12 @@ DECLARE
   new_prof_id   UUID;
   v_nome        TEXT;
   v_dono        UUID;
+  v_invited_at  TIMESTAMPTZ;
 BEGIN
-  IF NEW.raw_user_meta_data->>'convite' = 'true' THEN
-    RETURN NEW;
+  SELECT u.invited_at INTO v_invited_at FROM auth.users u WHERE u.id = NEW.id;
+  IF NOT FOUND OR v_invited_at IS NOT NULL
+     OR EXISTS (SELECT 1 FROM clinic_users WHERE user_id = NEW.id) THEN
+    RETURN NULL;
   END IF;
 
   v_nome := COALESCE(NULLIF(NEW.raw_user_meta_data->>'name', ''), NEW.email);
@@ -350,13 +369,14 @@ BEGIN
   INSERT INTO clinic_users (clinic_id, user_id, role_id, professional_id, name)
   VALUES (new_clinic_id, NEW.id, v_dono, new_prof_id, v_nome);
 
-  RETURN NEW;
+  RETURN NULL;
 END;
 $fn$;
 
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
-CREATE TRIGGER on_auth_user_created
+CREATE CONSTRAINT TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
+  DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
 COMMIT;
