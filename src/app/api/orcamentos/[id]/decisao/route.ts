@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { getCurrentClinic } from '@/lib/auth/currentClinic'
+import { exigirAcesso } from '@/lib/acesso/rota'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { approveBudget, IMPORTED_READ_ONLY, rejectBudget } from '@/lib/orcamentos/aprovacao'
 import { canDecideByReception, canReopen } from '@/lib/orcamentos/etapas'
@@ -13,12 +13,13 @@ export const dynamic = 'force-dynamic'
 export async function POST(req: NextRequest, ctx: RouteContext<'/api/orcamentos/[id]/decisao'>) {
   let current
   try {
-    current = await getCurrentClinic()
+    const guard = await exigirAcesso({ modulo: 'orcamentos', nivel: 'write' })
+    if (!guard.ok) return guard.response
+    current = guard.acesso
   } catch (e) {
     console.error('[orcamentos/decisao] falha ao identificar a clínica:', (e as Error).message)
     return NextResponse.json({ error: 'Erro interno. Tente novamente.' }, { status: 500 })
   }
-  if (!current) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 })
 
   const parsed = parseDecision(await req.json().catch(() => null))
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status })

@@ -3,7 +3,7 @@ import { withClinic } from '@/lib/ia/rotas'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  return withClinic('conversas pendentes', async ({ clinicId, admin }) => {
+  return withClinic('conversas pendentes', { modulo: 'mensagens', nivel: 'read' }, async ({ clinicId, admin }) => {
     const { count, error } = await admin
       .from('conversations')
       .select('id', { count: 'exact', head: true })

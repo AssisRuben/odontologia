@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
-  return withClinic('recorrencia editar', async ({ clinicId, admin }) => {
+  return withClinic('recorrencia editar', { modulo: 'financeiro', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 404, body: { error: 'Recorrência não encontrada' } }
     const hoje = todayYmd(new Date(), 'America/Sao_Paulo')
     const v = parseRecorrencia(await req.json().catch(() => null), 'editar', hoje)

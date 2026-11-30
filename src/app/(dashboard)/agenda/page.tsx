@@ -9,6 +9,7 @@ import { ptBR } from 'date-fns/locale'
 import { createClient } from '@/lib/supabase/client'
 import { lerTudo } from '@/lib/supabase/lerTudo'
 import { useClinicStore } from '@/store/clinicStore'
+import { usePode } from '@/lib/acesso/tela'
 import { MiniCalendario } from '@/components/agenda/MiniCalendario'
 import { LegendaSituacao } from '@/components/agenda/LegendaSituacao'
 import { CalendarioAgenda } from '@/components/agenda/CalendarioAgenda'
@@ -110,6 +111,8 @@ export default function AgendaPage() {
 function AgendaConteudo() {
   const searchParams = useSearchParams()
   const { clinicId, loading: clinicLoading } = useClinicStore()
+  const editarAgenda = usePode('agenda', 'write')
+  const escreverProntuario = usePode('prontuario', 'write')
   const [view, setView] = useState<'timeGridWeek' | 'timeGridDay'>('timeGridWeek')
 
   // Auto-switch para dia em mobile
@@ -419,14 +422,16 @@ function AgendaConteudo() {
               )}
             </button>
 
-            <button
-              onClick={() => abrirNovaConsulta({ date: new Date() })}
-              className="flex items-center gap-1.5 h-10 px-3 md:px-4 bg-petroleo text-white rounded-[10px] text-sm font-semibold hover:bg-petroleo-escuro transition-colors shrink-0"
-            >
-              <Plus className="w-4 h-4" strokeWidth={2.4} />
-              <span className="hidden sm:inline">Nova consulta</span>
-              <span className="sm:hidden">Nova</span>
-            </button>
+            {editarAgenda && (
+              <button
+                onClick={() => abrirNovaConsulta({ date: new Date() })}
+                className="flex items-center gap-1.5 h-10 px-3 md:px-4 bg-petroleo text-white rounded-[10px] text-sm font-semibold hover:bg-petroleo-escuro transition-colors shrink-0"
+              >
+                <Plus className="w-4 h-4" strokeWidth={2.4} />
+                <span className="hidden sm:inline">Nova consulta</span>
+                <span className="sm:hidden">Nova</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -537,7 +542,7 @@ function AgendaConteudo() {
               currentDate={currentDate}
               appointments={filteredAppointments}
               indicators={indicators}
-              onDateClick={(date, hour) => abrirNovaConsulta({ date, hour })}
+              onDateClick={(date, hour) => { if (editarAgenda) abrirNovaConsulta({ date, hour }) }}
               onEventClick={openPopover}
             />
           </div>
@@ -616,7 +621,7 @@ function AgendaConteudo() {
         />
       )}
 
-      {evolutionApt && clinicId && (
+      {evolutionApt && clinicId && escreverProntuario && (
         <ModalEvolucao
           open={true}
           appointment={evolutionApt}

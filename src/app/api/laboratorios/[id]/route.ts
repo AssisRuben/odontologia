@@ -11,7 +11,7 @@ const NAO_ENCONTRADO = { status: 404, body: { error: 'Laboratório não encontra
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
-  return withClinic('laboratorios PATCH', async ({ clinicId, admin }) => {
+  return withClinic('laboratorios PATCH', { modulo: 'protese', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return NAO_ENCONTRADO
     const v = parseLaboratorioParcial(await req.json().catch(() => null))
     if (!v.ok) return { status: 422, body: { error: v.error } }

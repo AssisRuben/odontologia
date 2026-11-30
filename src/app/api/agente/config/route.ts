@@ -8,7 +8,7 @@ import { podarTipos, prepararConfigDaClinica } from '@/lib/agente/agendamento/ro
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  return withClinic('agente config GET', async ({ clinicId, admin }) => {
+  return withClinic('agente config GET', { modulo: 'agente_ia', nivel: 'read' }, async ({ clinicId, admin }) => {
     const [clinicRes, insRes, connRes, profRes, ai] = await Promise.all([
       admin.from('clinics').select('name, address, phone, agent_config').eq('id', clinicId).single(),
       admin.from('insurance_plans').select('name').eq('clinic_id', clinicId).order('name'),
@@ -40,7 +40,7 @@ export async function GET() {
 
 export async function PUT(req: NextRequest) {
   const body = await req.json().catch(() => null)
-  return withClinic('agente config PUT', async ({ clinicId, admin }) => {
+  return withClinic('agente config PUT', { modulo: 'agente_ia', nivel: 'write' }, async ({ clinicId, admin }) => {
     const [curRes, profRes] = await Promise.all([
       admin.from('clinics').select('agent_config').eq('id', clinicId).single(),
       admin.from('professionals').select('id').eq('clinic_id', clinicId),

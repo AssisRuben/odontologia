@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getCurrentClinic } from '@/lib/auth/currentClinic'
+import { exigirAcesso } from '@/lib/acesso/rota'
 import { createClient } from '@/lib/supabase/server'
 import { markReceipt, unmarkReceipt } from '@/lib/livro-caixa/recibos'
 import { createReceiptDeps } from '@/lib/livro-caixa/repo'
@@ -13,8 +13,9 @@ async function handle(
   action: 'mark' | 'unmark',
 ) {
   try {
-    const current = await getCurrentClinic()
-    if (!current) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 })
+    const guard = await exigirAcesso({ modulo: 'financeiro', nivel: 'write' })
+    if (!guard.ok) return guard.response
+    const current = guard.acesso
     const { paymentId } = await ctx.params
     const deps = createReceiptDeps(await createClient())
     const result =

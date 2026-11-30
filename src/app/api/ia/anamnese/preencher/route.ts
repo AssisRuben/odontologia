@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
   } catch {
     body = null
   }
-  return withClinic('anamnese/preencher', async ({ clinicId, userId, admin }) => {
+  return withClinic('anamnese/preencher', { modulo: 'prontuario', nivel: 'write' }, async ({ clinicId, userId, admin }) => {
     const p = parsePreencher(body)
     if (!p.ok) return { status: p.status, body: { error: p.error } }
 

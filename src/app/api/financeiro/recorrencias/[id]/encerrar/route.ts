@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
-  return withClinic('recorrencia encerrar', async ({ clinicId, admin }) => {
+  return withClinic('recorrencia encerrar', { modulo: 'financeiro', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 404, body: { error: 'Recorrência não encontrada' } }
     const v = parseEncerrar(await req.json().catch(() => null))
     if (!v.ok) return { status: 422, body: { error: v.error } }

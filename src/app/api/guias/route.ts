@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null)
-  return withClinic('guias POST', async ({ clinicId, admin }) => {
+  return withClinic('guias POST', { modulo: 'convenios', nivel: 'write' }, async ({ clinicId, admin }) => {
     const p = parseCriarGuia(body)
     if (!p.ok) return { status: 422, body: { error: p.error } }
     const { patientId, insurancePlanId, professionalId, treatmentIds } = p.input

@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   } catch {
     form = null
   }
-  return withClinic('transcrever', async ({ clinicId, userId, admin }) => {
+  return withClinic('transcrever', { modulo: 'prontuario', nivel: 'write' }, async ({ clinicId, userId, admin }) => {
     const audio = form?.get('audio')
     const file = audio instanceof File ? audio : null
     const check = checkAudio(file, Number(form?.get('seconds')))

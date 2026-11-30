@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest, ctx: RouteContext<'/api/comissoes/[profissionalId]'>) {
   const { profissionalId } = await ctx.params
-  return withClinic('comissoes extrato GET', async ({ clinicId, admin }) => {
+  return withClinic('comissoes extrato GET', { modulo: 'financeiro', nivel: 'read' }, async ({ clinicId, admin }) => {
     if (!isUuid(profissionalId)) return { status: 422, body: { error: 'Identificador inválido' } }
     const mes = new URL(req.url).searchParams.get('mes')
     if (!mesValido(mes)) return { status: 422, body: { error: 'Mês inválido' } }

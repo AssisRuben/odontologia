@@ -8,6 +8,7 @@ import { MAX_MANUAL_LENGTH } from '@/lib/messaging/manual'
 import type { AppointmentRow, MessageType, PaymentRow } from '@/lib/messaging/types'
 import type { Appointment, Patient } from '@/types'
 import { DEFAULT_TZ, resolveTz } from './helpers'
+import { usePode } from '@/lib/acesso/tela'
 
 interface Props {
   patient: Patient
@@ -37,6 +38,8 @@ export function ModalEnviarWhatsApp({ patient, appointments, onClose, onSent }: 
   // Cobrança em aberto mais próxima do vencimento que tenha link; null = não há; undefined = carregando.
   const [linkPayment, setLinkPayment] = useState<PaymentRow | null | undefined>(undefined)
   const [openedAt] = useState(() => Date.now())
+  // Sem Financeiro o banco não devolve cobranças: a opção de link de pagamento nem aparece.
+  const verFinanceiro = usePode('financeiro', 'read')
 
   useEffect(() => {
     let cancelled = false
@@ -58,6 +61,7 @@ export function ModalEnviarWhatsApp({ patient, appointments, onClose, onSent }: 
   }, [patient.clinic_id])
 
   useEffect(() => {
+    if (!verFinanceiro) return
     let cancelled = false
     createClient()
       .from('payments')
@@ -71,7 +75,7 @@ export function ModalEnviarWhatsApp({ patient, appointments, onClose, onSent }: 
         if (!cancelled) setLinkPayment(((data ?? []) as PaymentRow[])[0] ?? null)
       })
     return () => { cancelled = true }
-  }, [patient.id])
+  }, [patient.id, verFinanceiro])
 
   // Próxima consulta futura (agendada/confirmada) do paciente, se houver.
   const nextAppointment = useMemo<AppointmentRow | undefined>(() => {
@@ -161,9 +165,11 @@ export function ModalEnviarWhatsApp({ patient, appointments, onClose, onSent }: 
             >
               <option value="free">Texto livre</option>
               {TEMPLATE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              <option value="payment_link" disabled={!linkPayment}>
-                {linkPayment === undefined || linkPayment ? 'Link de pagamento' : 'Link de pagamento (sem cobrança em aberto com link)'}
-              </option>
+              {verFinanceiro && (
+                <option value="payment_link" disabled={!linkPayment}>
+                  {linkPayment === undefined || linkPayment ? 'Link de pagamento' : 'Link de pagamento (sem cobrança em aberto com link)'}
+                </option>
+              )}
             </select>
           </div>
 

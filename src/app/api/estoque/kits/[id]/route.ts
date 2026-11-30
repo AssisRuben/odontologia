@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
-  return withClinic('kits editar', async ({ clinicId, admin }) => {
+  return withClinic('kits editar', { modulo: 'estoque', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 404, body: { error: 'Kit não encontrado' } }
     const v = parseKit(await req.json().catch(() => null), 'editar')
     if (!v.ok) return { status: 422, body: { error: v.error } }

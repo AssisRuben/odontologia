@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Search, ShoppingCart } from 'lucide-react'
 import { useClinicStore } from '@/store/clinicStore'
+import { usePode } from '@/lib/acesso/tela'
 import type { InventoryItem } from '@/types'
 import { alertasDoItem, resumoAlertas } from '@/lib/estoque/alertas'
 import { AvisosEstoque, type FiltroAviso } from '@/components/estoque/AvisosEstoque'
@@ -28,6 +29,7 @@ const filtroCls = 'h-10 px-3 rounded-lg border border-linha text-sm bg-white foc
 
 export default function EstoquePage() {
   const { clinicId, loading: clinicLoading } = useClinicStore()
+  const podeEscrever = usePode('estoque', 'write')
   const [activeTab, setActiveTab] = useState<Tab>('produtos')
   const [itens, setItens] = useState<InventoryItem[]>([])
   const [hoje, setHoje] = useState('')
@@ -179,11 +181,13 @@ export default function EstoquePage() {
               <ShoppingCart className="w-4 h-4" />
               Lista de compras
             </button>
-            <button onClick={() => setJanela({ tipo: 'produto' })}
-              className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-petroleo text-white rounded-lg text-sm font-medium hover:bg-petroleo-escuro transition-colors shrink-0">
-              <Plus className="w-4 h-4" />
-              Novo produto
-            </button>
+            {podeEscrever && (
+              <button onClick={() => setJanela({ tipo: 'produto' })}
+                className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-petroleo text-white rounded-lg text-sm font-medium hover:bg-petroleo-escuro transition-colors shrink-0">
+                <Plus className="w-4 h-4" />
+                Novo produto
+              </button>
+            )}
           </div>
         )}
       </div>

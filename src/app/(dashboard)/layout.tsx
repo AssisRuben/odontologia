@@ -2,6 +2,7 @@ import { cookies } from 'next/headers'
 import { Navbar } from '@/components/layout/Navbar'
 import { WhatsAppBanner } from '@/components/mensagens/WhatsAppBanner'
 import { ClinicProvider } from '@/components/layout/ClinicProvider'
+import { GuardaModulo } from '@/components/layout/GuardaModulo'
 import { MenuLateralProvider } from '@/components/layout/MenuLateral'
 import { COOKIE_MENU, estaRecolhido } from '@/components/layout/menuLateralCookie'
 
@@ -21,7 +22,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <div className="print:hidden">
             <WhatsAppBanner />
           </div>
-          {children}
+          <GuardaModulo>{children}</GuardaModulo>
         </main>
       </MenuLateralProvider>
     </ClinicProvider>

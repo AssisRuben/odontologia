@@ -10,7 +10,7 @@ const ITEM_NAO_ENCONTRADO = { status: 404, body: { error: 'Item não encontrado'
 
 export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/convenios/lotes/[id]/itens/[itemId]'>) {
   const { id, itemId } = await ctx.params
-  return withClinic('convenios lotes item PATCH', async ({ clinicId, admin }) => {
+  return withClinic('convenios lotes item PATCH', { modulo: 'convenios', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id) || !isUuid(itemId)) return { status: 422, body: { error: 'Identificador inválido' } }
     const body = await req.json().catch(() => null)
     const p = parseItemLote(body)

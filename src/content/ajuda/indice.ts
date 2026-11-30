@@ -13,6 +13,7 @@ export const INDICE: Capitulo[] = [
 
   { parte: 'Configuração inicial', slug: 'clinica', titulo: 'Dados da clínica' },
   { parte: 'Configuração inicial', slug: 'profissionais', titulo: 'Profissionais' },
+  { parte: 'Configuração inicial', slug: 'usuarios', titulo: 'Usuários e cargos' },
   { parte: 'Configuração inicial', slug: 'config-convenios', titulo: 'Convênios e tabela' },
   { parte: 'Configuração inicial', slug: 'taxas', titulo: 'Taxas de cartão' },
   { parte: 'Configuração inicial', slug: 'pagamentos', titulo: 'Cobrança e nota fiscal' },
