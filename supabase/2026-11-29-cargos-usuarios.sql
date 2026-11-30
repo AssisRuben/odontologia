@@ -6,6 +6,8 @@
 -- user_clinic_ids (agora lê clinic_users), o cadastro que cria o Dono e não cria
 -- clínica para convidado, a trava do último Dono e a migração dos logins antigos:
 -- cada professionals.user_id vira Dono da sua clínica.
+-- Por fim troca as policies (RLS) de todas as tabelas da clínica e dos buckets de
+-- documentos e comprovantes: cada uma passa a depender do módulo e do nível do cargo.
 --
 -- Pré-verificação: se um login aparece em mais de uma clínica, ou uma clínica tem
 -- mais de um login, o arquivo para com erro, lista os ids e NADA muda. Deixe um só
@@ -374,5 +376,487 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- ── Policies por módulo e nível ────────────────────────────
+-- Cada tabela da clínica: leitura para quem lê algum dos módulos listados
+-- (clinicas_leitura) e escrita para quem escreve algum deles (clinicas_escrita).
+-- O nível vem de nivel_efetivo (Dono = write em tudo; vínculo inativo = nada).
+-- Tabelas sem escrita aqui são gravadas só pelo servidor (service role).
+-- Antes, todas as policies existentes destas tabelas são apagadas (inclusive as
+-- antigas "clinic_member*"), para não sobrar nenhuma liberando acesso por fora.
+-- Ficam como estão: tuss_procedures e glosa_reasons (leitura geral) e as tabelas
+-- sem policy (payment_connections, payment_customers, payment_events,
+-- whatsapp_connections, budget_links, ai_connections, ai_usage, import_links).
+
+DO $pol$
+DECLARE
+  t   TEXT;
+  pol RECORD;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'clinics',
+    'professionals',
+    'insurance_plans',
+    'patients',
+    'appointments',
+    'anamneses',
+    'evolutions',
+    'treatments',
+    'treatment_teeth',
+    'anamnesis_templates',
+    'documents',
+    'budgets',
+    'budget_items',
+    'budget_signatures',
+    'budget_events',
+    'payments',
+    'expenses',
+    'expense_recurrences',
+    'cash_balances',
+    'health_receipts',
+    'fiscal_invoices',
+    'commission_closings',
+    'legacy_payments',
+    'insurance_plan_procedures',
+    'insurance_guides',
+    'insurance_guide_items',
+    'insurance_batches',
+    'messages',
+    'conversations',
+    'message_settings',
+    'prosthetics',
+    'prosthetic_events',
+    'laboratories',
+    'inventory_items',
+    'inventory_lots',
+    'inventory_kits',
+    'inventory_kit_items',
+    'inventory_movements'
+  ] LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+    FOR pol IN
+      SELECT policyname FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = t
+    LOOP
+      EXECUTE format('DROP POLICY %I ON public.%I', pol.policyname, t);
+    END LOOP;
+  END LOOP;
+END $pol$;
+
+-- clinics: todos da clínica leem; só configuracoes altera (criação pelo cadastro).
+CREATE POLICY "clinics_ler" ON clinics FOR SELECT TO authenticated
+  USING (id IN (SELECT public.user_clinic_ids()));
+CREATE POLICY "clinics_alterar" ON clinics FOR UPDATE TO authenticated
+  USING (id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])))
+  WITH CHECK (id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+
+-- professionals: todos da clínica leem; configuracoes escreve
+CREATE POLICY "professionals_ler" ON professionals FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.user_clinic_ids()));
+CREATE POLICY "professionals_inserir" ON professionals FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+CREATE POLICY "professionals_alterar" ON professionals FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+CREATE POLICY "professionals_apagar" ON professionals FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+
+-- insurance_plans: todos da clínica leem; configuracoes ou convenios escreve
+CREATE POLICY "insurance_plans_ler" ON insurance_plans FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.user_clinic_ids()));
+CREATE POLICY "insurance_plans_inserir" ON insurance_plans FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes','convenios'])));
+CREATE POLICY "insurance_plans_alterar" ON insurance_plans FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes','convenios'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes','convenios'])));
+CREATE POLICY "insurance_plans_apagar" ON insurance_plans FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes','convenios'])));
+
+-- patients: leitura pacientes, agenda, orcamentos, financeiro, convenios, mensagens, protese, prontuario; escrita pacientes, agenda
+CREATE POLICY "patients_ler" ON patients FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['pacientes','agenda','orcamentos','financeiro','convenios','mensagens','protese','prontuario'])));
+CREATE POLICY "patients_inserir" ON patients FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes','agenda'])));
+CREATE POLICY "patients_alterar" ON patients FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes','agenda'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes','agenda'])));
+CREATE POLICY "patients_apagar" ON patients FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes','agenda'])));
+
+-- appointments: leitura agenda, pacientes, prontuario; escrita agenda
+CREATE POLICY "appointments_ler" ON appointments FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['agenda','pacientes','prontuario'])));
+CREATE POLICY "appointments_inserir" ON appointments FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['agenda'])));
+CREATE POLICY "appointments_alterar" ON appointments FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['agenda'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['agenda'])));
+CREATE POLICY "appointments_apagar" ON appointments FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['agenda'])));
+
+-- anamneses: leitura prontuario; escrita prontuario
+CREATE POLICY "anamneses_ler" ON anamneses FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['prontuario'])));
+CREATE POLICY "anamneses_inserir" ON anamneses FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])));
+CREATE POLICY "anamneses_alterar" ON anamneses FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])));
+CREATE POLICY "anamneses_apagar" ON anamneses FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])));
+
+-- evolutions: leitura prontuario; escrita prontuario
+CREATE POLICY "evolutions_ler" ON evolutions FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['prontuario'])));
+CREATE POLICY "evolutions_inserir" ON evolutions FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])));
+CREATE POLICY "evolutions_alterar" ON evolutions FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])));
+CREATE POLICY "evolutions_apagar" ON evolutions FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])));
+
+-- treatments: leitura prontuario, orcamentos, financeiro, convenios; escrita prontuario, orcamentos
+CREATE POLICY "treatments_ler" ON treatments FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['prontuario','orcamentos','financeiro','convenios'])));
+CREATE POLICY "treatments_inserir" ON treatments FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos'])));
+CREATE POLICY "treatments_alterar" ON treatments FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos'])));
+CREATE POLICY "treatments_apagar" ON treatments FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos'])));
+
+-- anamnesis_templates: leitura prontuario, configuracoes; escrita configuracoes
+CREATE POLICY "anamnesis_templates_ler" ON anamnesis_templates FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['prontuario','configuracoes'])));
+CREATE POLICY "anamnesis_templates_inserir" ON anamnesis_templates FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+CREATE POLICY "anamnesis_templates_alterar" ON anamnesis_templates FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+CREATE POLICY "anamnesis_templates_apagar" ON anamnesis_templates FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+
+-- documents: leitura pacientes; escrita pacientes
+CREATE POLICY "documents_ler" ON documents FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['pacientes'])));
+CREATE POLICY "documents_inserir" ON documents FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes'])));
+CREATE POLICY "documents_alterar" ON documents FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes'])));
+CREATE POLICY "documents_apagar" ON documents FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes'])));
+
+-- budgets: leitura orcamentos, prontuario, financeiro; escrita orcamentos
+CREATE POLICY "budgets_ler" ON budgets FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['orcamentos','prontuario','financeiro'])));
+CREATE POLICY "budgets_inserir" ON budgets FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos'])));
+CREATE POLICY "budgets_alterar" ON budgets FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos'])));
+CREATE POLICY "budgets_apagar" ON budgets FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos'])));
+
+-- budget_signatures: leitura orcamentos, prontuario; escrita só pelo servidor
+CREATE POLICY "budget_signatures_ler" ON budget_signatures FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['orcamentos','prontuario'])));
+
+-- payments: leitura financeiro; escrita financeiro
+CREATE POLICY "payments_ler" ON payments FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+CREATE POLICY "payments_inserir" ON payments FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "payments_alterar" ON payments FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "payments_apagar" ON payments FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+
+-- expenses: leitura financeiro; escrita financeiro
+CREATE POLICY "expenses_ler" ON expenses FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+CREATE POLICY "expenses_inserir" ON expenses FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "expenses_alterar" ON expenses FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "expenses_apagar" ON expenses FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+
+-- expense_recurrences: leitura financeiro; escrita financeiro
+CREATE POLICY "expense_recurrences_ler" ON expense_recurrences FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+CREATE POLICY "expense_recurrences_inserir" ON expense_recurrences FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "expense_recurrences_alterar" ON expense_recurrences FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "expense_recurrences_apagar" ON expense_recurrences FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+
+-- cash_balances: leitura financeiro; escrita financeiro
+CREATE POLICY "cash_balances_ler" ON cash_balances FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+CREATE POLICY "cash_balances_inserir" ON cash_balances FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "cash_balances_alterar" ON cash_balances FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "cash_balances_apagar" ON cash_balances FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+
+-- fiscal_invoices: leitura financeiro; escrita só pelo servidor
+CREATE POLICY "fiscal_invoices_ler" ON fiscal_invoices FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+
+-- commission_closings: leitura financeiro; escrita só pelo servidor
+CREATE POLICY "commission_closings_ler" ON commission_closings FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+
+-- legacy_payments: leitura financeiro; escrita só pelo servidor
+CREATE POLICY "legacy_payments_ler" ON legacy_payments FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+
+-- insurance_plan_procedures: prontuario e orcamentos também leem porque a aba Tratamentos do
+-- paciente busca e mostra o procedimento da tabela do convênio ao lançar um tratamento.
+CREATE POLICY "insurance_plan_procedures_ler" ON insurance_plan_procedures FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['convenios','configuracoes','prontuario','orcamentos'])));
+CREATE POLICY "insurance_plan_procedures_inserir" ON insurance_plan_procedures FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['convenios'])));
+CREATE POLICY "insurance_plan_procedures_alterar" ON insurance_plan_procedures FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['convenios'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['convenios'])));
+CREATE POLICY "insurance_plan_procedures_apagar" ON insurance_plan_procedures FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['convenios'])));
+
+-- insurance_guides: leitura convenios; escrita só pelo servidor
+CREATE POLICY "insurance_guides_ler" ON insurance_guides FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['convenios'])));
+
+-- insurance_guide_items: leitura convenios; escrita só pelo servidor
+CREATE POLICY "insurance_guide_items_ler" ON insurance_guide_items FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['convenios'])));
+
+-- insurance_batches: leitura convenios; escrita só pelo servidor
+CREATE POLICY "insurance_batches_ler" ON insurance_batches FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['convenios'])));
+
+-- messages: agenda e financeiro também leem porque a Agenda mostra a confirmação e o cancelamento
+-- pelo WhatsApp de cada consulta e o A receber mostra quando a cobrança foi enviada.
+CREATE POLICY "messages_ler" ON messages FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['mensagens','agenda','financeiro'])));
+
+-- conversations: leitura mensagens; escrita só pelo servidor
+CREATE POLICY "conversations_ler" ON conversations FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['mensagens'])));
+
+-- prosthetics: leitura protese; escrita protese
+CREATE POLICY "prosthetics_ler" ON prosthetics FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['protese'])));
+CREATE POLICY "prosthetics_inserir" ON prosthetics FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+CREATE POLICY "prosthetics_alterar" ON prosthetics FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+CREATE POLICY "prosthetics_apagar" ON prosthetics FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+
+-- prosthetic_events: leitura protese; escrita protese
+CREATE POLICY "prosthetic_events_ler" ON prosthetic_events FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['protese'])));
+CREATE POLICY "prosthetic_events_inserir" ON prosthetic_events FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+CREATE POLICY "prosthetic_events_alterar" ON prosthetic_events FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+CREATE POLICY "prosthetic_events_apagar" ON prosthetic_events FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+
+-- laboratories: leitura protese, configuracoes; escrita protese
+CREATE POLICY "laboratories_ler" ON laboratories FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['protese','configuracoes'])));
+CREATE POLICY "laboratories_inserir" ON laboratories FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+CREATE POLICY "laboratories_alterar" ON laboratories FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+CREATE POLICY "laboratories_apagar" ON laboratories FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+
+-- inventory_items: leitura estoque; escrita estoque
+CREATE POLICY "inventory_items_ler" ON inventory_items FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['estoque'])));
+CREATE POLICY "inventory_items_inserir" ON inventory_items FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_items_alterar" ON inventory_items FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_items_apagar" ON inventory_items FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+
+-- inventory_lots: leitura estoque; escrita estoque
+CREATE POLICY "inventory_lots_ler" ON inventory_lots FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['estoque'])));
+CREATE POLICY "inventory_lots_inserir" ON inventory_lots FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_lots_alterar" ON inventory_lots FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_lots_apagar" ON inventory_lots FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+
+-- inventory_kits: leitura estoque; escrita estoque
+CREATE POLICY "inventory_kits_ler" ON inventory_kits FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['estoque'])));
+CREATE POLICY "inventory_kits_inserir" ON inventory_kits FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_kits_alterar" ON inventory_kits FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_kits_apagar" ON inventory_kits FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+
+-- inventory_kit_items: leitura estoque; escrita estoque
+CREATE POLICY "inventory_kit_items_ler" ON inventory_kit_items FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['estoque'])));
+CREATE POLICY "inventory_kit_items_inserir" ON inventory_kit_items FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_kit_items_alterar" ON inventory_kit_items FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_kit_items_apagar" ON inventory_kit_items FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+
+-- treatment_teeth: pelo registro pai (treatments); leitura prontuario, orcamentos; escrita prontuario, orcamentos
+CREATE POLICY "treatment_teeth_ler" ON treatment_teeth FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM treatments x WHERE x.id = treatment_teeth.treatment_id
+                 AND x.clinic_id IN (SELECT public.clinicas_leitura(ARRAY['prontuario','orcamentos']))));
+CREATE POLICY "treatment_teeth_inserir" ON treatment_teeth FOR INSERT TO authenticated
+  WITH CHECK (EXISTS (SELECT 1 FROM treatments x WHERE x.id = treatment_teeth.treatment_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos']))));
+CREATE POLICY "treatment_teeth_alterar" ON treatment_teeth FOR UPDATE TO authenticated
+  USING (EXISTS (SELECT 1 FROM treatments x WHERE x.id = treatment_teeth.treatment_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos']))))
+  WITH CHECK (EXISTS (SELECT 1 FROM treatments x WHERE x.id = treatment_teeth.treatment_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos']))));
+CREATE POLICY "treatment_teeth_apagar" ON treatment_teeth FOR DELETE TO authenticated
+  USING (EXISTS (SELECT 1 FROM treatments x WHERE x.id = treatment_teeth.treatment_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos']))));
+
+-- budget_items: pelo registro pai (budgets); leitura orcamentos, prontuario, financeiro; escrita orcamentos
+CREATE POLICY "budget_items_ler" ON budget_items FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM budgets x WHERE x.id = budget_items.budget_id
+                 AND x.clinic_id IN (SELECT public.clinicas_leitura(ARRAY['orcamentos','prontuario','financeiro']))));
+CREATE POLICY "budget_items_inserir" ON budget_items FOR INSERT TO authenticated
+  WITH CHECK (EXISTS (SELECT 1 FROM budgets x WHERE x.id = budget_items.budget_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos']))));
+CREATE POLICY "budget_items_alterar" ON budget_items FOR UPDATE TO authenticated
+  USING (EXISTS (SELECT 1 FROM budgets x WHERE x.id = budget_items.budget_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos']))))
+  WITH CHECK (EXISTS (SELECT 1 FROM budgets x WHERE x.id = budget_items.budget_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos']))));
+CREATE POLICY "budget_items_apagar" ON budget_items FOR DELETE TO authenticated
+  USING (EXISTS (SELECT 1 FROM budgets x WHERE x.id = budget_items.budget_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos']))));
+
+-- inventory_movements: pelo produto (inventory_items), que tem de ser da mesma clínica do movimento.
+CREATE POLICY "inventory_movements_ler" ON inventory_movements FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM inventory_items x WHERE x.id = inventory_movements.item_id
+                 AND x.clinic_id = inventory_movements.clinic_id
+                 AND x.clinic_id IN (SELECT public.clinicas_leitura(ARRAY['estoque']))));
+CREATE POLICY "inventory_movements_inserir" ON inventory_movements FOR INSERT TO authenticated
+  WITH CHECK (EXISTS (SELECT 1 FROM inventory_items x WHERE x.id = inventory_movements.item_id
+                 AND x.clinic_id = inventory_movements.clinic_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque']))));
+CREATE POLICY "inventory_movements_alterar" ON inventory_movements FOR UPDATE TO authenticated
+  USING (EXISTS (SELECT 1 FROM inventory_items x WHERE x.id = inventory_movements.item_id
+                 AND x.clinic_id = inventory_movements.clinic_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque']))))
+  WITH CHECK (EXISTS (SELECT 1 FROM inventory_items x WHERE x.id = inventory_movements.item_id
+                 AND x.clinic_id = inventory_movements.clinic_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque']))));
+CREATE POLICY "inventory_movements_apagar" ON inventory_movements FOR DELETE TO authenticated
+  USING (EXISTS (SELECT 1 FROM inventory_items x WHERE x.id = inventory_movements.item_id
+                 AND x.clinic_id = inventory_movements.clinic_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque']))));
+
+-- budget_events: orcamentos lê; o usuário só registra contato feito por ele (o resto é do servidor).
+CREATE POLICY "budget_events_ler" ON budget_events FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['orcamentos'])));
+CREATE POLICY "budget_events_inserir" ON budget_events FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos'])) AND type = 'contact' AND created_by = auth.uid());
+
+-- health_receipts: financeiro lê, emite (para lançamento da mesma clínica) e apaga.
+CREATE POLICY "health_receipts_ler" ON health_receipts FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+CREATE POLICY "health_receipts_inserir" ON health_receipts FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro']))
+              AND EXISTS (SELECT 1 FROM payments p
+                          WHERE p.id = payment_id AND p.clinic_id = health_receipts.clinic_id));
+CREATE POLICY "health_receipts_apagar" ON health_receipts FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+
+-- message_settings: mensagens lê e altera (as linhas nascem no cadastro). pacientes também lê
+-- porque o envio de WhatsApp pela ficha do paciente usa os modelos de mensagem.
+CREATE POLICY "message_settings_ler" ON message_settings FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['mensagens','pacientes'])));
+CREATE POLICY "message_settings_alterar" ON message_settings FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['mensagens'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['mensagens'])));
+
+-- Storage anneOdonto (documentos do paciente, pasta = clinic_id): pacientes.
+-- Só as policies deste bucket são trocadas; as demais de storage.objects ficam.
+DROP POLICY IF EXISTS "anneOdonto_select" ON storage.objects;
+DROP POLICY IF EXISTS "anneOdonto_insert" ON storage.objects;
+DROP POLICY IF EXISTS "anneOdonto_delete" ON storage.objects;
+DROP POLICY IF EXISTS "anneOdonto_ler" ON storage.objects;
+DROP POLICY IF EXISTS "anneOdonto_inserir" ON storage.objects;
+DROP POLICY IF EXISTS "anneOdonto_apagar" ON storage.objects;
+CREATE POLICY "anneOdonto_ler" ON storage.objects FOR SELECT TO authenticated
+  USING (bucket_id = 'anneOdonto'
+         AND (storage.foldername(name))[1] IN (SELECT public.clinicas_leitura(ARRAY['pacientes'])::text));
+CREATE POLICY "anneOdonto_inserir" ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'anneOdonto'
+         AND (storage.foldername(name))[1] IN (SELECT public.clinicas_escrita(ARRAY['pacientes'])::text));
+CREATE POLICY "anneOdonto_apagar" ON storage.objects FOR DELETE TO authenticated
+  USING (bucket_id = 'anneOdonto'
+         AND (storage.foldername(name))[1] IN (SELECT public.clinicas_escrita(ARRAY['pacientes'])::text));
+
+-- Storage expense-receipts (comprovantes de despesa, pasta = clinic_id): financeiro.
+-- Só as policies deste bucket são trocadas; as demais de storage.objects ficam.
+DROP POLICY IF EXISTS "expense_receipts_select" ON storage.objects;
+DROP POLICY IF EXISTS "expense_receipts_insert" ON storage.objects;
+DROP POLICY IF EXISTS "expense_receipts_delete" ON storage.objects;
+DROP POLICY IF EXISTS "expense_receipts_ler" ON storage.objects;
+DROP POLICY IF EXISTS "expense_receipts_inserir" ON storage.objects;
+DROP POLICY IF EXISTS "expense_receipts_apagar" ON storage.objects;
+CREATE POLICY "expense_receipts_ler" ON storage.objects FOR SELECT TO authenticated
+  USING (bucket_id = 'expense-receipts'
+         AND (storage.foldername(name))[1] IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])::text));
+CREATE POLICY "expense_receipts_inserir" ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'expense-receipts'
+         AND (storage.foldername(name))[1] IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])::text));
+CREATE POLICY "expense_receipts_apagar" ON storage.objects FOR DELETE TO authenticated
+  USING (bucket_id = 'expense-receipts'
+         AND (storage.foldername(name))[1] IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])::text));
+
+-- Aviso: outra policy de storage.objects que cite estes buckets (criada pelo painel, por
+-- exemplo) continuaria valendo ao lado das de cima. Este bloco só lista; não apaga nada.
+DO $avs$
+DECLARE v_outras TEXT;
+BEGIN
+  SELECT string_agg(policyname, ', ' ORDER BY policyname) INTO v_outras
+  FROM pg_policies
+  WHERE schemaname = 'storage' AND tablename = 'objects'
+    AND policyname NOT IN ('anneOdonto_ler','anneOdonto_inserir','anneOdonto_apagar',
+                           'expense_receipts_ler','expense_receipts_inserir','expense_receipts_apagar')
+    AND (COALESCE(qual, '') || ' ' || COALESCE(with_check, '')) ~ '(anneOdonto|expense-receipts)';
+  IF v_outras IS NOT NULL THEN
+    RAISE NOTICE 'Atenção: outras policies de storage.objects citam anneOdonto ou expense-receipts e continuam valendo: %. Confira e apague as que não servem mais.', v_outras;
+  END IF;
+END $avs$;
 
 COMMIT;
