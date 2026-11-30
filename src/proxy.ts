@@ -1,16 +1,12 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { rotaSemLogin } from '@/lib/auth/rotaSemLogin'
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
-  // Página e API públicas do paciente (link do orçamento): sem sessão, sem redirecionamento
-  if (pathname.startsWith('/orcamento/') || pathname.startsWith('/api/public/')) {
-    return NextResponse.next({ request })
-  }
-
-  // Cron e webhooks se autenticam sozinhos (segredo/token); não passam pelo login
-  if (pathname.startsWith('/api/cron/') || pathname.startsWith('/api/webhooks/')) {
+  // Páginas/APIs públicas (orçamento do paciente, definir senha), cron e webhooks: sem login e sem redirecionar
+  if (rotaSemLogin(pathname)) {
     return NextResponse.next({ request })
   }
 

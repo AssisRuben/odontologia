@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useClinicStore } from '@/store/clinicStore'
 import { rotaPermitida } from '@/lib/acesso/tela'
-import { Building2, Users, CreditCard, MessageSquare, Shield, FileText, Wallet, Sparkles, Bot, FlaskConical, ChevronRight } from 'lucide-react'
+import { Building2, Users, UserCog, ShieldCheck, CreditCard, MessageSquare, Shield, FileText, Wallet, Sparkles, Bot, FlaskConical, ChevronRight } from 'lucide-react'
 
 const configCards = [
   {
@@ -19,6 +19,20 @@ const configCards = [
     description: 'Cadastre e gerencie os profissionais da clínica.',
     icon: Users,
     color: '#10B981',
+  },
+  {
+    id: 'usuarios',
+    title: 'Usuários',
+    description: 'Convide a equipe e defina o cargo de cada pessoa.',
+    icon: UserCog,
+    color: '#173B47',
+  },
+  {
+    id: 'cargos',
+    title: 'Cargos',
+    description: 'O que cada cargo pode ver e alterar no sistema.',
+    icon: ShieldCheck,
+    color: '#0EA5E9',
   },
   {
     id: 'taxas',
