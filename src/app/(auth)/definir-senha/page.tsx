@@ -40,6 +40,8 @@ export default function DefinirSenhaPage() {
             ? await supabase.auth.exchangeCodeForSession(search.get('code')!)
             : await supabase.auth.setSession({ access_token: hash.get('access_token')!, refresh_token: hash.get('refresh_token')! })
           if (err) return ok(false)
+          // Os tokens do link não ficam na barra de endereço nem no histórico.
+          if (origem !== 'code') window.history.replaceState(null, '', window.location.pathname + window.location.search)
         }
         // Confere no servidor quem é o usuário da sessão resultante.
         const { data, error: errUser } = await supabase.auth.getUser()
