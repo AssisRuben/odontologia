@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createCobrancaDeps } from '@/lib/assinatura/repo';
+import { createCobrancaDeps, createEventoDeps } from '@/lib/assinatura/repo';
 import { fakeAdmin } from '../fakeSupabase';
 
 const linha = {
@@ -127,5 +127,55 @@ describe('createCobrancaDeps', () => {
     const fabrica = vi.fn();
     createCobrancaDeps(fakeAdmin().admin, fabrica).asaas();
     expect(fabrica).toHaveBeenCalled();
+  });
+});
+
+describe('createEventoDeps', () => {
+  it('registrarEvento: 23505 → null (repetido); outro erro → lança; sucesso → id', async () => {
+    expect(await createEventoDeps(fakeAdmin(() => ({ data: null, error: { code: '23505', message: 'dup' } })).admin)
+      .registrarEvento({ asaasEventId: 'e1', clinicId: null, evento: 'X', payload: {} })).toBeNull();
+    await expect(createEventoDeps(fakeAdmin(() => ({ data: null, error: { code: '08006', message: 'boom' } })).admin)
+      .registrarEvento({ asaasEventId: 'e1', clinicId: null, evento: 'X', payload: {} })).rejects.toThrow('boom');
+    const { admin, queries } = fakeAdmin(() => ({ data: { id: 'ev-1' }, error: null }));
+    expect(await createEventoDeps(admin).registrarEvento({ asaasEventId: 'e1', clinicId: 'cli-1', evento: 'X', payload: { a: 1 } }))
+      .toEqual({ id: 'ev-1' });
+    expect(queries[0].table).toBe('subscription_events');
+    expect(queries[0].calls[0]).toEqual(['insert', { asaas_event_id: 'e1', clinic_id: 'cli-1', event: 'X', payload: { a: 1 } }]);
+  });
+
+  it('pendentesDeCobranca filtra confirmadas, sem assinatura, em teste, com forma e sem cancelamento', async () => {
+    const { admin, queries } = fakeAdmin(() => ({ data: [{ id: 'cli-1' }], error: null }));
+    expect(await createEventoDeps(admin).pendentesDeCobranca()).toEqual(['cli-1']);
+    expect(queries[0].calls).toEqual([
+      ['select', 'id'], ['eq', 'signup_pending', false], ['is', 'asaas_subscription_id', null], ['eq', 'status', 'em_teste'],
+      ['not', 'billing_method', 'is', null], ['is', 'cancel_at', null],
+    ]);
+  });
+
+  it('cadastrosVencidos: signup_pending e criados há mais de 7 dias, com os logins', async () => {
+    const { admin, queries } = fakeAdmin((q) => ({ data: q.table === 'clinics' ? [{ id: 'cli-1' }] : [{ user_id: 'u-1' }], error: null }));
+    expect(await createEventoDeps(admin).cadastrosVencidos(new Date('2026-12-08T12:00:00Z')))
+      .toEqual([{ clinicId: 'cli-1', userIds: ['u-1'] }]);
+    expect(queries[0].calls).toContainEqual(['eq', 'signup_pending', true]);
+    expect(queries[0].calls).toContainEqual(['lt', 'created_at', '2026-12-01T12:00:00.000Z']);
+    expect(queries[1].table).toBe('clinic_users');
+  });
+
+  it('apagarCadastro apaga a clínica (só se ainda pendente) e depois os logins, seguindo se um falhar', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { admin, queries } = fakeAdmin(() => ({ data: [{ id: 'cli-1' }], error: null }));
+    const deleteUser = vi.fn().mockResolvedValueOnce({ error: { message: 'falhou' } }).mockResolvedValueOnce({ error: null });
+    (admin as unknown as { auth: unknown }).auth = { admin: { deleteUser } };
+    await createEventoDeps(admin).apagarCadastro({ clinicId: 'cli-1', userIds: ['u-1', 'u-2'] });
+    expect(queries[0].calls).toContainEqual(['eq', 'signup_pending', true]);
+    expect(deleteUser).toHaveBeenCalledTimes(2);
+  });
+
+  it('apagarCadastro: clínica já confirmada (nada apagado) não toca nos logins', async () => {
+    const { admin } = fakeAdmin(() => ({ data: [], error: null }));
+    const deleteUser = vi.fn();
+    (admin as unknown as { auth: unknown }).auth = { admin: { deleteUser } };
+    await createEventoDeps(admin).apagarCadastro({ clinicId: 'cli-1', userIds: ['u-1'] });
+    expect(deleteUser).not.toHaveBeenCalled();
   });
 });

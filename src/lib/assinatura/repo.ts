@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getAsaasAssinatura, type AsaasAssinaturaClient } from '@/lib/assinatura/asaas';
 import type { ClinicaCobranca, CobrancaDeps } from '@/lib/assinatura/cobranca';
+import type { EventoDeps } from '@/lib/assinatura/eventos';
 import { STATUS_PAGOS, type FormaPagamento } from '@/lib/assinatura/regras';
 import { registrarAuditoria } from '@/lib/plataforma/admin';
 import { registrarEvento } from '@/lib/plataforma/eventos';
@@ -36,6 +37,85 @@ function clinicaDaLinha(d: Record<string, unknown>): ClinicaCobranca {
     clienteId: (d.asaas_customer_id as string | null) ?? null,
     assinaturaId: (d.asaas_subscription_id as string | null) ?? null,
     plano: p ? { id: p.id, nome: p.name, precoCentavos: p.price_cents } : null,
+  };
+}
+
+const SETE_DIAS_MS = 7 * 86_400_000;
+
+/** Banco (service role) do webhook e do cron da assinatura. */
+export function createEventoDeps(admin: SupabaseClient): EventoDeps {
+  const ids = (data: unknown) => ((data ?? []) as { id: string }[]).map((r) => r.id);
+  return {
+    async clinicaPorAssinatura(assinaturaId) {
+      const { data, error } = await admin.from('clinics').select('id').eq('asaas_subscription_id', assinaturaId).maybeSingle();
+      falha('clinicaPorAssinatura', error);
+      return (data as { id: string } | null)?.id ?? null;
+    },
+
+    async registrarEvento(e) {
+      const { data, error } = await admin.from('subscription_events')
+        .insert({ asaas_event_id: e.asaasEventId, clinic_id: e.clinicId, event: e.evento, payload: e.payload })
+        .select('id').single();
+      // 23505 = asaas_event_id já existe: evento repetido
+      if (error?.code === '23505') return null;
+      falha('registrarEvento', error);
+      return { id: (data as { id: string }).id };
+    },
+
+    async removerEvento(id) {
+      const { error } = await admin.from('subscription_events').delete().eq('id', id);
+      falha('removerEvento', error);
+    },
+
+    async marcarProcessado(id) {
+      const { error } = await admin.from('subscription_events').update({ processed_at: new Date().toISOString() }).eq('id', id);
+      falha('marcarProcessado', error);
+    },
+
+    async clinicasComAssinatura() {
+      const { data, error } = await admin.from('clinics').select('id').not('asaas_subscription_id', 'is', null).neq('status', 'cancelada');
+      falha('clinicasComAssinatura', error);
+      return ids(data);
+    },
+
+    async pendentesDeCobranca() {
+      const { data, error } = await admin.from('clinics').select('id')
+        .eq('signup_pending', false).is('asaas_subscription_id', null).eq('status', 'em_teste')
+        .not('billing_method', 'is', null).is('cancel_at', null);
+      falha('pendentesDeCobranca', error);
+      return ids(data);
+    },
+
+    async canceladasVencidas(hoje) {
+      const { data, error } = await admin.from('clinics').select('id')
+        .is('asaas_subscription_id', null).neq('status', 'cancelada').lt('cancel_at', hoje);
+      falha('canceladasVencidas', error);
+      return ids(data);
+    },
+
+    async cadastrosVencidos(agora) {
+      const limite = new Date(agora.getTime() - SETE_DIAS_MS).toISOString();
+      const { data, error } = await admin.from('clinics').select('id').eq('signup_pending', true).lt('created_at', limite);
+      falha('cadastrosVencidos', error);
+      const saida: { clinicId: string; userIds: string[] }[] = [];
+      for (const clinicId of ids(data)) {
+        const { data: usuarios, error: e2 } = await admin.from('clinic_users').select('user_id').eq('clinic_id', clinicId);
+        falha('cadastrosVencidos.usuarios', e2);
+        saida.push({ clinicId, userIds: ((usuarios ?? []) as { user_id: string }[]).map((u) => u.user_id) });
+      }
+      return saida;
+    },
+
+    async apagarCadastro(c) {
+      // só apaga se ainda não foi confirmado: uma confirmação no meio do caminho vale
+      const { data, error } = await admin.from('clinics').delete().eq('id', c.clinicId).eq('signup_pending', true).select('id');
+      falha('apagarCadastro', error);
+      if (!(data ?? []).length) return;
+      for (const userId of c.userIds) {
+        const { error: e2 } = await admin.auth.admin.deleteUser(userId);
+        if (e2) console.error('[cron/assinaturas] falha ao apagar o login do cadastro vencido:', e2.message);
+      }
+    },
   };
 }
 
