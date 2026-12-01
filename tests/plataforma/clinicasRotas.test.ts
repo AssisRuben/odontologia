@@ -91,6 +91,9 @@ describe('GET /api/admin/clinicas/[id]', () => {
     const ev = f.queries.find((q) => q.table === 'clinic_events')!
     expect(ev.calls).toContainEqual(['limit', 50])
     expect(f.queries.some((q) => q.table === 'patients')).toBe(false)
+    // clinic_users tem duas FKs para clinic_roles: sem nomear a do cargo, o PostgREST recusa o embed.
+    const us = f.queries.find((q) => q.table === 'clinic_users')!
+    expect(us.calls.find((c) => c[0] === 'select')?.[1]).toContain('clinic_roles!clinic_users_role_id_fkey(name)')
   })
   it('404 e 422', async () => {
     estado.admin = fakeAdmin(() => ({ data: null, error: null })).admin
