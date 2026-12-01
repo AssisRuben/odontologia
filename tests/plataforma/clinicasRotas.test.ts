@@ -159,6 +159,8 @@ describe('PATCH /api/admin/clinicas/[id]', () => {
       expect((await patch({ acao: 'teste', ate: '2026-11-30' })).status).toBe(422)
       expect((await patch({ acao: 'teste', ate: '2026-02-30' })).status).toBe(422)
       expect((await patch({ acao: 'teste', ate: 'amanhã' })).status).toBe(422)
+      expect((await patch({ acao: 'teste', ate: '2026-13-01' })).status).toBe(422)
+      expect((await patch({ acao: 'teste', ate: '2026-12-99' })).status).toBe(422)
       expect(update(f)).toBeUndefined()
       monta({ status: 'ativa' })
       expect((await patch({ acao: 'teste', ate: '2026-12-20' })).status).toBe(409)
