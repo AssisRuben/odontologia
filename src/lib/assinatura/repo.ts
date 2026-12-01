@@ -1,0 +1,141 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { getAsaasAssinatura, type AsaasAssinaturaClient } from '@/lib/assinatura/asaas';
+import type { ClinicaCobranca, CobrancaDeps } from '@/lib/assinatura/cobranca';
+import type { FormaPagamento } from '@/lib/assinatura/regras';
+import { registrarAuditoria } from '@/lib/plataforma/admin';
+import { registrarEvento } from '@/lib/plataforma/eventos';
+import type { Situacao } from '@/lib/plataforma/situacao';
+
+function falha(contexto: string, error: { message: string } | null): void {
+  if (error) throw new Error(`${contexto}: ${error.message}`);
+}
+
+const COLUNAS_CLINICA =
+  'id, name, phone, status, trial_ends_at, cancel_at, grace_days, manual_suspension, signup_pending, billing_document, ' +
+  'billing_email, billing_method, asaas_customer_id, asaas_subscription_id, plans(id, name, price_cents)';
+
+type LinhaPlano = { id: string; name: string; price_cents: number };
+
+function clinicaDaLinha(d: Record<string, unknown>): ClinicaCobranca {
+  // o embed do PostgREST vem como objeto (FK para um) — aceita lista por segurança
+  const bruto = d.plans as LinhaPlano | LinhaPlano[] | null;
+  const p = Array.isArray(bruto) ? (bruto[0] ?? null) : bruto;
+  return {
+    id: d.id as string,
+    nome: d.name as string,
+    telefone: (d.phone as string | null) ?? null,
+    status: d.status as Situacao,
+    trialEndsAt: (d.trial_ends_at as string | null) ?? null,
+    cancelAt: (d.cancel_at as string | null) ?? null,
+    graceDays: (d.grace_days as number | null) ?? 10,
+    manualSuspension: d.manual_suspension === true,
+    signupPending: d.signup_pending === true,
+    documento: (d.billing_document as string | null) ?? null,
+    emailCobranca: (d.billing_email as string | null) ?? null,
+    forma: (d.billing_method as FormaPagamento | null) ?? null,
+    clienteId: (d.asaas_customer_id as string | null) ?? null,
+    assinaturaId: (d.asaas_subscription_id as string | null) ?? null,
+    plano: p ? { id: p.id, nome: p.name, precoCentavos: p.price_cents } : null,
+  };
+}
+
+/** Banco (service role) e Asaas da cobrança da assinatura da clínica. */
+export function createCobrancaDeps(
+  admin: SupabaseClient,
+  asaas: () => AsaasAssinaturaClient = getAsaasAssinatura,
+): CobrancaDeps {
+  return {
+    asaas,
+
+    async carregar(clinicId) {
+      const { data, error } = await admin.from('clinics').select(COLUNAS_CLINICA).eq('id', clinicId).maybeSingle();
+      falha('carregar', error);
+      return data ? clinicaDaLinha(data as unknown as Record<string, unknown>) : null;
+    },
+
+    async salvarClienteSeVazio(clinicId, clienteId) {
+      const { data, error } = await admin.from('clinics').update({ asaas_customer_id: clienteId })
+        .eq('id', clinicId).is('asaas_customer_id', null).select('id');
+      falha('salvarClienteSeVazio', error);
+      return (data ?? []).length > 0;
+    },
+
+    async salvarAssinaturaSeVazia(clinicId, assinaturaId) {
+      const { data, error } = await admin.from('clinics').update({ asaas_subscription_id: assinaturaId })
+        .eq('id', clinicId).is('asaas_subscription_id', null).select('id');
+      falha('salvarAssinaturaSeVazia', error);
+      return (data ?? []).length > 0;
+    },
+
+    async salvar(clinicId, colunas) {
+      const { error } = await admin.from('clinics').update(colunas).eq('id', clinicId);
+      falha('salvar', error);
+    },
+
+    async salvarSituacaoSeIgual(clinicId, de, para) {
+      const q = admin.from('clinics').update(para)
+        .eq('id', clinicId).eq('status', de.status).eq('manual_suspension', false);
+      const filtrada = de.assinaturaId ? q.eq('asaas_subscription_id', de.assinaturaId) : q.is('asaas_subscription_id', null);
+      const { data, error } = await filtrada.select('id');
+      falha('salvarSituacaoSeIgual', error);
+      return (data ?? []).length > 0;
+    },
+
+    async salvarCobrancas(clinicId, cobrancas, assinaturaId) {
+      if (!cobrancas.length) return;
+      const agoraIso = new Date().toISOString();
+      const rows = cobrancas.map((c) => ({
+        clinic_id: clinicId,
+        asaas_payment_id: c.asaasId,
+        asaas_subscription_id: assinaturaId,
+        due_date: c.vencimento,
+        value_cents: c.valorCentavos,
+        status: c.status,
+        invoice_url: c.link,
+        paid_at: c.pagaEm,
+        deleted: c.excluida,
+        updated_at: agoraIso,
+      }));
+      const { error } = await admin.from('subscription_payments').upsert(rows, { onConflict: 'clinic_id,asaas_payment_id' });
+      falha('salvarCobrancas', error);
+    },
+
+    async marcarAusentesExcluidas(clinicId, assinaturaId, idsVivos) {
+      let q = admin.from('subscription_payments').update({ deleted: true, updated_at: new Date().toISOString() })
+        .eq('clinic_id', clinicId).eq('asaas_subscription_id', assinaturaId).eq('deleted', false);
+      if (idsVivos.length) {
+        // lista do PostgREST: cada id entre aspas (com \ e " escapados)
+        const lista = idsVivos.map((id) => `"${id.replace(/["\\]/g, (ch) => `\\${ch}`)}"`).join(',');
+        q = q.not('asaas_payment_id', 'in', `(${lista})`);
+      }
+      const { error } = await q;
+      falha('marcarAusentesExcluidas', error);
+    },
+
+    async cobrancas(clinicId, assinaturaId) {
+      let q = admin.from('subscription_payments')
+        .select('asaas_payment_id, due_date, value_cents, status, invoice_url, paid_at, deleted').eq('clinic_id', clinicId);
+      if (assinaturaId) q = q.eq('asaas_subscription_id', assinaturaId);
+      const { data, error } = await q;
+      falha('cobrancas', error);
+      return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+        asaasId: r.asaas_payment_id as string,
+        vencimento: r.due_date as string,
+        valorCentavos: r.value_cents as number,
+        status: r.status as string,
+        link: (r.invoice_url as string | null) ?? null,
+        pagaEm: (r.paid_at as string | null) ?? null,
+        excluida: r.deleted === true,
+      }));
+    },
+
+    async evento(clinicId, tipo, quem, detalhe) {
+      await registrarEvento(admin, { clinicId, tipo, quemUserId: quem.adminUserId, quemNome: quem.nome, detalhe });
+    },
+
+    async auditoria(quem, clinicId, acao, detalhe) {
+      if (!quem.adminUserId) return;
+      await registrarAuditoria(admin, { adminUserId: quem.adminUserId, clinicId, acao, detalhes: detalhe });
+    },
+  };
+}

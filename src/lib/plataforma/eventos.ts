@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 export type TipoEvento =
   | 'cadastro' | 'plano' | 'situacao' | 'teste' | 'suporte_entrada' | 'suporte_saida'
   | 'usuario_convidado' | 'usuario_alterado' | 'cargo_criado' | 'cargo_alterado' | 'cargo_apagado'
+  | 'cobranca' | 'email_confirmado'
 
 /**
  * Linha do tempo da clínica (clinic_events, só service role). Nunca lança: o registro é
