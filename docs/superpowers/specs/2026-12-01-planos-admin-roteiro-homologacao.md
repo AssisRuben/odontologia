@@ -97,3 +97,4 @@ A produção está adiada: será feita só depois de concluídas todas as etapas
 - [ ] Conferir as clínicas existentes: `select c.name, c.status, p.name from clinics c left join plans p on p.id = c.plan_id;` (todas `ativa` e `Fundadora`).
 - [ ] Criar o admin com `node --env-file=.env.local scripts/criar-admin.mjs`, mas agora com as chaves da **produção** e o e-mail real do dono. Não usar o SQL de simular teste vencido na produção.
 - [ ] Entrar com a conta de uma clínica atual: deve funcionar como antes, sem faixa.
+- [ ] **Antes de abrir o cadastro de clínicas novas**: no Admin, em **Planos**, criar ao menos um plano **público** e **ativo** (a Fundadora não é pública). Sem ele, o cadastro em `/register` cria a clínica sem plano até a etapa 3. Conferir: `select name, public, active from plans where public and active;` (pelo menos uma linha).
