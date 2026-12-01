@@ -202,6 +202,55 @@ Só para clínicas com **CNPJ**. A parte fiscal (inscrição municipal, certific
 
 ---
 
+## Cadastro e cobrança da plataforma (assinatura)
+
+Quem abre uma conta em `/cadastro` escolhe um plano público, ganha o teste grátis e paga a mensalidade ao **Sistema Dental**, pela conta Asaas **do próprio Sistema Dental** (separada da conta que cada clínica usa para cobrar pacientes). O servidor nunca recebe nem guarda número de cartão: quem paga a 1ª fatura pelo link do Asaas é a clínica.
+
+### 1. Banco
+
+Rodar `supabase/2026-12-02-cadastro-cobranca.sql` **depois** dos SQLs das etapas 1 e 2 (uma vez cada, nessa ordem; os das etapas 1 e 2 nunca rodam de novo depois dele). Este pode rodar mais de uma vez. Ele desliga a criação de clínica pelo gatilho de `auth.users`: o cadastro passa a ser da rota `/api/public/cadastro`, então o SQL e o código novo vão juntos. Depois, rodar de novo `supabase/agendamentos.sql` para agendar a rotina `assinaturas`.
+
+### 2. Variáveis de ambiente
+
+| Variável | O que é |
+|---|---|
+| `ASSINATURA_ASAAS_API_KEY` | chave da conta Asaas do Sistema Dental (sandbox: começa com `$aact_hmlg_`) |
+| `ASSINATURA_ASAAS_ENV` | só o valor exato `production` usa a produção; qualquer outro usa o sandbox |
+| `ASSINATURA_ASAAS_WEBHOOK_TOKEN` | senha que o Asaas envia ao avisar `/api/webhooks/assinatura` (32+ caracteres, sem sequências numéricas) |
+
+`APP_URL` precisa ser o endereço público do app (por exemplo `https://homolog.sistemadental.com.br`): o redirecionamento depois da confirmação do e-mail usa esse valor. Para gerar o token:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
+```
+
+### 3. Asaas
+
+No painel do Asaas do Sistema Dental, em Integrações > Webhooks, cadastrar `<APP_URL>/api/webhooks/assinatura` com o token acima e os eventos de cobrança (`PAYMENT_*`). Nas configurações da conta, "dias de antecedência" para gerar a cobrança da assinatura define quando a fatura aparece.
+
+### 4. Confirmação de e-mail (Supabase)
+
+O cadastro exige **Authentication > Sign In / Providers > Email > "Confirm email" LIGADO** (ao contrário do desenvolvimento local descrito no começo deste README). No template **Confirm signup** (Authentication > Emails), o link deve ser:
+
+```
+{{ .SiteURL }}/auth/confirmar?token_hash={{ .TokenHash }}&type=email
+```
+
+Configure também **Site URL** com o endereço do app e inclua `<APP_URL>/auth/confirmar` em **Redirect URLs**. Use um SMTP próprio (por exemplo Resend): o SMTP embutido do Supabase permite pouquíssimos e-mails por hora.
+
+### 5. Rotina
+
+`assinaturas` (de hora em hora, `POST /api/cron/assinaturas` com `Authorization: Bearer <CRON_SECRET>`) cria a cobrança das clínicas confirmadas que ainda não têm, reconcilia as faturas com o Asaas (é ela que passa `atrasada` para `suspensa` com o passar dos dias), encerra os cancelamentos cujo período pago acabou e apaga cadastros não confirmados em 7 dias. Agendada por `supabase/agendamentos.sql`.
+
+### Regras
+
+- Um teste grátis por CPF/CNPJ; limites do cadastro: 5 tentativas por IP por hora e 3 por e-mail por dia.
+- Situação pela cobrança: paga = `ativa`; vencida há menos de 10 dias (clínica que já pagou) = `atrasada`; 10 dias ou mais, ou teste vencido sem pagamento = `suspensa`.
+- Cancelamento: com período pago, o acesso vai até o dia anterior ao próximo vencimento; no teste, é imediato. Dados guardados por 90 dias.
+- Roteiro de teste: [`docs/superpowers/specs/2026-12-02-cadastro-cobranca-roteiro-homologacao.md`](docs/superpowers/specs/2026-12-02-cadastro-cobranca-roteiro-homologacao.md).
+
+---
+
 ## Livro-caixa e Carnê-Leão
 
 Controle de receitas e despesas do dentista que atende como pessoa física: despesas com comprovante, livro-caixa mensal, recibos do Receita Saúde e pacote para o contador.
