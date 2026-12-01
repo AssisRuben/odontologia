@@ -1,6 +1,8 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { rotaSemLogin } from '@/lib/auth/rotaSemLogin'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { decidirAdmin } from '@/lib/plataforma/rotaAdmin'
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
@@ -46,6 +48,14 @@ export async function proxy(request: NextRequest) {
 
   if (user && isPublicPath) {
     return NextResponse.redirect(new URL('/agenda', request.url))
+  }
+
+  // Só as páginas /admin consultam platform_admins; /api/admin é protegida por withPlatformAdmin.
+  if (user && (pathname === '/admin' || pathname.startsWith('/admin/'))) {
+    const { data, error } = await createAdminClient()
+      .from('platform_admins').select('user_id').eq('user_id', user.id).maybeSingle()
+    const decisao = decidirAdmin(pathname, !error && !!data)
+    if (decisao !== 'seguir') return NextResponse.redirect(new URL(decisao.redirect, request.url))
   }
 
   return supabaseResponse
