@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { ehPaginaAuth } from '@/lib/auth/paginasAuth'
 import { rotaSemLogin } from '@/lib/auth/rotaSemLogin'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { decidirAdmin } from '@/lib/plataforma/rotaAdmin'
@@ -35,8 +36,7 @@ export async function proxy(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser()
 
-  const publicPaths = ['/login', '/register']
-  const isPublicPath = publicPaths.some((p) => pathname.startsWith(p))
+  const isPublicPath = ehPaginaAuth(pathname)
 
   if (!user && pathname.startsWith('/api/')) {
     return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })

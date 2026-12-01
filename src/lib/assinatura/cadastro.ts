@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ativarCobranca } from '@/lib/assinatura/cobranca';
-import { validarCpfCnpj } from '@/lib/assinatura/documento';
-import { FORMAS, type FormaPagamento } from '@/lib/assinatura/regras';
+import {
+  campoDocumento, campoEmail, campoEndereco, campoForma, campoNome, campoNomeClinica, campoPlano, campoSenha,
+  campoTelefone, MSG_DOCUMENTO, MSG_FORMA,
+} from '@/lib/assinatura/camposCadastro';
+import type { FormaPagamento } from '@/lib/assinatura/regras';
 import { createCobrancaDeps } from '@/lib/assinatura/repo';
-import { isUuid } from '@/lib/ia/uuid';
 import { registrarEvento } from '@/lib/plataforma/eventos';
 
 export type CadastroInput = {
@@ -17,51 +19,47 @@ export type CadastroInput = {
 export const MSG_LIMITE = 'Muitas tentativas. Tente de novo mais tarde.';
 export const MSG_EXISTENTE = 'Este e-mail já tem cadastro. Entre ou use "Esqueci a senha".';
 const MSG_PLANO = 'Plano indisponível.';
-const MSG_DOCUMENTO = 'CPF ou CNPJ inválido.';
-const MSG_FORMA = 'Escolha a forma de pagamento.';
 const MSG_INTERNO = 'Erro interno. Tente novamente.';
 const MSG_SENHA_FRACA = 'A senha é fraca. Use pelo menos 8 caracteres, misturando letras e números.';
 const MSG_LIMITE_EMAIL = 'Muitos cadastros agora. Tente de novo em alguns minutos.';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const texto = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-const entre = (s: string, min: number, max: number) => s.length >= min && s.length <= max;
 const objeto = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
 /** Valida e normaliza o corpo do cadastro: documento e telefone só dígitos, e-mail minúsculo. */
 export function validarCadastro(raw: unknown): { ok: true; input: CadastroInput } | { ok: false; error: string } {
-  const falha = (error: string) => ({ ok: false as const, error });
   const b = objeto(raw);
-  if (!b) return falha('Dados inválidos.');
+  if (!b) return { ok: false, error: 'Dados inválidos.' };
   const c = objeto(b.clinica) ?? {};
   const v = objeto(b.voce) ?? {};
 
-  if (!isUuid(b.planoId)) return falha('Escolha um plano.');
-  const nomeClinica = texto(c.nome);
-  if (!entre(nomeClinica, 2, 120)) return falha('Informe o nome da clínica (2 a 120 caracteres).');
-  const documento = validarCpfCnpj(texto(c.documento));
-  if (!documento) return falha(MSG_DOCUMENTO);
-  const telefone = texto(c.telefone).replace(/\D/g, '');
-  if (telefone.length !== 10 && telefone.length !== 11) return falha('Informe o telefone com DDD.');
-  const endereco = texto(c.endereco);
-  if (!entre(endereco, 5, 300)) return falha('Informe o endereço (5 a 300 caracteres).');
-  const nome = texto(v.nome);
-  if (!entre(nome, 2, 120)) return falha('Informe seu nome (2 a 120 caracteres).');
-  const email = texto(v.email).toLowerCase();
-  if (email.length > 254 || !EMAIL_RE.test(email)) return falha('E-mail inválido.');
-  const senha = typeof v.senha === 'string' ? v.senha : '';
-  if (!entre(senha, 8, 72)) return falha('A senha precisa ter de 8 a 72 caracteres.');
-  if (!FORMAS.includes(b.forma as FormaPagamento)) return falha(MSG_FORMA);
+  const planoId = campoPlano(b.planoId);
+  const nomeClinica = campoNomeClinica(c.nome);
+  const documento = campoDocumento(c.documento);
+  const telefone = campoTelefone(c.telefone);
+  const endereco = campoEndereco(c.endereco);
+  const nome = campoNome(v.nome);
+  const email = campoEmail(v.email);
+  const senha = campoSenha(v.senha);
+  const forma = campoForma(b.forma);
+
+  if (!planoId.ok) return planoId;
+  if (!nomeClinica.ok) return nomeClinica;
+  if (!documento.ok) return documento;
+  if (!telefone.ok) return telefone;
+  if (!endereco.ok) return endereco;
+  if (!nome.ok) return nome;
+  if (!email.ok) return email;
+  if (!senha.ok) return senha;
+  if (!forma.ok) return forma;
 
   return {
     ok: true,
     input: {
-      planoId: b.planoId,
-      clinica: { nome: nomeClinica, documento, telefone, endereco },
-      voce: { nome, email, senha },
-      forma: b.forma as FormaPagamento,
+      planoId: planoId.valor,
+      clinica: { nome: nomeClinica.valor, documento: documento.valor, telefone: telefone.valor, endereco: endereco.valor },
+      voce: { nome: nome.valor, email: email.valor, senha: senha.valor },
+      forma: forma.valor,
     },
   };
 }
