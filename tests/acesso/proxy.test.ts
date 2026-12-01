@@ -15,5 +15,6 @@ describe('rotaSemLogin', () => {
     expect(rotaSemLogin('/api/usuarios')).toBe(false)
     expect(rotaSemLogin('/definir-senha-x')).toBe(false)
     expect(rotaSemLogin('/login')).toBe(false)
+    expect(rotaSemLogin('/auth/outra')).toBe(false)
   })
 })

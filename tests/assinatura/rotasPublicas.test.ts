@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createRequire } from 'node:module';
 import { fakeAdmin } from '../fakeSupabase';
 
 const estado = vi.hoisted(() => ({
@@ -79,7 +80,7 @@ describe('POST /api/public/cadastro', () => {
   });
 
   it('limite de IP → 429 (usa o primeiro x-forwarded-for)', async () => {
-    const f = fakeAdmin((q) => (q.table === 'signup_attempts' ? { data: null, count: 5, error: null } : { data: null, error: null }));
+    const f = fakeAdmin((q) => (q.table === 'signup_attempts' ? { data: null, count: 6, error: null } : { data: null, error: null }));
     estado.admin = f.admin;
     const body = {
       planoId: PLANO,
@@ -99,7 +100,8 @@ describe('POST /api/public/cadastro', () => {
 });
 
 describe('GET /auth/confirmar', () => {
-  const url = (q: string) => new Request(`http://localhost:3000/auth/confirmar${q}`) as never;
+  // numa rota, req.url traz o host em que o servidor escuta, não o público
+  const url = (q: string) => new Request(`http://0.0.0.0:3000/auth/confirmar${q}`) as never;
 
   function monta(opts: { pendentes?: { id: string }[] } = {}) {
     const f = fakeAdmin((q) => {
@@ -111,8 +113,16 @@ describe('GET /auth/confirmar', () => {
     return f;
   }
 
-  it('libera /auth/ no proxy', () => {
+  it('libera /auth/confirmar no proxy (só ela)', () => {
     expect(rotaSemLogin('/auth/confirmar')).toBe(true);
+    expect(rotaSemLogin('/auth/outra')).toBe(false);
+  });
+
+  it('APP_URL com barra no fim não duplica a barra', async () => {
+    vi.stubEnv('APP_URL', 'https://app.exemplo.com/');
+    monta();
+    const r = await CONFIRMAR(url(''));
+    expect(r.headers.get('location')).toBe('https://app.exemplo.com/login?erro=link');
   });
 
   it('token inválido → /login?erro=link', async () => {
@@ -121,7 +131,7 @@ describe('GET /auth/confirmar', () => {
     estado.ativar = vi.fn();
     const r = await CONFIRMAR(url('?token_hash=abc&type=email'));
     expect(r.status).toBe(307);
-    expect(new URL(r.headers.get('location')!).pathname + new URL(r.headers.get('location')!).search).toBe('/login?erro=link');
+    expect(r.headers.get('location')).toBe('https://app.exemplo.com/login?erro=link');
     expect(estado.ativar).not.toHaveBeenCalled();
   });
 
@@ -131,7 +141,7 @@ describe('GET /auth/confirmar', () => {
     estado.verifyOtp = verify;
     for (const q of ['', '?type=email', '?token_hash=abc&type=recovery']) {
       const r = await CONFIRMAR(url(q));
-      expect(r.headers.get('location')).toContain('/login?erro=link');
+      expect(r.headers.get('location')).toBe('https://app.exemplo.com/login?erro=link');
     }
     expect(verify).not.toHaveBeenCalled();
   });
@@ -143,7 +153,7 @@ describe('GET /auth/confirmar', () => {
     estado.ativar = vi.fn(async () => ({ ok: true }));
     const r = await CONFIRMAR(url('?token_hash=abc&type=signup'));
     expect(verify).toHaveBeenCalledWith({ token_hash: 'abc', type: 'signup' });
-    expect(new URL(r.headers.get('location')!).pathname).toBe('/agenda');
+    expect(r.headers.get('location')).toBe('https://app.exemplo.com/agenda');
     const up = f.queries.find((q) => q.table === 'clinics' && q.calls.some((c) => c[0] === 'update'))!;
     expect(up.calls).toContainEqual(['update', { signup_pending: false }]);
     expect(up.calls).toContainEqual(['eq', 'signup_pending', true]);
@@ -171,5 +181,27 @@ describe('GET /auth/confirmar', () => {
     expect(new URL(r.headers.get('location')!).pathname).toBe('/agenda');
     expect(estado.ativar).not.toHaveBeenCalled();
     expect(f.queries.some((q) => q.table === 'clinic_events')).toBe(false);
+  });
+});
+
+describe('cabeçalhos do next.config para /api/public', () => {
+  async function cabecalhos(caminho: string) {
+    // o mesmo casamento de `source` que o Next usa (sem tipos publicados)
+    const { pathToRegexp } = createRequire(import.meta.url)('next/dist/compiled/path-to-regexp') as { pathToRegexp: (s: string) => RegExp };
+    const { default: config } = await import('../../next.config');
+    const regras = await config.headers!();
+    return Object.fromEntries(regras.filter((r) => pathToRegexp(r.source).test(caminho)).flatMap((r) => r.headers.map((h) => [h.key, h.value])));
+  }
+
+  it('planos não recebe no-store (a rota manda o cache de 5 min)', async () => {
+    const h = await cabecalhos('/api/public/planos');
+    expect(h['Cache-Control']).toBeUndefined();
+    expect(h['X-Robots-Tag']).toBe('noindex');
+  });
+
+  it('orçamento e cadastro continuam no-store e noindex', async () => {
+    for (const c of ['/api/public/orcamento/abc', '/api/public/orcamento/abc/assinar', '/api/public/cadastro', '/orcamento/abc']) {
+      expect(await cabecalhos(c)).toEqual({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
+    }
   });
 });

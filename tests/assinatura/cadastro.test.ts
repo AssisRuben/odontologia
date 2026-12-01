@@ -96,21 +96,30 @@ describe('cadastrar', () => {
     expect(d.apagarLogin).not.toHaveBeenCalled();
   });
 
-  it('6ª tentativa do mesmo IP na hora → 429 sem registrar nem criar', async () => {
-    const d = deps({ tentativas: vi.fn(async () => ({ porIp: 5, porEmail: 0 })) });
+  it('registra a tentativa antes de contar (a contagem já a inclui)', async () => {
+    const ordem: string[] = [];
+    const d = deps({
+      registrarTentativa: vi.fn(async () => { ordem.push('registrar'); }),
+      tentativas: vi.fn(async () => { ordem.push('contar'); return { porIp: 1, porEmail: 1 }; }),
+    });
+    await cadastrar(d, input(), 'ip', AGORA);
+    expect(ordem).toEqual(['registrar', 'contar']);
+  });
+
+  it('6ª tentativa do mesmo IP na hora → 429 sem criar', async () => {
+    const d = deps({ tentativas: vi.fn(async () => ({ porIp: 6, porEmail: 1 })) });
     expect(await cadastrar(d, input(), '203.0.113.7', AGORA)).toEqual({ status: 429, body: { error: MSG_LIMITE } });
     expect(MSG_LIMITE).toBe('Muitas tentativas. Tente de novo mais tarde.');
-    expect(d.registrarTentativa).not.toHaveBeenCalled();
     expect(d.signUp).not.toHaveBeenCalled();
   });
 
-  it('5ª do mesmo IP ainda passa', async () => {
-    const d = deps({ tentativas: vi.fn(async () => ({ porIp: 4, porEmail: 2 })) });
+  it('5ª do mesmo IP e 3ª do mesmo e-mail ainda passam', async () => {
+    const d = deps({ tentativas: vi.fn(async () => ({ porIp: 5, porEmail: 3 })) });
     expect((await cadastrar(d, input(), '203.0.113.7', AGORA)).status).toBe(201);
   });
 
   it('4ª do mesmo e-mail no dia → 429', async () => {
-    const d = deps({ tentativas: vi.fn(async () => ({ porIp: 0, porEmail: 3 })) });
+    const d = deps({ tentativas: vi.fn(async () => ({ porIp: 1, porEmail: 4 })) });
     expect((await cadastrar(d, input(), '203.0.113.7', AGORA)).status).toBe(429);
     expect(d.signUp).not.toHaveBeenCalled();
   });
@@ -128,6 +137,14 @@ describe('cadastrar', () => {
     expect(MSG_EXISTENTE).toBe('Este e-mail já tem cadastro. Entre ou use "Esqueci a senha".');
     expect(d.criarClinica).not.toHaveBeenCalled();
     expect(d.apagarLogin).not.toHaveBeenCalled();
+  });
+
+  it('senha fraca → 422; limite de e-mails do Auth → 429', async () => {
+    const fraca = deps({ signUp: vi.fn(async () => 'senha_fraca' as const) });
+    expect(await cadastrar(fraca, input(), 'ip', AGORA)).toEqual({ status: 422, body: { error: 'A senha é fraca. Use pelo menos 8 caracteres, misturando letras e números.' } });
+    const limite = deps({ signUp: vi.fn(async () => 'limite_email' as const) });
+    expect(await cadastrar(limite, input(), 'ip', AGORA)).toEqual({ status: 429, body: { error: 'Muitos cadastros agora. Tente de novo em alguns minutos.' } });
+    expect(limite.criarClinica).not.toHaveBeenCalled();
   });
 
   it('erro no signUp → 500 sem clínica', async () => {
@@ -160,15 +177,18 @@ describe('cadastrar', () => {
     expect(d.apagarLogin).toHaveBeenCalledWith('u-1');
   });
 
-  it('JA_CADASTRADO → 409 e não apaga o login (é de outra clínica)', async () => {
-    const d = deps({ criarClinica: vi.fn(async () => { throw new Error('criar_clinica_cadastro: JA_CADASTRADO'); }) });
+  it.each([
+    'criar_clinica_cadastro: [P0001] JA_CADASTRADO',
+    'criar_clinica_cadastro: [23505] duplicate key value violates unique constraint "clinic_users_user_id_key"',
+  ])('%s → 409 e não apaga o login (é de outra clínica)', async (msg) => {
+    const d = deps({ criarClinica: vi.fn(async () => { throw new Error(msg); }) });
     expect(await cadastrar(d, input(), 'ip', AGORA)).toEqual({ status: 409, body: { error: MSG_EXISTENTE } });
     expect(d.apagarLogin).not.toHaveBeenCalled();
   });
 });
 
 describe('createCadastroDeps', () => {
-  function monta(opts: { identities?: unknown[]; erro?: { message: string; code?: string }; admins?: unknown; vinculos?: unknown; rpc?: unknown } = {}) {
+  function monta(opts: { identities?: unknown[]; erro?: { message: string; code?: string }; admins?: unknown; vinculos?: unknown; rpc?: unknown; confirmado?: string | null } = {}) {
     const f = fakeAdmin((q) => {
       if (q.table === 'platform_admins') return { data: opts.admins ?? null, error: null };
       if (q.table === 'clinic_users') return { data: opts.vinculos ?? [], error: null };
@@ -180,7 +200,8 @@ describe('createCadastroDeps', () => {
     });
     const rpc = vi.fn(async () => opts.rpc ?? { data: 'c-1', error: null });
     const deleteUser = vi.fn(async () => ({ error: null }));
-    Object.assign(f.admin, { rpc, auth: { admin: { deleteUser } } });
+    const getUserById = vi.fn(async () => ({ data: { user: { id: 'u-1', email_confirmed_at: opts.confirmado ?? null } }, error: null }));
+    Object.assign(f.admin, { rpc, auth: { admin: { deleteUser, getUserById } } });
     const signUp = vi.fn(async () => opts.erro
       ? { data: { user: null }, error: opts.erro }
       : { data: { user: { id: 'u-1', identities: opts.identities ?? [{ id: 'i' }] } }, error: null });
@@ -207,6 +228,11 @@ describe('createCadastroDeps', () => {
     await expect(monta({ erro: { message: 'rede caiu' } }).d.signUp('a@exemplo.com', 's', 'n')).rejects.toThrow('rede caiu');
   });
 
+  it('senha fraca e limite de e-mails do Auth viram respostas próprias', async () => {
+    expect(await monta({ erro: { message: 'Password is too weak', code: 'weak_password' } }).d.signUp('a@exemplo.com', 's', 'n')).toBe('senha_fraca');
+    expect(await monta({ erro: { message: 'email rate limit exceeded', code: 'over_email_send_rate_limit' } }).d.signUp('a@exemplo.com', 's', 'n')).toBe('limite_email');
+  });
+
   it('login que é admin da plataforma ou já tem vínculo → existente', async () => {
     expect(await monta({ admins: { user_id: 'u-1' } }).d.signUp('a@exemplo.com', 's', 'n')).toBe('existente');
     expect(await monta({ vinculos: [{ user_id: 'u-1' }] }).d.signUp('a@exemplo.com', 's', 'n')).toBe('existente');
@@ -219,8 +245,10 @@ describe('createCadastroDeps', () => {
       p_user: 'u-1', p_nome: 'Dra. Ana Teste', p_email: 'ana@exemplo.com', p_clinica: 'Clínica Sorriso Teste',
       p_documento: '52998224725', p_telefone: '11987654321', p_endereco: 'Rua das Flores, 100', p_plano: PLANO, p_forma: 'pix_boleto',
     });
-    const e = monta({ rpc: { data: null, error: { message: 'JA_CADASTRADO' } } });
+    const e = monta({ rpc: { data: null, error: { message: 'JA_CADASTRADO', code: 'P0001' } } });
     await expect(e.d.criarClinica('u-1', input())).rejects.toThrow('JA_CADASTRADO');
+    const dup = monta({ rpc: { data: null, error: { message: 'duplicate key value', code: '23505' } } });
+    await expect(dup.d.criarClinica('u-1', input())).rejects.toThrow('[23505]');
   });
 
   it('tentativas conta por IP na última hora e por e-mail no último dia', async () => {
@@ -232,7 +260,7 @@ describe('createCadastroDeps', () => {
     expect(email.calls).toContainEqual(['eq', 'email', 'a@exemplo.com']);
   });
 
-  it('planoPublico exige público e ativo; apagarLogin usa o admin do auth', async () => {
+  it('planoPublico exige público e ativo; apagarLogin apaga login novo sem vínculo', async () => {
     const m = monta();
     expect(await m.d.planoPublico(PLANO)).toBe(true);
     const q = m.f.queries.find((x) => x.table === 'plans')!;
@@ -240,5 +268,30 @@ describe('createCadastroDeps', () => {
     expect(q.calls).toContainEqual(['eq', 'active', true]);
     await m.d.apagarLogin('u-1');
     expect(m.deleteUser).toHaveBeenCalledWith('u-1');
+  });
+
+  it.each([
+    ['com vínculo de clínica', { vinculos: [{ user_id: 'u-1' }] }],
+    ['admin da plataforma', { admins: { user_id: 'u-1' } }],
+    ['com e-mail confirmado', { confirmado: '2026-11-01T10:00:00Z' }],
+  ])('apagarLogin não apaga login %s', async (_n, opts) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const m = monta(opts);
+    await m.d.apagarLogin('u-1');
+    expect(m.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it('erro desconhecido na clínica com o login já vinculado (cadastro simultâneo) → não apaga', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const m = monta({ vinculos: [{ user_id: 'u-1' }], rpc: { data: null, error: { message: 'timeout', code: '57014' } } });
+    const d: CadastroDeps = {
+      ...m.d,
+      signUp: vi.fn(async () => ({ userId: 'u-1' })),
+      tentativas: vi.fn(async () => ({ porIp: 1, porEmail: 1 })),
+      registrarTentativa: vi.fn(async () => {}),
+      planoPublico: vi.fn(async () => true),
+    };
+    expect((await cadastrar(d, input(), 'ip', AGORA)).status).toBe(500);
+    expect(m.deleteUser).not.toHaveBeenCalled();
   });
 });

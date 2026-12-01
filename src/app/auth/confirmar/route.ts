@@ -5,6 +5,16 @@ import { confirmarCadastro } from '@/lib/assinatura/cadastro';
 
 export const dynamic = 'force-dynamic';
 
+/**
+ * Redirect pela URL pública (APP_URL): numa rota, req.url traz o host em que o servidor escuta (ex.: 0.0.0.0:3000).
+ * Sem APP_URL (só no desenvolvimento), cai no host do pedido.
+ */
+function destino(caminho: string, req: Request): URL {
+  const base = process.env.APP_URL?.replace(/\/+$/, '');
+  if (!base) console.error('[auth/confirmar] APP_URL não definida: redirect pelo host do pedido');
+  return new URL(caminho, base ? `${base}/` : req.url);
+}
+
 const TIPOS = ['email', 'signup'] as const;
 type Tipo = (typeof TIPOS)[number];
 
@@ -16,7 +26,7 @@ export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const tokenHash = params.get('token_hash');
   const type = params.get('type');
-  const erro = () => NextResponse.redirect(new URL('/login?erro=link', req.url));
+  const erro = () => NextResponse.redirect(destino('/login?erro=link', req));
   if (!tokenHash || !TIPOS.includes(type as Tipo)) return erro();
 
   try {
@@ -29,5 +39,5 @@ export async function GET(req: Request) {
     console.error('[auth/confirmar] falha:', (e as Error).message);
     return erro();
   }
-  return NextResponse.redirect(new URL('/agenda', req.url));
+  return NextResponse.redirect(destino('/agenda', req));
 }

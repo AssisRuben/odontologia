@@ -20,6 +20,8 @@ const MSG_PLANO = 'Plano indisponível.';
 const MSG_DOCUMENTO = 'CPF ou CNPJ inválido.';
 const MSG_FORMA = 'Escolha a forma de pagamento.';
 const MSG_INTERNO = 'Erro interno. Tente novamente.';
+const MSG_SENHA_FRACA = 'A senha é fraca. Use pelo menos 8 caracteres, misturando letras e números.';
+const MSG_LIMITE_EMAIL = 'Muitos cadastros agora. Tente de novo em alguns minutos.';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -73,9 +75,11 @@ export interface CadastroDeps {
   tentativas(ipHash: string, email: string, agora: Date): Promise<{ porIp: number; porEmail: number }>;
   registrarTentativa(ipHash: string, email: string): Promise<void>;
   planoPublico(id: string): Promise<boolean>;
-  signUp(email: string, senha: string, nome: string): Promise<{ userId: string } | 'existente'>;
-  /** Lança com a mensagem do banco (PLANO_INVALIDO, DOCUMENTO_INVALIDO, FORMA_INVALIDA, JA_CADASTRADO…). */
+  /** 'senha_fraca' = política de senha do Auth; 'limite_email' = limite de envio de e-mails do Auth. */
+  signUp(email: string, senha: string, nome: string): Promise<{ userId: string } | 'existente' | 'senha_fraca' | 'limite_email'>;
+  /** Lança com o código e a mensagem do banco (PLANO_INVALIDO, DOCUMENTO_INVALIDO, FORMA_INVALIDA, JA_CADASTRADO, 23505…). */
   criarClinica(userId: string, input: CadastroInput): Promise<string>;
+  /** Não apaga (só registra no log) login com vínculo, admin da plataforma ou e-mail já confirmado. */
   apagarLogin(userId: string): Promise<void>;
 }
 
@@ -83,6 +87,9 @@ type Resposta = { status: 201 | 409 | 422 | 429 | 500; body: { ok: true } | { er
 
 const MAX_POR_IP_HORA = 5;
 const MAX_POR_EMAIL_DIA = 3;
+
+/** Login já vinculado a uma clínica (inclusive dois cadastros simultâneos com o mesmo e-mail): o login não é apagado. */
+const JA_VINCULADO = /JA_CADASTRADO|23505|duplicate key/;
 
 /** Erros do banco que recusam o cadastro (o login criado é apagado). */
 const RECUSAS: [string, string][] = [
@@ -92,20 +99,21 @@ const RECUSAS: [string, string][] = [
 ];
 
 /**
- * Cadastro público: limites (5 por IP na hora, 3 por e-mail no dia), registra a tentativa, confere o plano, cria o
- * login (e-mail de confirmação) e a clínica. Se a clínica falha, o login criado é apagado — exceto JA_CADASTRADO
- * (o login é de uma clínica que já existe).
+ * Cadastro público: registra a tentativa e aplica os limites (5 por IP na hora, 3 por e-mail no dia), confere o
+ * plano, cria o login (e-mail de confirmação) e a clínica. Se a clínica falha, o login criado é apagado — exceto
+ * JA_CADASTRADO / chave duplicada (o login é de uma clínica que já existe).
  */
 export async function cadastrar(deps: CadastroDeps, input: CadastroInput, ip: string, agora: Date): Promise<Resposta> {
   const email = input.voce.email;
   const ipHash = hashIp(ip);
-  const t = await deps.tentativas(ipHash, email, agora);
-  if (t.porIp >= MAX_POR_IP_HORA || t.porEmail >= MAX_POR_EMAIL_DIA) return { status: 429, body: { error: MSG_LIMITE } };
+  // registra antes de contar (a contagem já inclui esta): pedidos simultâneos não passam todos pelo limite
   await deps.registrarTentativa(ipHash, email);
+  const t = await deps.tentativas(ipHash, email, agora);
+  if (t.porIp > MAX_POR_IP_HORA || t.porEmail > MAX_POR_EMAIL_DIA) return { status: 429, body: { error: MSG_LIMITE } };
 
   if (!(await deps.planoPublico(input.planoId))) return { status: 422, body: { error: MSG_PLANO } };
 
-  let login: { userId: string } | 'existente';
+  let login: Awaited<ReturnType<CadastroDeps['signUp']>>;
   try {
     login = await deps.signUp(email, input.voce.senha, input.voce.nome);
   } catch (e) {
@@ -113,13 +121,15 @@ export async function cadastrar(deps: CadastroDeps, input: CadastroInput, ip: st
     return { status: 500, body: { error: MSG_INTERNO } };
   }
   if (login === 'existente') return { status: 409, body: { error: MSG_EXISTENTE } };
+  if (login === 'senha_fraca') return { status: 422, body: { error: MSG_SENHA_FRACA } };
+  if (login === 'limite_email') return { status: 429, body: { error: MSG_LIMITE_EMAIL } };
 
   try {
     await deps.criarClinica(login.userId, input);
     return { status: 201, body: { ok: true } };
   } catch (e) {
     const msg = (e as Error).message ?? '';
-    if (msg.includes('JA_CADASTRADO')) return { status: 409, body: { error: MSG_EXISTENTE } };
+    if (JA_VINCULADO.test(msg)) return { status: 409, body: { error: MSG_EXISTENTE } };
     try {
       await deps.apagarLogin(login.userId);
     } catch (x) {
@@ -179,9 +189,10 @@ export function createCadastroDeps(admin: SupabaseClient, anon: SupabaseClient, 
         options: { data: { name: nome, cadastro: 'true' }, emailRedirectTo: `${base}/auth/confirmar` },
       });
       if (error) {
-        if ((error as { code?: string }).code === 'user_already_exists' || /already (registered|exists)/i.test(error.message)) {
-          return 'existente';
-        }
+        const code = (error as { code?: string }).code;
+        if (code === 'user_already_exists' || /already (registered|exists)/i.test(error.message)) return 'existente';
+        if (code === 'weak_password') return 'senha_fraca';
+        if (code === 'over_email_send_rate_limit') return 'limite_email';
         throw new Error(`signUp: ${error.message}`);
       }
       const user = data.user;
@@ -210,11 +221,23 @@ export function createCadastroDeps(admin: SupabaseClient, anon: SupabaseClient, 
         p_plano: input.planoId,
         p_forma: input.forma,
       });
-      falha('criar_clinica_cadastro', error);
+      if (error) throw new Error(`criar_clinica_cadastro: [${error.code ?? ''}] ${error.message}`);
       return data as string;
     },
 
     async apagarLogin(userId) {
+      const [adm, vinculos, auth] = await Promise.all([
+        admin.from('platform_admins').select('user_id').eq('user_id', userId).maybeSingle(),
+        admin.from('clinic_users').select('user_id').eq('user_id', userId).limit(1),
+        admin.auth.admin.getUserById(userId),
+      ]);
+      falha('apagarLogin/platform_admins', adm.error);
+      falha('apagarLogin/clinic_users', vinculos.error);
+      falha('apagarLogin/usuario', auth.error);
+      if (adm.data || ((vinculos.data ?? []) as unknown[]).length > 0 || auth.data.user?.email_confirmed_at) {
+        console.error('[cadastro] login não apagado: já está em uso');
+        return;
+      }
       const { error } = await admin.auth.admin.deleteUser(userId);
       falha('apagarLogin', error);
     },
