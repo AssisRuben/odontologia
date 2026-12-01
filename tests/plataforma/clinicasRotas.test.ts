@@ -2,7 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextResponse } from 'next/server'
 import { fakeAdmin, type Query } from '../fakeSupabase'
 
-const estado = vi.hoisted(() => ({ admin: null as unknown }))
+const estado = vi.hoisted(() => ({ admin: null as unknown, asaas: null as unknown, ordem: [] as string[] }))
+vi.mock('@/lib/assinatura/asaas', async (orig) => ({
+  ...(await orig<typeof import('@/lib/assinatura/asaas')>()),
+  getAsaasAssinatura: () => estado.asaas,
+}))
 vi.mock('@/lib/plataforma/admin', async (orig) => ({
   ...(await orig<typeof import('@/lib/plataforma/admin')>()),
   withPlatformAdmin: async (_l: string, run: (c: unknown) => Promise<{ status: number; body: unknown }>) => {
@@ -19,6 +23,7 @@ import { GET as LISTA } from '@/app/api/admin/clinicas/route'
 import { GET as DETALHE, PATCH } from '@/app/api/admin/clinicas/[id]/route'
 import { POST as ENTRAR } from '@/app/api/admin/clinicas/[id]/entrar/route'
 import { POST as SAIR } from '@/app/api/admin/suporte/sair/route'
+import { AsaasAssinaturaError } from '@/lib/assinatura/asaas'
 
 const CID = '22222222-2222-4222-8222-222222222222'
 const PID = '11111111-1111-4111-8111-111111111111'
@@ -41,19 +46,28 @@ describe('GET /api/admin/clinicas', () => {
     { id: CID, name: 'Clínica Sol', created_at: '2026-11-01T10:00:00Z', status: 'em_teste', trial_ends_at: '2026-11-20', delete_after: null, plan_id: PID, plans: { id: PID, name: 'Básico', max_professionals: 2 } },
     { id: 'c2', name: 'Clínica Lua', created_at: '2026-10-01T10:00:00Z', status: 'ativa', trial_ends_at: null, delete_after: '2027-01-01', plan_id: null, plans: null },
   ]
-  const monta = () => fakeAdmin((q) => (q.table === 'clinics' ? { data: linhas, error: null } : { data: [{ clinic_id: CID }, { clinic_id: CID }, { clinic_id: 'c2' }], error: null }))
+  const pendentes = [{ clinic_id: CID, due_date: '2027-01-10' }, { clinic_id: CID, due_date: '2026-12-10' }]
+  const monta = () => fakeAdmin((q) => {
+    if (q.table === 'clinics') return { data: linhas, error: null }
+    if (q.table === 'subscription_payments') return { data: pendentes, error: null }
+    return { data: [{ clinic_id: CID }, { clinic_id: CID }, { clinic_id: 'c2' }], error: null }
+  })
 
-  it('devolve itens com plano, bloqueio, profissionais e deleteAfter', async () => {
+  it('devolve itens com plano, bloqueio, profissionais, deleteAfter e próxima cobrança', async () => {
     const f = monta()
     estado.admin = f.admin
     const r = await LISTA(req('http://x/api/admin/clinicas'))
     expect(await r.json()).toEqual({
       clinicas: [
-        { id: CID, nome: 'Clínica Sol', plano: { id: PID, nome: 'Básico' }, situacao: 'em_teste', bloqueada: true, trialEndsAt: '2026-11-20', profissionais: 2, maxProfissionais: 2, criadaEm: '2026-11-01T10:00:00Z', deleteAfter: null },
-        { id: 'c2', nome: 'Clínica Lua', plano: null, situacao: 'ativa', bloqueada: false, trialEndsAt: null, profissionais: 1, maxProfissionais: null, criadaEm: '2026-10-01T10:00:00Z', deleteAfter: '2027-01-01' },
+        { id: CID, nome: 'Clínica Sol', plano: { id: PID, nome: 'Básico' }, situacao: 'em_teste', bloqueada: true, trialEndsAt: '2026-11-20', profissionais: 2, maxProfissionais: 2, criadaEm: '2026-11-01T10:00:00Z', deleteAfter: null, proximaCobranca: '2026-12-10' },
+        { id: 'c2', nome: 'Clínica Lua', plano: null, situacao: 'ativa', bloqueada: false, trialEndsAt: null, profissionais: 1, maxProfissionais: null, criadaEm: '2026-10-01T10:00:00Z', deleteAfter: '2027-01-01', proximaCobranca: null },
       ],
     })
     expect(f.queries[0].calls).toContainEqual(['order', 'created_at', { ascending: false }])
+    // próxima cobrança: só PENDING não excluída
+    const sp = f.queries.find((q) => q.table === 'subscription_payments')!
+    expect(sp.calls).toContainEqual(['eq', 'status', 'PENDING'])
+    expect(sp.calls).toContainEqual(['eq', 'deleted', false])
   })
   it('aplica filtros de situação, plano e busca', async () => {
     const f = monta()
@@ -72,18 +86,23 @@ describe('GET /api/admin/clinicas', () => {
 })
 
 describe('GET /api/admin/clinicas/[id]', () => {
-  const clinica = { id: CID, name: 'Clínica Sol', cnpj: '00', phone: '1', address: 'Rua', status: 'cancelada', trial_ends_at: null, manual_suspension: false, cancelled_at: '2026-10-01T00:00:00Z', delete_after: '2026-11-30', created_at: '2026-09-01T00:00:00Z', plan_id: PID, plans: { id: PID, name: 'Básico', max_professionals: null } }
+  const clinica = { id: CID, name: 'Clínica Sol', cnpj: '00', phone: '1', address: 'Rua', status: 'cancelada', trial_ends_at: null, manual_suspension: false, cancelled_at: '2026-10-01T00:00:00Z', delete_after: '2026-11-30', created_at: '2026-09-01T00:00:00Z', plan_id: PID, plans: { id: PID, name: 'Básico', max_professionals: null }, billing_document: '529.982.247-25', billing_email: 'cobranca@exemplo.com', billing_method: 'cartao', asaas_subscription_id: 'sub_1', cancel_at: null }
   it('monta a ficha: usuários com e-mail, eventos e aApagar', async () => {
     const f = fakeAdmin((q) => {
       if (q.table === 'clinics') return { data: clinica, error: null }
       if (q.table === 'clinic_users') return { data: [{ user_id: 'u1', name: 'Dra. Ana', active: true, clinic_roles: { name: 'Dono' } }], error: null }
       if (q.table === 'clinic_events') return { data: [{ created_at: '2026-11-01T00:00:00Z', tipo: 'situacao', quem_nome: 'Ana Admin', detalhe: { de: 'ativa', para: 'cancelada' } }], error: null }
+      if (q.table === 'subscription_payments') return { data: [
+        { due_date: '2026-12-10', value_cents: 9990, status: 'PENDING', invoice_url: 'https://www.asaas.com/i/abc' },
+        { due_date: '2026-11-10', value_cents: 9990, status: 'RECEIVED', invoice_url: 'javascript:alert(1)' },
+      ], error: null }
       return { data: null, error: null }
     })
     ;(f.admin as unknown as { auth: unknown }).auth = { admin: { getUserById: async () => ({ data: { user: { email: 'ana@exemplo.com' } }, error: null }) } }
     estado.admin = f.admin
     const r = await DETALHE(req('http://x'), ctx(CID))
-    const j = await r.json()
+    const texto = await r.text()
+    const j = JSON.parse(texto)
     expect(j.clinica).toMatchObject({ id: CID, nome: 'Clínica Sol', cnpj: '00', plano: { id: PID, nome: 'Básico' }, situacao: 'cancelada', bloqueada: true, deleteAfter: '2026-11-30', manualSuspension: false })
     expect(j.usuarios).toEqual([{ nome: 'Dra. Ana', email: 'ana@exemplo.com', cargo: 'Dono', ativo: true }])
     expect(j.eventos).toEqual([{ quando: '2026-11-01T00:00:00Z', tipo: 'situacao', quemNome: 'Ana Admin', detalhe: { de: 'ativa', para: 'cancelada' } }])
@@ -95,6 +114,44 @@ describe('GET /api/admin/clinicas/[id]', () => {
     const us = f.queries.find((q) => q.table === 'clinic_users')!
     expect(us.calls.find((c) => c[0] === 'select')?.[1]).toContain('clinic_roles!clinic_users_role_id_fkey(name)')
   })
+  it('ficha traz a cobrança: só os 4 últimos dígitos do documento e as 12 faturas vivas mais recentes', async () => {
+    const f = fakeAdmin((q) => {
+      if (q.table === 'clinics') return { data: clinica, error: null }
+      if (q.table === 'subscription_payments') return { data: [
+        { due_date: '2026-12-10', value_cents: 9990, status: 'PENDING', invoice_url: 'https://www.asaas.com/i/abc' },
+        { due_date: '2026-11-10', value_cents: 9990, status: 'RECEIVED', invoice_url: 'javascript:alert(1)' },
+      ], error: null }
+      return { data: [], error: null }
+    })
+    estado.admin = f.admin
+    const texto = await (await DETALHE(req('http://x'), ctx(CID))).text()
+    expect(texto).not.toContain('529.982.247-25')
+    expect(texto).not.toContain('52998224725')
+    expect(JSON.parse(texto).cobranca).toEqual({
+      forma: 'cartao',
+      emailCobranca: 'cobranca@exemplo.com',
+      documentoFinal: '4725',
+      temAssinatura: true,
+      cancelaEm: null,
+      cobrancas: [
+        { vencimento: '2026-12-10', valorCentavos: 9990, status: 'PENDING', link: 'https://www.asaas.com/i/abc' },
+        { vencimento: '2026-11-10', valorCentavos: 9990, status: 'RECEIVED', link: null },
+      ],
+    })
+    const sp = f.queries.find((q) => q.table === 'subscription_payments')!
+    expect(sp.calls).toContainEqual(['eq', 'clinic_id', CID])
+    expect(sp.calls).toContainEqual(['eq', 'deleted', false])
+    expect(sp.calls).toContainEqual(['order', 'due_date', { ascending: false }])
+    expect(sp.calls).toContainEqual(['limit', 12])
+  })
+  it('ficha sem documento nem assinatura', async () => {
+    estado.admin = fakeAdmin((q) => {
+      if (q.table === 'clinics') return { data: { ...clinica, billing_document: null, billing_email: null, billing_method: null, asaas_subscription_id: null, cancel_at: '2026-12-20' }, error: null }
+      return { data: [], error: null }
+    }).admin
+    const j = await (await DETALHE(req('http://x'), ctx(CID))).json()
+    expect(j.cobranca).toEqual({ forma: null, emailCobranca: null, documentoFinal: null, temAssinatura: false, cancelaEm: '2026-12-20', cobrancas: [] })
+  })
   it('404 e 422', async () => {
     estado.admin = fakeAdmin(() => ({ data: null, error: null })).admin
     expect((await DETALHE(req('http://x'), ctx(CID))).status).toBe(404)
@@ -105,14 +162,41 @@ describe('GET /api/admin/clinicas/[id]', () => {
 describe('PATCH /api/admin/clinicas/[id]', () => {
   function monta(clinica: Record<string, unknown> | null, plano?: Record<string, unknown> | null) {
     const base = clinica && { id: CID, status: 'ativa', trial_ends_at: null, plan_id: null, plans: null, ...clinica }
+    estado.ordem = []
     const f = fakeAdmin((q) => {
-      if (q.table === 'clinics') return { data: q.calls.some((c) => c[0] === 'update') ? null : base, error: null }
+      const op = q.calls.find((c) => ['update', 'insert', 'upsert'].includes(c[0]))?.[0]
+      if (op) estado.ordem.push(`${q.table}.${op}`)
+      // update com select (gravações condicionais da cobrança) devolve a linha gravada
+      if (q.table === 'clinics') return { data: op === 'update' ? [{ id: CID }] : base, error: null }
       if (q.table === 'plans') return { data: plano ?? null, error: null }
       return { data: null, error: null }
     })
     estado.admin = f.admin
     return f
   }
+  /** Asaas falso: registra cada chamada em `estado.ordem`; `falha` faz o método lançar. */
+  function asaas(falha: Record<string, Error> = {}) {
+    const chamadas: [string, ...unknown[]][] = []
+    const metodo = (nome: string, volta: unknown = undefined) => async (...args: unknown[]) => {
+      estado.ordem.push(`asaas.${nome}`)
+      chamadas.push([nome, ...args])
+      if (falha[nome]) throw falha[nome]
+      return volta
+    }
+    estado.asaas = {
+      clientePorReferencia: metodo('clientePorReferencia', { id: 'cus_1' }),
+      criarCliente: metodo('criarCliente', { id: 'cus_1' }),
+      assinaturaAtivaDoCliente: metodo('assinaturaAtivaDoCliente', null),
+      criarAssinatura: metodo('criarAssinatura', { id: 'sub_novo' }),
+      atualizarAssinatura: metodo('atualizarAssinatura'),
+      removerAssinatura: metodo('removerAssinatura'),
+      cobrancasDaAssinatura: metodo('cobrancasDaAssinatura', []),
+    }
+    return chamadas
+  }
+  const updates = (f: ReturnType<typeof monta>) => grava(f.queries, 'clinics', 'update').map((q) => fn(q, 'update'))
+  const acoes = (f: ReturnType<typeof monta>) => grava(f.queries, 'admin_audit_log', 'insert').map((q) => fn(q, 'insert')?.action)
+  const indisponivel = () => new AsaasAssinaturaError('unavailable', 'fora do ar')
   const patch = (acao: Record<string, unknown>) => PATCH(req('http://x', acao), ctx(CID))
   const auditoria = (f: ReturnType<typeof monta>) => fn(grava(f.queries, 'admin_audit_log', 'insert')[0], 'insert')
   const evento = (f: ReturnType<typeof monta>) => fn(grava(f.queries, 'clinic_events', 'insert')[0], 'insert')
@@ -186,7 +270,7 @@ describe('PATCH /api/admin/clinicas/[id]', () => {
     it('reativar limpa suspensão e cancelamento', async () => {
       const f = monta({ status: 'cancelada' })
       expect((await patch({ acao: 'reativar' })).status).toBe(200)
-      expect(update(f)).toEqual({ status: 'ativa', manual_suspension: false, cancelled_at: null, delete_after: null })
+      expect(update(f)).toEqual({ status: 'ativa', manual_suspension: false, cancelled_at: null, delete_after: null, cancel_at: null })
       expect(evento(f)).toMatchObject({ detalhe: { de: 'cancelada', para: 'ativa' } })
     })
     it('reativar: 409 em teste (use Estender teste)', async () => {
@@ -213,6 +297,165 @@ describe('PATCH /api/admin/clinicas/[id]', () => {
         expect(u).not.toHaveProperty('plan_id')
         expect(u).not.toHaveProperty('trial_ends_at')
       }
+    })
+  })
+
+  describe('ligadas ao Asaas', () => {
+    const comAssinatura = { asaas_subscription_id: 'sub_1', plans: { id: 'antigo', name: 'Antigo', price_cents: 9990 } }
+
+    it('plano com assinatura: troca o valor no Asaas antes de gravar o plano', async () => {
+      const f = monta(comAssinatura, { id: PID, name: 'Pro', active: true, price_cents: 19990 })
+      const chamadas = asaas()
+      expect((await patch({ acao: 'plano', planoId: PID })).status).toBe(200)
+      expect(chamadas).toEqual([['atualizarAssinatura', 'sub_1', { valorCentavos: 19990 }]])
+      expect(estado.ordem.indexOf('asaas.atualizarAssinatura')).toBeLessThan(estado.ordem.indexOf('clinics.update'))
+      expect(updates(f)).toEqual([{ plan_id: PID }])
+    })
+    it('plano: erro do Asaas → 502 e o plano não muda', async () => {
+      const f = monta(comAssinatura, { id: PID, name: 'Pro', active: true, price_cents: 19990 })
+      asaas({ atualizarAssinatura: indisponivel() })
+      const r = await patch({ acao: 'plano', planoId: PID })
+      expect(r.status).toBe(502)
+      expect(await r.json()).toEqual({ error: 'Asaas: fora do ar' })
+      expect(updates(f)).toEqual([])
+      expect(acoes(f)).toEqual([])
+    })
+    it('plano sem assinatura não fala com o Asaas', async () => {
+      const f = monta({}, { id: PID, name: 'Pro', active: true, price_cents: 19990 })
+      const chamadas = asaas()
+      expect((await patch({ acao: 'plano', planoId: PID })).status).toBe(200)
+      expect(chamadas).toEqual([])
+      expect(updates(f)).toEqual([{ plan_id: PID }])
+    })
+    it('plano gratuito com assinatura: remove no Asaas, grava o plano e libera a clínica em teste', async () => {
+      const f = monta({ ...comAssinatura, status: 'em_teste' }, { id: PID, name: 'Grátis', active: true, price_cents: 0 })
+      const chamadas = asaas()
+      expect((await patch({ acao: 'plano', planoId: PID })).status).toBe(200)
+      expect(chamadas).toEqual([['removerAssinatura', 'sub_1']])
+      expect(updates(f)).toEqual([{ asaas_subscription_id: null }, { plan_id: PID }, { status: 'ativa' }])
+      expect(acoes(f)).toEqual(['clinica.plano', 'clinica.situacao'])
+    })
+    it('plano gratuito: atrasada e suspensa pela cobrança viram ativa; suspensa manual e ativa não mudam', async () => {
+      for (const [clinica, esperado] of [
+        [{ status: 'atrasada' }, [{ plan_id: PID }, { status: 'ativa' }]],
+        [{ status: 'suspensa', manual_suspension: false }, [{ plan_id: PID }, { status: 'ativa' }]],
+        [{ status: 'suspensa', manual_suspension: true }, [{ plan_id: PID }]],
+        [{ status: 'ativa' }, [{ plan_id: PID }]],
+        [{ status: 'cancelada' }, [{ plan_id: PID }]],
+      ] as const) {
+        const f = monta(clinica, { id: PID, name: 'Grátis', active: true, price_cents: 0 })
+        asaas()
+        expect((await patch({ acao: 'plano', planoId: PID })).status).toBe(200)
+        expect(updates(f)).toEqual(esperado)
+      }
+    })
+
+    it('teste com assinatura: muda o vencimento no Asaas antes de gravar o fim do teste', async () => {
+      const f = monta({ status: 'em_teste', trial_ends_at: '2026-12-05', asaas_subscription_id: 'sub_1' })
+      const chamadas = asaas()
+      expect((await patch({ acao: 'teste', ate: '2026-12-20' })).status).toBe(200)
+      expect(chamadas).toEqual([['atualizarAssinatura', 'sub_1', { proximoVencimento: '2026-12-20' }]])
+      expect(estado.ordem.indexOf('asaas.atualizarAssinatura')).toBeLessThan(estado.ordem.indexOf('clinics.update'))
+      expect(updates(f)).toEqual([{ trial_ends_at: '2026-12-20' }])
+    })
+    it('teste: erro do Asaas → 502 sem gravar', async () => {
+      const f = monta({ status: 'em_teste', trial_ends_at: '2026-12-05', asaas_subscription_id: 'sub_1' })
+      asaas({ atualizarAssinatura: indisponivel() })
+      expect((await patch({ acao: 'teste', ate: '2026-12-20' })).status).toBe(502)
+      expect(updates(f)).toEqual([])
+    })
+
+    it('cancelar com assinatura: remove no Asaas antes e limpa a assinatura junto', async () => {
+      const f = monta({ status: 'ativa', asaas_subscription_id: 'sub_1' })
+      const chamadas = asaas()
+      expect((await patch({ acao: 'cancelar' })).status).toBe(200)
+      expect(chamadas).toEqual([['removerAssinatura', 'sub_1']])
+      expect(estado.ordem[0]).toBe('asaas.removerAssinatura')
+      expect(updates(f)).toEqual([{ status: 'cancelada', cancelled_at: '2026-12-01T15:00:00.000Z', delete_after: '2027-03-01', asaas_subscription_id: null }])
+      // as em aberto da assinatura removida ficam excluídas (as pagas nunca)
+      const sp = grava(f.queries, 'subscription_payments', 'update')
+      expect(sp).toHaveLength(1)
+      expect(sp[0].calls).toContainEqual(['eq', 'asaas_subscription_id', 'sub_1'])
+    })
+    it('cancelar: assinatura já removida no Asaas (404) é aceita', async () => {
+      const f = monta({ status: 'ativa', asaas_subscription_id: 'sub_1' })
+      asaas({ removerAssinatura: new AsaasAssinaturaError('not_found') })
+      expect((await patch({ acao: 'cancelar' })).status).toBe(200)
+      expect(updates(f)[0]).toMatchObject({ status: 'cancelada', asaas_subscription_id: null })
+    })
+    it('cancelar: outro erro do Asaas → 502 sem gravar', async () => {
+      const f = monta({ status: 'ativa', asaas_subscription_id: 'sub_1' })
+      asaas({ removerAssinatura: new AsaasAssinaturaError('timeout') })
+      const r = await patch({ acao: 'cancelar' })
+      expect(r.status).toBe(502)
+      expect(await r.json()).toEqual({ error: 'Não foi possível falar com o Asaas. Tente de novo.' })
+      expect(updates(f)).toEqual([])
+      expect(acoes(f)).toEqual([])
+    })
+
+    it('reativar uma suspensa não mexe no cancelamento agendado pela clínica (só a cancelada o perde)', async () => {
+      const f = monta({ status: 'suspensa', cancel_at: '2026-12-20' })
+      expect((await patch({ acao: 'reativar' })).status).toBe(200)
+      expect(updates(f)).toEqual([{ status: 'ativa', manual_suspension: false, cancelled_at: null, delete_after: null }])
+    })
+
+    describe('assinatura', () => {
+      const pronta = {
+        status: 'ativa', name: 'Clínica Sol', phone: null, cancel_at: null, grace_days: 10, manual_suspension: false, signup_pending: false,
+        billing_document: '52998224725', billing_email: 'cobranca@exemplo.com', billing_method: 'pix_boleto',
+        asaas_customer_id: null, asaas_subscription_id: null, plans: { id: PID, name: 'Pro', price_cents: 9990 },
+      }
+      it('gera a assinatura com o vencimento escolhido e audita', async () => {
+        const f = monta(pronta)
+        const chamadas = asaas()
+        const r = await patch({ acao: 'assinatura', vencimento: '2026-12-10' })
+        expect(r.status).toBe(200)
+        expect(await r.json()).toEqual({ ok: true })
+        expect(chamadas.find((c) => c[0] === 'criarAssinatura')?.[1]).toMatchObject({ clienteId: 'cus_1', valorCentavos: 9990, proximoVencimento: '2026-12-10', forma: 'pix_boleto' })
+        expect(acoes(f)).toContain('cobranca.assinatura')
+        const aud = grava(f.queries, 'admin_audit_log', 'insert').map((q) => fn(q, 'insert')).find((a) => a?.action === 'cobranca.assinatura')
+        expect(aud).toMatchObject({ admin_user_id: 'adm-1', clinic_id: CID, details: { vencimento: '2026-12-10' } })
+      })
+      it('422 com data passada ou inválida, sem falar com o Asaas', async () => {
+        const f = monta(pronta)
+        const chamadas = asaas()
+        const r = await patch({ acao: 'assinatura', vencimento: '2026-11-30' })
+        expect(r.status).toBe(422)
+        expect(await r.json()).toEqual({ error: 'A data não pode ser anterior a hoje.' })
+        expect((await patch({ acao: 'assinatura', vencimento: '2026-02-30' })).status).toBe(422)
+        expect((await patch({ acao: 'assinatura' })).status).toBe(422)
+        expect(chamadas).toEqual([])
+        expect(updates(f)).toEqual([])
+      })
+      it('repassa o erro do serviço (já tem assinatura → 409; Asaas → 502)', async () => {
+        monta({ ...pronta, asaas_subscription_id: 'sub_1' })
+        asaas()
+        const r = await patch({ acao: 'assinatura', vencimento: '2026-12-10' })
+        expect(r.status).toBe(409)
+        expect(await r.json()).toEqual({ error: 'A clínica já tem assinatura.' })
+        const f = monta(pronta)
+        asaas({ clientePorReferencia: indisponivel() })
+        expect((await patch({ acao: 'assinatura', vencimento: '2026-12-10' })).status).toBe(502)
+        expect(acoes(f)).toEqual([])
+      })
+    })
+
+    describe('atualizar', () => {
+      it('lê as cobranças no Asaas e audita', async () => {
+        const f = monta({ status: 'ativa', asaas_subscription_id: 'sub_1', grace_days: 10, manual_suspension: false })
+        const chamadas = asaas()
+        expect((await patch({ acao: 'atualizar' })).status).toBe(200)
+        expect(chamadas).toEqual([['cobrancasDaAssinatura', 'sub_1']])
+        expect(acoes(f)).toEqual(['cobranca.atualizar'])
+      })
+      it('erro do Asaas → 502 sem auditar', async () => {
+        const f = monta({ status: 'ativa', asaas_subscription_id: 'sub_1' })
+        asaas({ cobrancasDaAssinatura: indisponivel() })
+        const r = await patch({ acao: 'atualizar' })
+        expect(r.status).toBe(502)
+        expect(await r.json()).toEqual({ error: 'Asaas: fora do ar' })
+        expect(acoes(f)).toEqual([])
+      })
     })
   })
 

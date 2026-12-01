@@ -70,3 +70,34 @@ describe('telas do Admin usam os tokens de cor', () => {
     expect(comHex).toEqual([])
   })
 })
+
+import { acoesCobranca, vencimentoPadrao } from '@/lib/plataforma/formatoAdmin'
+describe('bloco Cobrança da ficha', () => {
+  it('"Gerar assinatura" só sem assinatura (e nunca em clínica cancelada ou cancelando)', () => {
+    expect(acoesCobranca({ temAssinatura: false, cancelaEm: null }, 'ativa')).toEqual({ atualizar: true, gerar: true })
+    expect(acoesCobranca({ temAssinatura: false, cancelaEm: null }, 'suspensa')).toEqual({ atualizar: true, gerar: true })
+    expect(acoesCobranca({ temAssinatura: true, cancelaEm: null }, 'ativa')).toEqual({ atualizar: true, gerar: false })
+    expect(acoesCobranca({ temAssinatura: false, cancelaEm: null }, 'cancelada')).toEqual({ atualizar: true, gerar: false })
+    expect(acoesCobranca({ temAssinatura: false, cancelaEm: '2026-12-20' }, 'ativa')).toEqual({ atualizar: true, gerar: false })
+  })
+  it('vencimento sugerido: fim do teste, nunca antes de hoje', () => {
+    expect(vencimentoPadrao('2026-12-10', '2026-12-01')).toBe('2026-12-10')
+    expect(vencimentoPadrao('2026-11-10', '2026-12-01')).toBe('2026-12-01')
+    expect(vencimentoPadrao(null, '2026-12-01')).toBe('2026-12-01')
+  })
+})
+
+describe('telas do Admin mostram a cobrança', () => {
+  const ler = (f: string) => readFileSync(join(process.cwd(), f), 'utf8')
+  it('ficha: bloco Cobrança com faturas e os dois botões; link em nova aba com noopener', () => {
+    const t = ler('src/components/admin/FichaClinica.tsx')
+    for (const s of ['titulo="Cobrança"', 'Abrir fatura', 'Atualizar do Asaas', 'Gerar assinatura', "acao: 'atualizar'", "acao: 'assinatura'", 'target="_blank"', 'noopener', 'rotuloStatusCobranca', 'documentoFinal']) {
+      expect(t).toContain(s)
+    }
+  })
+  it('lista: coluna Próxima cobrança', () => {
+    const t = ler('src/components/admin/ClinicasClient.tsx')
+    expect(t).toContain('Próxima cobrança')
+    expect(t).toContain('proximaCobranca')
+  })
+})
