@@ -41,6 +41,7 @@ const INDICE_CONFIG: Modulo[] = ['configuracoes', 'agente_ia', 'mensagens', 'con
 const REGRAS: [string, Acesso][] = [
   ['/configuracoes/usuarios', { dono: true }],
   ['/configuracoes/cargos', { dono: true }],
+  ['/configuracoes/plano', { dono: true }],
   ['/configuracoes/agente', { modulos: ['agente_ia'] }],
   ['/configuracoes/mensagens', { modulos: ['mensagens'] }],
   ['/configuracoes/convenios', { modulos: ['convenios'] }],

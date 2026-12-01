@@ -52,6 +52,8 @@ describe('rotaPermitida', () => {
     expect(rotaPermitida('/configuracoes/usuarios', rec, false)).toBe(false);
     expect(rotaPermitida('/configuracoes/cargos', PERMISSOES_DONO, false)).toBe(false);
     expect(rotaPermitida('/configuracoes/usuarios', tudoNone, true)).toBe(true);
+    expect(rotaPermitida('/configuracoes/plano', rec, false)).toBe(false);
+    expect(rotaPermitida('/configuracoes/plano', tudoNone, true)).toBe(true);
   });
   it('rotas livres', () => {
     expect(rotaPermitida('/ajuda', tudoNone, false)).toBe(true);

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { msAteFimDoSuporte, textoFaixa } from '@/lib/plataforma/faixa'
 
 const agora = new Date('2026-12-01T15:00:00Z')
-const base = { situacao: 'ativa' as const, trialEndsAt: null, somenteLeitura: false, isOwner: true }
+const base = { situacao: 'ativa' as const, trialEndsAt: null, somenteLeitura: false, isOwner: true, linkPagamento: null, cancelaEm: null }
 
 describe('textoFaixa', () => {
   it('ativa não mostra faixa', () => {
@@ -37,6 +37,31 @@ describe('textoFaixa', () => {
       .toEqual({ tom: 'bloqueio', texto: 'Conta suspensa. O sistema está em modo somente leitura; seus dados continuam disponíveis.' })
     expect(textoFaixa({ ...base, situacao: 'cancelada', somenteLeitura: true }, agora))
       .toEqual({ tom: 'bloqueio', texto: 'Conta cancelada. O sistema está em modo somente leitura; seus dados continuam disponíveis.' })
+  })
+})
+
+describe('textoFaixa: link da fatura e cancelamento', () => {
+  const link = 'https://www.asaas.com/i/abc123'
+  it('teste com fatura aberta: link da 1ª mensalidade só para o Dono', () => {
+    const e = { ...base, situacao: 'em_teste' as const, trialEndsAt: '2026-12-05', linkPagamento: link }
+    expect(textoFaixa(e, agora)?.link).toEqual({ href: link, rotulo: 'Pagar a 1ª mensalidade' })
+    expect(textoFaixa({ ...e, isOwner: false }, agora)?.link).toBeUndefined()
+  })
+  it('atrasada e suspensa com fatura: Pagar agora', () => {
+    expect(textoFaixa({ ...base, situacao: 'atrasada', linkPagamento: link }, agora)?.link).toEqual({ href: link, rotulo: 'Pagar agora' })
+    expect(textoFaixa({ ...base, situacao: 'suspensa', somenteLeitura: true, linkPagamento: link }, agora)?.link)
+      .toEqual({ href: link, rotulo: 'Pagar agora' })
+  })
+  it('suspensa manual não leva link', () => {
+    expect(textoFaixa({ ...base, situacao: 'suspensa', somenteLeitura: true, linkPagamento: link, manualSuspension: true }, agora)?.link).toBeUndefined()
+  })
+  it('só link https', () => {
+    expect(textoFaixa({ ...base, situacao: 'atrasada', linkPagamento: 'http://www.asaas.com/i/abc' }, agora)?.link).toBeUndefined()
+    expect(textoFaixa({ ...base, situacao: 'atrasada', linkPagamento: 'javascript:alert(1)' }, agora)?.link).toBeUndefined()
+  })
+  it('cancelaEm: aviso informativo com a data', () => {
+    expect(textoFaixa({ ...base, cancelaEm: '2026-12-20' }, agora))
+      .toEqual({ tom: 'info', texto: 'Assinatura cancelada: o acesso continua até 20/12/2026.' })
   })
 })
 

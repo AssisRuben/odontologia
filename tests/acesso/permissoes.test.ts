@@ -60,6 +60,7 @@ describe('acessoDaRota', () => {
   it('mapeia rotas', () => {
     expect(acessoDaRota('/configuracoes/usuarios')).toEqual({ dono: true });
     expect(acessoDaRota('/configuracoes/cargos/x')).toEqual({ dono: true });
+    expect(acessoDaRota('/configuracoes/plano')).toEqual({ dono: true });
     expect(acessoDaRota('/configuracoes/agente')).toEqual({ modulos: ['agente_ia'] });
     expect(acessoDaRota('/configuracoes/agenteX')).toEqual({ modulos: ['configuracoes'] });
     expect(acessoDaRota('/configuracoes/taxas')).toEqual({ modulos: ['configuracoes'] });
