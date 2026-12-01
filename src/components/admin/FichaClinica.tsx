@@ -84,7 +84,7 @@ export function FichaClinica({ id }: { id: string }) {
     if (window.confirm(texto)) agir(body, ok)
   }
 
-  if (erroCarga) return <p className="text-sm text-[#DC2626]">{erroCarga}</p>
+  if (erroCarga) return <p className="text-sm text-destructive">{erroCarga}</p>
   if (!ficha) return <p className="text-sm text-tinta-3">Carregando…</p>
   const c = ficha.clinica
 
@@ -99,7 +99,7 @@ export function FichaClinica({ id }: { id: string }) {
         <Button onClick={entrar} disabled={ocupado} className="ml-auto">Entrar como esta clínica</Button>
       </div>
 
-      {msg && <p role="status" className={`text-sm ${msg.erro ? 'text-[#DC2626]' : 'text-[#065F46]'}`}>{msg.texto}</p>}
+      {msg && <p role="status" className={`text-sm ${msg.erro ? 'text-destructive' : 'text-petroleo'}`}>{msg.texto}</p>}
       {ficha.aApagar && (
         <p className="text-sm bg-gengiva-50 text-gengiva-escuro rounded-lg px-3 py-2">
           Prazo de retenção vencido desde {formatarData(c.deleteAfter)}. Esta clínica está na lista de clínicas a apagar.
@@ -145,7 +145,7 @@ export function FichaClinica({ id }: { id: string }) {
               Suspender
             </Button>
           )}
-          {c.situacao !== 'ativa' && (
+          {c.situacao !== 'ativa' && c.situacao !== 'em_teste' && (
             <Button variant="outline" disabled={ocupado}
               onClick={() => confirmar('Reativar esta clínica?', { acao: 'reativar' }, 'Clínica reativada.')}>
               Reativar

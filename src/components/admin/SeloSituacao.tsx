@@ -2,8 +2,8 @@ import { ROTULO_SITUACAO, type Situacao } from '@/lib/plataforma/situacao'
 
 const COR: Record<Situacao, string> = {
   em_teste: 'bg-petroleo-50 text-petroleo',
-  ativa: 'bg-[#D1FAE5] text-[#065F46]',
-  atrasada: 'bg-[#FEF3C7] text-[#92400E]',
+  ativa: 'bg-success/15 text-tinta',
+  atrasada: 'bg-warning/15 text-tinta',
   suspensa: 'bg-gengiva-50 text-gengiva-escuro',
   cancelada: 'bg-porcelana text-tinta-3',
 }

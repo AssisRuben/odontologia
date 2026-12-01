@@ -87,7 +87,7 @@ export function PlanosClient() {
         <Button onClick={() => abrir(VAZIO)}><Plus className="w-4 h-4" /> Novo plano</Button>
       </div>
 
-      {erro && !form && <p className="text-sm text-[#DC2626]">{erro}</p>}
+      {erro && !form && <p className="text-sm text-destructive">{erro}</p>}
 
       <div className="bg-white rounded-xl border border-linha overflow-x-auto">
         <table className="w-full text-sm">
@@ -175,7 +175,7 @@ export function PlanosClient() {
             </label>
           </div>
 
-          {erro && <p role="alert" className="text-sm text-[#DC2626]">{erro}</p>}
+          {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
           <div className="flex gap-2">
             <Button onClick={salvar} disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar'}</Button>
             <Button variant="outline" onClick={() => setForm(null)} disabled={salvando}>Cancelar</Button>

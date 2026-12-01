@@ -31,3 +31,9 @@ export function textoFaixa(s: EntradaFaixa, agora: Date): { tom: TomFaixa; texto
       return null
   }
 }
+
+/** Quanto falta (ms) para a sessão de suporte vencer; 0 se já venceu ou a data é inválida. */
+export function msAteFimDoSuporte(expiresAt: string, agoraMs: number): number {
+  const fim = Date.parse(expiresAt)
+  return Number.isNaN(fim) ? 0 : Math.max(0, fim - agoraMs)
+}

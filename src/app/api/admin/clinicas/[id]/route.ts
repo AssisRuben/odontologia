@@ -75,6 +75,8 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/admin/clin
         return situacao('suspensa', { manual_suspension: true })
       case 'reativar':
         if (clinica.status === 'ativa') return { status: 409, body: { error: 'A clínica já está ativa.' } }
+        // Teste vencido se resolve estendendo o teste; "reativar" passaria a clínica a ativa sem plano pago.
+        if (clinica.status === 'em_teste') return { status: 409, body: { error: 'Clínica em teste: use Estender teste.' } }
         return situacao('ativa', { manual_suspension: false, cancelled_at: null, delete_after: null })
       case 'cancelar':
         if (clinica.status === 'cancelada') return { status: 409, body: { error: 'A clínica já está cancelada.' } }

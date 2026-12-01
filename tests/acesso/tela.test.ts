@@ -73,7 +73,7 @@ describe('abaPermitida', () => {
     expect(abaPermitida('constructor', PERMISSOES_DONO, false)).toBe(false);
     expect(abaPermitida('xyz', tudoNone, true)).toBe(false);
   });
-  it('Dono vê todas', () => {
+  it('Dono sem atalho: módulo fora do plano some', () => {
     expect(abaPermitida('pagamentos', tudoNone, true)).toBe(false);
   });
 });

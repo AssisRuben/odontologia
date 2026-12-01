@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { textoFaixa } from '@/lib/plataforma/faixa'
+import { msAteFimDoSuporte, textoFaixa } from '@/lib/plataforma/faixa'
 
 const agora = new Date('2026-12-01T15:00:00Z')
 const base = { situacao: 'ativa' as const, trialEndsAt: null, somenteLeitura: false, isOwner: true }
@@ -37,5 +37,16 @@ describe('textoFaixa', () => {
       .toEqual({ tom: 'bloqueio', texto: 'Conta suspensa. O sistema está em modo somente leitura; seus dados continuam disponíveis.' })
     expect(textoFaixa({ ...base, situacao: 'cancelada', somenteLeitura: true }, agora))
       .toEqual({ tom: 'bloqueio', texto: 'Conta cancelada. O sistema está em modo somente leitura; seus dados continuam disponíveis.' })
+  })
+})
+
+describe('msAteFimDoSuporte', () => {
+  const agoraMs = Date.parse('2026-12-01T15:00:00Z')
+  it('tempo restante da sessão', () => {
+    expect(msAteFimDoSuporte('2026-12-01T15:30:00Z', agoraMs)).toBe(30 * 60_000)
+  })
+  it('vencida ou data inválida: zero (encerrada)', () => {
+    expect(msAteFimDoSuporte('2026-12-01T14:59:00Z', agoraMs)).toBe(0)
+    expect(msAteFimDoSuporte('xyz', agoraMs)).toBe(0)
   })
 })

@@ -51,9 +51,22 @@ describe('filtrarClinicas', () => {
 })
 
 import { formatarData } from '@/lib/plataforma/formatoAdmin'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 describe('formatarData', () => {
   it('formata dia e vazio', () => {
     expect(formatarData('2026-12-01')).toBe('01/12/2026')
     expect(formatarData(null)).toBe('—')
+  })
+})
+
+describe('telas do Admin usam os tokens de cor', () => {
+  const pastas = ['src/components/admin', 'src/app/admin']
+  const arquivos = (dir: string): string[] =>
+    readdirSync(join(process.cwd(), dir), { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? arquivos(`${dir}/${e.name}`) : e.name.endsWith('.tsx') ? [`${dir}/${e.name}`] : [])
+  it('sem cor hexadecimal fixa', () => {
+    const comHex = pastas.flatMap(arquivos).filter((f) => /#[0-9A-Fa-f]{6}/.test(readFileSync(join(process.cwd(), f), 'utf8')))
+    expect(comHex).toEqual([])
   })
 })

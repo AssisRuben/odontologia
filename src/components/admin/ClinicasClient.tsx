@@ -61,7 +61,7 @@ export function ClinicasClient() {
         </select>
       </div>
 
-      {erro && <p className="text-sm text-[#DC2626]">{erro}</p>}
+      {erro && <p className="text-sm text-destructive">{erro}</p>}
 
       <div className="bg-white rounded-xl border border-linha overflow-x-auto">
         <table className="w-full text-sm">

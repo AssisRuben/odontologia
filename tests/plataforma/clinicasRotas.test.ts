@@ -186,6 +186,13 @@ describe('PATCH /api/admin/clinicas/[id]', () => {
       expect(update(f)).toEqual({ status: 'ativa', manual_suspension: false, cancelled_at: null, delete_after: null })
       expect(evento(f)).toMatchObject({ detalhe: { de: 'cancelada', para: 'ativa' } })
     })
+    it('reativar: 409 em teste (use Estender teste)', async () => {
+      const f = monta({ status: 'em_teste', trial_ends_at: '2026-11-20' })
+      const r = await patch({ acao: 'reativar' })
+      expect(r.status).toBe(409)
+      expect(await r.json()).toEqual({ error: 'Clínica em teste: use Estender teste.' })
+      expect(update(f)).toBeUndefined()
+    })
     it('cancelar: marca data e apagar daqui a 90 dias; 409 se já cancelada', async () => {
       const f = monta({ status: 'ativa' })
       expect((await patch({ acao: 'cancelar' })).status).toBe(200)
