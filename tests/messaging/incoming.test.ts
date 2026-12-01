@@ -3,6 +3,7 @@ import { handleIncoming, type IncomingDeps } from '@/lib/messaging/incoming'
 import { REASON_SHARED_PHONE } from '@/lib/agente/conversa'
 import type { SentConfirmation } from '@/lib/messaging/replies'
 import type { WebhookEvent } from '@/lib/whatsapp'
+import { MODULOS } from '@/lib/acesso/modulos'
 
 const now = new Date('2026-11-03T13:00:00Z')
 const start = '2026-11-04T14:00:00Z' // 11:00 em São Paulo
@@ -20,7 +21,7 @@ const ATIVA = { status: 'ativa' as const, trialEndsAt: null }
 
 function makeDeps(over: Partial<IncomingDeps> = {}) {
   const base = {
-    findClinicByInstance: vi.fn(async (i: string) => (i === 'inst' ? { clinicId: 'c1', token: 't', cfg, situacao: ATIVA } : null)),
+    findClinicByInstance: vi.fn(async (i: string) => (i === 'inst' ? { clinicId: 'c1', token: 't', cfg, situacao: ATIVA, modulos: [...MODULOS] } : null)),
     findPatientByPhone: vi.fn(async () => 'p1' as string | null),
     phoneShared: vi.fn<IncomingDeps['phoneShared']>(async () => false),
     incomingExists: vi.fn(async () => false),
@@ -473,7 +474,7 @@ describe('handleIncoming: clínica bloqueada', () => {
   const bloqueada = () =>
     makeDeps({
       findClinicByInstance: vi.fn(async () => ({
-        clinicId: 'c1', token: 't', cfg, situacao: { status: 'cancelada' as const, trialEndsAt: null },
+        clinicId: 'c1', token: 't', cfg, situacao: { status: 'cancelada' as const, trialEndsAt: null }, modulos: [...MODULOS],
       })),
     })
 
@@ -505,5 +506,36 @@ describe('handleIncoming: clínica bloqueada', () => {
     d.agentEnabled.mockResolvedValue(true)
     const out = await handleIncoming(incoming('preciso de horário'), d, now)
     expect(out.agent).toEqual({ conversationId: 'conv1', messageId: 'in1' })
+  })
+})
+
+describe('handleIncoming: módulos fora do plano', () => {
+  const semModulo = (fora: string) =>
+    makeDeps({
+      findClinicByInstance: vi.fn(async () => ({
+        clinicId: 'c1', token: 't', cfg, situacao: ATIVA, modulos: MODULOS.filter((m) => m !== fora),
+      })),
+    })
+
+  it('sem mensagens no plano: grava e confirma, mas não envia resposta automática', async () => {
+    const d = semModulo('mensagens')
+    const out = await handleIncoming(incoming('1'), d, now)
+    expect(out.result).toBe('confirmed')
+    expect(d.saveIncoming).toHaveBeenCalledTimes(1)
+    expect(d.sendAutoReply).not.toHaveBeenCalled()
+  })
+
+  it('sem agente_ia no plano: o agente não roda nem transcreve áudio', async () => {
+    const d = semModulo('agente_ia')
+    d.agentEnabled.mockResolvedValue(true)
+    const out = await handleIncoming(incoming('preciso de horário'), d, now)
+    expect(out.result).toBe('stored')
+    expect(out.agent).toBeNull()
+    const audio = {
+      kind: 'incoming', instance: 'inst', from: '5511987654321', text: '', providerMessageId: 'pm2', at: now,
+      audio: { seconds: 5, media: {} as never },
+    } as WebhookEvent
+    await handleIncoming(audio, d, now)
+    expect(d.transcribeAudio).not.toHaveBeenCalled()
   })
 })

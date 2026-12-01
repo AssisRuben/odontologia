@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODULOS, MODULOS_ESSENCIAIS } from '@/lib/acesso/modulos';
-import { clinicaBloqueada, diasDeTeste, hojeSaoPaulo, modulosDoPlano } from '@/lib/plataforma/situacao';
+import { clinicaBloqueada, diasDeTeste, hojeSaoPaulo, modulosDoPlano, modulosDoPlanoEmbutido } from '@/lib/plataforma/situacao';
 
 const t = (iso: string) => new Date(iso);
 
@@ -35,5 +35,11 @@ describe('situação da clínica', () => {
     expect(modulosDoPlano(['estoque', 'xyz'])).toEqual(
       MODULOS.filter((m) => MODULOS_ESSENCIAIS.includes(m) || m === 'estoque'),
     );
+  });
+  it('modulosDoPlanoEmbutido: plans(modules) do PostgREST; sem plano = todos', () => {
+    expect(modulosDoPlanoEmbutido(null)).toEqual([...MODULOS]);
+    expect(modulosDoPlanoEmbutido(undefined)).toEqual([...MODULOS]);
+    expect(modulosDoPlanoEmbutido({ modules: ['estoque'] })).toEqual(modulosDoPlano(['estoque']));
+    expect(modulosDoPlanoEmbutido([{ modules: [] }])).toEqual([...MODULOS_ESSENCIAIS]);
   });
 });

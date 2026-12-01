@@ -118,3 +118,34 @@ describe('runCycle e a situação da clínica', () => {
     expect(sendText).not.toHaveBeenCalled()
   })
 })
+
+describe('runCycle e o plano da clínica', () => {
+  it('clínica sem mensagens no plano não é planejada nem enviada', async () => {
+    const eq = (q: { calls: unknown[][] }, col: string) => q.calls.find((c) => c[0] === 'eq' && c[1] === col)?.[2]
+    const { admin, queries } = fakeAdmin((q) => {
+      if (q.table === 'whatsapp_connections') {
+        return { data: [
+          { clinic_id: 'com', instance: 'i1', token: 't1' },
+          { clinic_id: 'sem', instance: 'i2', token: 't2' },
+        ], error: null }
+      }
+      if (q.table === 'clinics') {
+        const id = eq(q, 'id')
+        return { data: {
+          name: 'Clínica', messaging_config: null, status: 'ativa', trial_ends_at: null,
+          plans: id === 'sem' ? { modules: ['estoque'] } : { modules: ['mensagens'] },
+        }, error: null }
+      }
+      return { data: [], error: null, count: 0 }
+    })
+    const sendText = vi.fn()
+    const out = await runCycle(admin, { sendText } as never, new Date('2026-12-01T15:00:00Z'), new Date(Date.now() + 50_000))
+    expect(out.sem).toMatchObject({ planned: 0, sent: 0, skippedReason: 'fora_do_plano' })
+    expect(out.com.skippedReason).not.toBe('fora_do_plano')
+    const select = queries.find((q) => q.table === 'clinics')?.calls.find((c) => c[0] === 'select')?.[1]
+    expect(select).toContain('plans(modules)')
+    const daSem = queries.filter((q) => !['clinics', 'whatsapp_connections', 'message_settings'].includes(q.table) && eq(q, 'clinic_id') === 'sem')
+    expect(daSem).toEqual([])
+    expect(sendText).not.toHaveBeenCalled()
+  })
+})

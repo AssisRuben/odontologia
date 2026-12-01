@@ -38,3 +38,10 @@ export function modulosDoPlano(modulos: string[] | null): Modulo[] {
   if (modulos === null) return [...MODULOS];
   return MODULOS.filter((m) => MODULOS_ESSENCIAIS.includes(m) || modulos.includes(m));
 }
+
+/** Módulos do plano a partir do embed `plans(modules)` de clinics (objeto, lista ou nulo sem plano). */
+export function modulosDoPlanoEmbutido(plano: unknown): Modulo[] {
+  const p = Array.isArray(plano) ? plano[0] : plano;
+  const modulos = (p as { modules?: unknown } | null | undefined)?.modules;
+  return modulosDoPlano(p ? (Array.isArray(modulos) ? (modulos as string[]) : []) : null);
+}
