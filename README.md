@@ -28,9 +28,8 @@ npm install
 2. Espere o projeto terminar de ser criado (1–2 minutos).
 3. No menu lateral, abra **SQL Editor** → **New query**.
 4. Copie **todo** o conteúdo do arquivo [`supabase/schema.sql`](supabase/schema.sql), cole no editor e clique em **Run**.
-   Deve aparecer *"Success. No rows returned"*. Isso cria todas as tabelas, permissões, o bucket de documentos e a regra que cria a clínica automaticamente no cadastro.
-5. No menu lateral, abra **Authentication** → **Sign In / Providers** → **Email** e **desative "Confirm email"**.
-   Assim a conta funciona logo após o cadastro, sem precisar confirmar por e-mail (recomendado em desenvolvimento).
+   Deve aparecer *"Success. No rows returned"*. Isso cria todas as tabelas, permissões, o bucket de documentos e as funções do cadastro. O cadastro de clínica passa pela rota `/cadastro` (servidor), não por gatilho do banco.
+5. No menu lateral, abra **Authentication** → **Sign In / Providers** → **Email** e deixe **"Confirm email" LIGADO**: o cadastro só libera a clínica depois do link do e-mail, que passa por `/auth/confirmar`. Configure o template "Confirm signup" e as Redirect URLs (incluindo `http://localhost:3000/auth/confirmar` para testar localmente) como em "Cadastro e cobrança da plataforma", mais abaixo.
 
 ### 3. Configurar as chaves
 
@@ -230,7 +229,7 @@ No painel do Asaas do Sistema Dental, em Integrações > Webhooks, cadastrar `<A
 
 ### 4. Confirmação de e-mail (Supabase)
 
-O cadastro exige **Authentication > Sign In / Providers > Email > "Confirm email" LIGADO** (ao contrário do desenvolvimento local descrito no começo deste README). No template **Confirm signup** (Authentication > Emails), o link deve ser:
+O cadastro exige **Authentication > Sign In / Providers > Email > "Confirm email" LIGADO**. No template **Confirm signup** (Authentication > Emails), o link deve ser:
 
 ```
 {{ .SiteURL }}/auth/confirmar?token_hash={{ .TokenHash }}&type=email

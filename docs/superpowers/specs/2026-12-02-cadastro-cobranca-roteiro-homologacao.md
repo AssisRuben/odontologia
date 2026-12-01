@@ -16,7 +16,7 @@ Para quem vai testar: siga na ordem. Marque cada item. Se algo não bater, pare 
 - [ ] SMTP próprio (Resend) já configurado no Supabase da homologação. É obrigatório: o e-mail embutido do Supabase permite pouquíssimos envios por hora e o cadastro depende de e-mail.
 - [ ] Ter o login de admin da etapa 2 para usar `/admin`.
 
-## 1. Rodar o SQL (logo antes do merge)
+## 1. Rodar o SQL (logo antes do merge; fazer depois dos itens 2 e 3)
 
 - [ ] Colar `supabase/2026-12-02-cadastro-cobranca.sql` no SQL Editor e clicar em Run. Deve terminar sem erro.
 - [ ] Rodar o mesmo arquivo uma segunda vez: deve terminar sem erro.
@@ -86,7 +86,7 @@ Em Authentication:
 
 Use a clínica `Clínica Teste Um` (Pix/boleto), logada como Dono.
 
-- [ ] **Fatura e link.** Abrir **Configurações > Plano e cobrança**: aparece o plano, a mensalidade e a situação "Em teste". A fatura e a faixa "Pagar a 1ª mensalidade" aparecem quando o Asaas gerar a cobrança (ver "dias de antecedência" no item 2); a rotina `assinaturas` (de hora em hora, ou chamada à mão) também cria a assinatura se ela ainda não existir. Conferir no painel do Asaas sandbox a assinatura da clínica, com valor igual ao do plano e 1º vencimento no fim do teste.
+- [ ] **Fatura e link.** Abrir **Configurações > Plano e cobrança**: aparece o plano, a mensalidade e a situação "Em teste". A fatura e o link "Pagar a 1ª mensalidade" na faixa do teste aparecem quando o Asaas gerar a cobrança (ver "dias de antecedência" no item 2); a rotina `assinaturas` (de hora em hora, ou chamada à mão) também cria a assinatura se ela ainda não existir. Conferir no painel do Asaas sandbox a assinatura da clínica, com valor igual ao do plano e 1º vencimento no fim do teste.
 - [ ] A faixa no alto da tela mostra "Teste grátis: faltam N dias." com o link **Pagar a 1ª mensalidade** (só para o Dono; um Dentista não vê o link).
 - [ ] **Pagar no sandbox.** Abrir o link da fatura e pagar (no sandbox do Asaas, na própria página de cobrança ou pelo painel: "Receber em dinheiro"/simular pagamento). Em poucos minutos a situação vira **Ativa** e a faixa some. Na tela do plano, a fatura aparece como paga.
 - [ ] **Vencer sem pagar, clínica que já pagou → atrasada.** No painel do Asaas sandbox, na próxima fatura, mudar o vencimento para ontem (ou na própria fatura, "Alterar vencimento"), e chamar a rotina `assinaturas`: a clínica vira **Em atraso**. O Dono vê "Há uma mensalidade em atraso." com **Pagar agora**; o sistema continua totalmente liberado; o Dentista não vê a faixa.
