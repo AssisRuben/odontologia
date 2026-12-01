@@ -39,7 +39,7 @@ O arquivo `.env.local` deste projeto aponta para a homologação, mas confira an
 ## 3. Planos e clínicas no Admin
 
 - [ ] Em `/admin`, a lista mostra as clínicas, com plano, situação, fim do teste e dentistas. Testar a busca por nome e os filtros de situação e de plano.
-- [ ] Conferir que existe a seção **Clínicas a apagar** (pode estar vazia).
+- [ ] A seção **Clínicas a apagar** só aparece quando alguma clínica cancelada já passou do prazo de 90 dias. Neste teste ela normalmente **não** aparece, e isso não é falha.
 - [ ] Em `/admin/planos`, conferir que o plano Fundadora aparece.
 - [ ] Clicar em **Novo plano**: nome **Básico**, preço `99,90`, **Máximo de dentistas** = 2, dias de teste 14. Deixar **Estoque** desmarcado. Os módulos essenciais (Agenda, Pacientes, Prontuário, Orçamentos, Financeiro, Relatórios, Configurações) aparecem marcados e travados. Marcar **Público** e **Ativo** e clicar em **Salvar**. O plano aparece na lista.
 - [ ] Abrir a ficha da clínica de teste (clicar nela na lista), em **Plano** escolher **Básico** e clicar em **Trocar plano**. Aparece "Plano alterado."
@@ -62,10 +62,10 @@ O arquivo `.env.local` deste projeto aponta para a homologação, mas confira an
 > **SÓ NA CLÍNICA DE TESTE, NA HOMOLOGAÇÃO. NUNCA NA PRODUÇÃO.** Troque `<id da clínica de teste>` pelo id anotado no item 0.
 
 - [ ] Colar no SQL Editor e clicar em Run:
-  `update clinics set status = 'em_teste', trial_ends_at = current_date + 3 where id = '<id da clínica de teste>';`
-  Entrar como Dono: faixa "Teste grátis: faltam 3 dias." (com `+ 1`: "Teste grátis: falta 1 dia."; com `current_date`: "Último dia do teste grátis.")
+  `update clinics set status = 'em_teste', trial_ends_at = (now() at time zone 'America/Sao_Paulo')::date + 3 where id = '<id da clínica de teste>';`
+  Entrar como Dono: faixa "Teste grátis: faltam 3 dias." (com `+ 1`: "Teste grátis: falta 1 dia."; com `(now() at time zone 'America/Sao_Paulo')::date`: "Último dia do teste grátis.")
 - [ ] Colar e rodar:
-  `update clinics set status = 'em_teste', trial_ends_at = current_date - 1 where id = '<id da clínica de teste>';`
+  `update clinics set status = 'em_teste', trial_ends_at = (now() at time zone 'America/Sao_Paulo')::date - 1 where id = '<id da clínica de teste>';`
   Recarregar a tela: faixa "O teste grátis terminou. O sistema está em modo somente leitura." e tudo só para leitura.
 - [ ] No Admin, na ficha da clínica de teste, em **Teste** escolher uma data futura em "Novo fim do teste" e clicar em **Estender teste**. Aparece "Teste estendido." Na clínica, a faixa volta a mostrar os dias que faltam e dá para alterar de novo.
 - [ ] (Opcional) Pôr a situação `atrasada` e conferir que só o **Dono** vê a faixa "Há uma mensalidade em atraso." (o Dentista não vê). Em `atrasada` o sistema continua liberado:

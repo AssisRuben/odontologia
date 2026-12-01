@@ -16,8 +16,8 @@
 --
 -- Ordem no arquivo: tabelas novas → funções → cadastro (handle_new_user) → limite de
 -- profissionais → GRANT por coluna de clinics → plano Fundadora (migração).
--- Rodar depois de 2026-11-29-cargos-usuarios.sql (se aquele rodar de novo, rode este
--- de novo depois: ele recria as funções de acesso). Pode rodar mais de uma vez.
+-- Ordem: etapa 1 (2026-11-29-cargos-usuarios.sql) e depois este, uma vez cada, nessa ordem.
+-- Nunca rodar de novo o arquivo da etapa 1 depois deste. Este pode rodar mais de uma vez.
 -- Como usar: Supabase Dashboard > SQL Editor > New query > cole este arquivo > Run.
 -- ============================================================
 
