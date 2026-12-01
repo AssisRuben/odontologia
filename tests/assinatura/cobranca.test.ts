@@ -4,7 +4,7 @@ import {
   type ClinicaCobranca, type CobrancaDeps, type Quem,
 } from '@/lib/assinatura/cobranca';
 import { AsaasAssinaturaError, type AsaasAssinaturaClient } from '@/lib/assinatura/asaas';
-import type { CobrancaAssinatura } from '@/lib/assinatura/regras';
+import { STATUS_PAGOS, type CobrancaAssinatura } from '@/lib/assinatura/regras';
 
 const AGORA = new Date('2026-12-01T15:00:00Z');
 const SISTEMA: Quem = { adminUserId: null, nome: null };
@@ -92,7 +92,9 @@ function mkDeps(clinica: Partial<ClinicaCobranca> = {}, asaasOver: Partial<Asaas
       }
     }),
     marcarAusentesExcluidas: vi.fn(async (_id: string, assinaturaId: string, vivos: string[]) => {
-      for (const g of estado.cobrancas) if (g.assinaturaId === assinaturaId && !vivos.includes(g.asaasId)) g.excluida = true;
+      for (const g of estado.cobrancas) {
+        if (g.assinaturaId === assinaturaId && !vivos.includes(g.asaasId) && !STATUS_PAGOS.includes(g.status)) g.excluida = true;
+      }
     }),
     cobrancas: vi.fn(async (_id: string, assinaturaId: string | null) =>
       estado.cobrancas.filter((g) => !assinaturaId || g.assinaturaId === assinaturaId).map(({ assinaturaId: _a, ...c }) => c)),
@@ -176,6 +178,38 @@ describe('ativarCobranca', () => {
     expect(asaas.removerAssinatura).not.toHaveBeenCalled();
   });
 
+  it('corrida: A cria, B adota a de A e grava antes → A perde o compare-and-set e NÃO remove a assinatura gravada', async () => {
+    const { deps, asaas, estado } = mkDeps();
+    const orig = deps.salvarAssinaturaSeVazia.getMockImplementation()!;
+    deps.salvarAssinaturaSeVazia.mockImplementationOnce(async (id, sub) => {
+      // B adotou sub_1 (a que A acabou de criar) e gravou antes de A
+      await orig(id, sub);
+      return false;
+    });
+    const r = await ativarCobranca(deps, 'cli-1', {}, SISTEMA, AGORA);
+    expect(r).toMatchObject({ ok: false, status: 409 });
+    expect(asaas.criarAssinatura).toHaveBeenCalledTimes(1);
+    expect(asaas.removerAssinatura).not.toHaveBeenCalled();
+    expect(estado.clinica.assinaturaId).toBe('sub_1');
+  });
+
+  it('cancelamento marcado (cancel_at) → 409 sem chamar o Asaas', async () => {
+    const { deps } = mkDeps({ status: 'ativa', cancelAt: '2026-12-09' });
+    expect(await ativarCobranca(deps, 'cli-1', {}, SISTEMA, AGORA)).toEqual({ ok: false, status: 409, error: 'A assinatura foi cancelada.' });
+    expect(deps.asaas).not.toHaveBeenCalled();
+  });
+
+  it('erro do banco na leitura das cobranças depois de gravar a assinatura → ok mesmo assim', async () => {
+    const { deps, asaas, estado } = mkDeps();
+    asaas.cobrancasDaAssinatura.mockResolvedValueOnce([cob({ asaasId: 'pay_1' })]);
+    deps.salvarCobrancas.mockRejectedValueOnce(new Error('banco caiu'));
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await ativarCobranca(deps, 'cli-1', {}, SISTEMA, AGORA)).toEqual({ ok: true });
+    expect(estado.clinica.assinaturaId).toBe('sub_1');
+    expect(erro).toHaveBeenCalled();
+    erro.mockRestore();
+  });
+
   it('Asaas fora → 502 e nada gravado de assinatura', async () => {
     const { deps, estado } = mkDeps({}, {
       criarAssinatura: vi.fn(async () => { throw new AsaasAssinaturaError('unavailable'); }),
@@ -232,6 +266,16 @@ describe('ativarCobranca', () => {
     expect(deps.asaas).not.toHaveBeenCalled();
     expect(estado.clinica.status).toBe('ativa');
     expect(estado.eventos).toContainEqual({ tipo: 'cobranca', quem: SISTEMA, detalhe: { acao: 'sem_cobranca' } });
+  });
+
+  it('plano com preço 0: suspensa (não manual) também vira ativa; suspensa manual não', async () => {
+    const plano = { id: 'plan-0', nome: 'Cortesia', precoCentavos: 0 };
+    const auto = mkDeps({ plano, status: 'suspensa' });
+    expect(await ativarCobranca(auto.deps, 'cli-1', {}, SISTEMA, AGORA)).toEqual({ ok: true });
+    expect(auto.estado.clinica.status).toBe('ativa');
+    const manual = mkDeps({ plano, status: 'suspensa', manualSuspension: true });
+    expect(await ativarCobranca(manual.deps, 'cli-1', {}, SISTEMA, AGORA)).toEqual({ ok: true });
+    expect(manual.estado.clinica.status).toBe('suspensa');
   });
 });
 
@@ -383,6 +427,25 @@ describe('cancelarAssinatura', () => {
     expect(teste.asaas.removerAssinatura).toHaveBeenCalledTimes(1);
   });
 
+  it('em teste com a primeira cobrança pendente guardada: cancelada na hora', async () => {
+    const { deps, estado } = mkDeps({ assinaturaId: 'sub_1' });
+    estado.cobrancas = [{ ...cob({ asaasId: 'pay_1', status: 'PENDING', vencimento: '2026-12-10' }), assinaturaId: 'sub_1' }];
+    expect(await cancelarAssinatura(deps, 'cli-1', SISTEMA, AGORA)).toEqual({ ok: true, cancelaEm: null });
+    expect(estado.clinica).toMatchObject({ status: 'cancelada', delete_after: '2027-03-01' });
+    expect(estado.cobrancas[0].excluida).toBe(true);
+  });
+
+  it('atrasada com cobrança vencida: cancelada na hora', async () => {
+    const { deps, estado } = mkDeps({ status: 'atrasada', assinaturaId: 'sub_1' });
+    estado.cobrancas = [
+      { ...cob({ asaasId: 'pay_1', status: 'RECEIVED', vencimento: '2026-10-25' }), assinaturaId: 'sub_1' },
+      { ...cob({ asaasId: 'pay_2', status: 'OVERDUE', vencimento: '2026-11-25' }), assinaturaId: 'sub_1' },
+      { ...cob({ asaasId: 'pay_3', status: 'PENDING', vencimento: '2026-12-25' }), assinaturaId: 'sub_1' },
+    ];
+    expect(await cancelarAssinatura(deps, 'cli-1', SISTEMA, AGORA)).toEqual({ ok: true, cancelaEm: null });
+    expect(estado.clinica.status).toBe('cancelada');
+  });
+
   it('período pago já terminou: cancelada na hora', async () => {
     const { deps, estado } = mkDeps({ status: 'suspensa', assinaturaId: 'sub_1' });
     estado.cobrancas = [
@@ -408,10 +471,37 @@ describe('trocarValor / mudarVencimento / trocarForma', () => {
     expect(deps.asaas).not.toHaveBeenCalled();
   });
 
-  it('trocarValor para 0 com assinatura → 422', async () => {
-    const { deps } = mkDeps({ assinaturaId: 'sub_1' });
-    expect(await trocarValor(deps, 'cli-1', 0)).toMatchObject({ ok: false, status: 422 });
-    expect(deps.asaas).not.toHaveBeenCalled();
+  it('trocarValor para plano gratuito: remove no Asaas antes, limpa o id, exclui as em aberto, situação igual', async () => {
+    const { deps, asaas, estado } = mkDeps({ status: 'ativa', assinaturaId: 'sub_1' });
+    asaas.removerAssinatura.mockImplementation(async () => { estado.ordem.push('asaas'); });
+    estado.cobrancas = [
+      { ...cob({ asaasId: 'pay_1', status: 'RECEIVED', vencimento: '2026-11-10' }), assinaturaId: 'sub_1' },
+      { ...cob({ asaasId: 'pay_2', status: 'PENDING', vencimento: '2026-12-10' }), assinaturaId: 'sub_1' },
+    ];
+    expect(await trocarValor(deps, 'cli-1', 0, ADMIN)).toEqual({ ok: true });
+    expect(asaas.removerAssinatura).toHaveBeenCalledWith('sub_1');
+    expect(asaas.atualizarAssinatura).not.toHaveBeenCalled();
+    expect(estado.ordem).toEqual(['asaas', 'salvar']);
+    expect(estado.clinica).toMatchObject({ status: 'ativa', assinaturaId: null, cancelAt: null });
+    expect(estado.cobrancas.map((c) => c.excluida)).toEqual([false, true]);
+    expect(estado.eventos).toContainEqual({ tipo: 'cobranca', quem: ADMIN, detalhe: { acao: 'encerrada', motivo: 'plano_gratuito' } });
+  });
+
+  it('trocarValor para plano gratuito: assinatura já removida (404) segue; Asaas fora → 502 e banco intacto', async () => {
+    const sumiu = mkDeps({ status: 'ativa', assinaturaId: 'sub_1' }, {
+      removerAssinatura: vi.fn(async () => { throw new AsaasAssinaturaError('not_found'); }),
+    });
+    expect(await trocarValor(sumiu.deps, 'cli-1', 0)).toEqual({ ok: true });
+    expect(sumiu.estado.clinica.assinaturaId).toBeNull();
+
+    const fora = mkDeps({ status: 'ativa', assinaturaId: 'sub_1' }, {
+      removerAssinatura: vi.fn(async () => { throw new AsaasAssinaturaError('unavailable'); }),
+    });
+    expect(await trocarValor(fora.deps, 'cli-1', 0)).toMatchObject({ ok: false, status: 502 });
+    expect(fora.deps.salvar).not.toHaveBeenCalled();
+    expect(fora.deps.marcarAusentesExcluidas).not.toHaveBeenCalled();
+    expect(fora.estado.clinica.assinaturaId).toBe('sub_1');
+    expect(fora.estado.eventos).toEqual([]);
   });
 
   it('mudarVencimento: atualiza no Asaas; data inválida → 422; erro do Asaas → 502', async () => {

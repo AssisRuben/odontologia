@@ -62,7 +62,14 @@ describe('cobrancaEmAberto', () => {
 
 describe('fimDoPeriodo', () => {
   it('dia anterior ao vencimento pendente mais próximo', () => {
-    expect(fimDoPeriodo([cob('PENDING', '2027-01-05'), cob('PENDING', '2027-02-05')], agora)).toBe('2027-01-04');
+    expect(fimDoPeriodo([cob('RECEIVED', '2026-12-05'), cob('PENDING', '2027-01-05'), cob('PENDING', '2027-02-05')], agora)).toBe('2027-01-04');
+  });
+  it('sem nenhuma paga (teste com a primeira pendente) → null', () => {
+    expect(fimDoPeriodo([cob('PENDING', '2027-01-05')], agora)).toBeNull();
+    expect(fimDoPeriodo([cob('RECEIVED', '2026-11-05', { excluida: true }), cob('PENDING', '2026-12-05')], agora)).toBeNull();
+  });
+  it('com alguma vencida (período atual não pago) → null, mesmo com paga antes', () => {
+    expect(fimDoPeriodo([cob('RECEIVED', '2026-10-05'), cob('OVERDUE', '2026-11-05'), cob('PENDING', '2026-12-05')], agora)).toBeNull();
   });
   it('sem pendente, última paga + 1 mês - 1 dia; sem paga, null', () => {
     expect(fimDoPeriodo([cob('RECEIVED', '2026-12-05'), cob('CONFIRMED', '2026-11-05')], agora)).toBe('2027-01-04');

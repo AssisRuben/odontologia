@@ -43,7 +43,7 @@ export interface CobrancaDeps {
   salvarSituacaoSeIgual(clinicId: string, de: { status: Situacao; assinaturaId: string | null }, para: Record<string, unknown>): Promise<boolean>;
   /** Upsert por (clinic_id, asaas_payment_id). */
   salvarCobrancas(clinicId: string, cobrancas: CobrancaAssinatura[], assinaturaId: string | null): Promise<void>;
-  /** Marca `deleted` as cobranças guardadas da assinatura cujo id não está em `idsVivos`. */
+  /** Marca `deleted` as cobranças guardadas da assinatura cujo id não está em `idsVivos`; nunca uma paga. */
   marcarAusentesExcluidas(clinicId: string, assinaturaId: string, idsVivos: string[]): Promise<void>;
   /** Cobranças guardadas da assinatura; com `assinaturaId` nulo, todas as da clínica. */
   cobrancas(clinicId: string, assinaturaId: string | null): Promise<CobrancaAssinatura[]>;
@@ -61,6 +61,7 @@ const NAO_ENCONTRADA = { ok: false, status: 404, error: 'Clínica não encontrad
 const CADASTRO_PENDENTE = { ok: false, status: 409, error: 'O cadastro da clínica ainda não foi confirmado.' } as const;
 const JA_TEM = { ok: false, status: 409, error: 'A clínica já tem assinatura.' } as const;
 const CANCELADA = { ok: false, status: 409, error: 'A clínica está cancelada.' } as const;
+const ASSINATURA_CANCELADA = { ok: false, status: 409, error: 'A assinatura foi cancelada.' } as const;
 const JA_CANCELANDO = { ok: false, status: 409, error: 'O cancelamento já foi feito.' } as const;
 const DATA_INVALIDA = { ok: false, status: 422, error: 'Data de vencimento inválida.' } as const;
 
@@ -127,10 +128,12 @@ export async function ativarCobranca(
   if (c.signupPending) return CADASTRO_PENDENTE;
   if (c.assinaturaId) return JA_TEM;
   if (c.status === 'cancelada') return CANCELADA;
+  if (c.cancelAt) return ASSINATURA_CANCELADA;
   if (!c.plano) return { ok: false, status: 422, error: 'A clínica não tem plano.' };
 
   if (c.plano.precoCentavos <= 0) {
-    if (c.status === 'em_teste' && await deps.salvarSituacaoSeIgual(clinicId, { status: 'em_teste', assinaturaId: null }, { status: 'ativa' })) {
+    const libera = c.status === 'em_teste' || (c.status === 'suspensa' && !c.manualSuspension);
+    if (libera && await deps.salvarSituacaoSeIgual(clinicId, { status: c.status, assinaturaId: null }, { status: 'ativa' })) {
       await deps.evento(clinicId, 'cobranca', quem, { acao: 'sem_cobranca' });
     }
     return { ok: true };
@@ -188,14 +191,19 @@ export async function ativarCobranca(
     throw e;
   }
   if (!gravou) {
-    if (criada) await removerSemFalhar(asaas, assinaturaId);
+    // só remove a criada agora se a gravada é outra: outra ativação pode ter adotado e gravado justamente esta
+    if (criada && (await deps.carregar(clinicId))?.assinaturaId !== assinaturaId) await removerSemFalhar(asaas, assinaturaId);
     return JA_TEM;
   }
 
   await deps.evento(clinicId, 'cobranca', quem, { acao: 'ativada', forma, vencimento });
   await deps.auditoria(quem, clinicId, 'cobranca.ativar', { plano: plano.nome, valorCentavos: plano.precoCentavos, forma, vencimento });
-  // a assinatura já está gravada: se a leitura das cobranças falhar, o cron tenta de novo
-  await atualizarDoAsaas(deps, clinicId, agora, quem);
+  // a assinatura já está gravada: se a leitura das cobranças falhar (Asaas ou banco), o cron tenta de novo
+  try {
+    await atualizarDoAsaas(deps, clinicId, agora, quem);
+  } catch (e) {
+    console.error('[cobranca] falha ao ler as cobranças depois de ativar:', (e as Error).message);
+  }
   return { ok: true };
 }
 
@@ -258,14 +266,29 @@ export async function atualizarDoAsaas(
 
 /**
  * Troca de plano: atualiza o valor da assinatura no Asaas (vale da próxima cobrança em diante) ANTES de o plano mudar
- * no banco; quem chama grava o `plan_id` só com `ok`. Sem assinatura, nada a fazer.
+ * no banco; quem chama grava o `plan_id` só com `ok`. Sem assinatura, nada a fazer. Plano sem preço encerra a
+ * assinatura (Asaas primeiro, 404 aceito), limpa o id e exclui as cobranças em aberto; a situação não muda.
  */
-export async function trocarValor(deps: CobrancaDeps, clinicId: string, precoCentavos: number): Promise<ResultadoCobranca> {
+export async function trocarValor(
+  deps: CobrancaDeps,
+  clinicId: string,
+  precoCentavos: number,
+  quem: Quem = SISTEMA,
+): Promise<ResultadoCobranca> {
   const c = await deps.carregar(clinicId);
   if (!c) return NAO_ENCONTRADA;
   if (!c.assinaturaId) return { ok: true };
-  if (!Number.isInteger(precoCentavos) || precoCentavos <= 0) {
-    return { ok: false, status: 422, error: 'Plano sem preço não pode ter assinatura: cancele a cobrança antes.' };
+  if (precoCentavos <= 0) {
+    try {
+      await deps.asaas().removerAssinatura(c.assinaturaId);
+    } catch (e) {
+      if (!(e instanceof AsaasAssinaturaError && e.kind === 'not_found')) return erroAsaas(e);
+    }
+    await deps.salvar(clinicId, { asaas_subscription_id: null });
+    // a lista de vivas vazia exclui só as em aberto: o repositório nunca exclui uma paga
+    await deps.marcarAusentesExcluidas(clinicId, c.assinaturaId, []);
+    await deps.evento(clinicId, 'cobranca', quem, { acao: 'encerrada', motivo: 'plano_gratuito' });
+    return { ok: true };
   }
   try {
     await deps.asaas().atualizarAssinatura(c.assinaturaId, { valorCentavos: precoCentavos });

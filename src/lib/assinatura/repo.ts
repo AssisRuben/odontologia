@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getAsaasAssinatura, type AsaasAssinaturaClient } from '@/lib/assinatura/asaas';
 import type { ClinicaCobranca, CobrancaDeps } from '@/lib/assinatura/cobranca';
-import type { FormaPagamento } from '@/lib/assinatura/regras';
+import { STATUS_PAGOS, type FormaPagamento } from '@/lib/assinatura/regras';
 import { registrarAuditoria } from '@/lib/plataforma/admin';
 import { registrarEvento } from '@/lib/plataforma/eventos';
 import type { Situacao } from '@/lib/plataforma/situacao';
@@ -102,7 +102,8 @@ export function createCobrancaDeps(
 
     async marcarAusentesExcluidas(clinicId, assinaturaId, idsVivos) {
       let q = admin.from('subscription_payments').update({ deleted: true, updated_at: new Date().toISOString() })
-        .eq('clinic_id', clinicId).eq('asaas_subscription_id', assinaturaId).eq('deleted', false);
+        .eq('clinic_id', clinicId).eq('asaas_subscription_id', assinaturaId).eq('deleted', false)
+        .not('status', 'in', `(${STATUS_PAGOS.join(',')})`);
       if (idsVivos.length) {
         // lista do PostgREST: cada id entre aspas (com \ e " escapados)
         const lista = idsVivos.map((id) => `"${id.replace(/["\\]/g, (ch) => `\\${ch}`)}"`).join(',');

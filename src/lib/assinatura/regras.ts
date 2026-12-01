@@ -98,9 +98,10 @@ function umMesMenosUmDia(data: string): string {
 
 /**
  * Último dia coberto pelo que já foi pago: dia anterior ao vencimento pendente mais próximo; sem pendente, vencimento
- * da última paga + 1 mês - 1 dia; sem nenhuma paga, null.
+ * da última paga + 1 mês - 1 dia. Sem nenhuma paga, ou com alguma vencida (período atual não pago), null.
  */
 export function fimDoPeriodo(cobrancas: CobrancaAssinatura[], _agora: Date): string | null {
+  if (!cobrancas.some(paga) || cobrancas.some(vencida)) return null;
   const proxima = cobrancas.filter(pendente).sort(porVencimento)[0];
   if (proxima) return new Date(Date.parse(`${proxima.vencimento}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   const ultimaPaga = cobrancas.filter(paga).sort(porVencimento).at(-1);

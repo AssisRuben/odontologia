@@ -83,6 +83,7 @@ describe('createCobrancaDeps', () => {
     expect(queries[0].calls).toContainEqual(['eq', 'clinic_id', 'cli-1']);
     expect(queries[0].calls).toContainEqual(['eq', 'asaas_subscription_id', 'sub_1']);
     expect(queries[0].calls).toContainEqual(['eq', 'deleted', false]);
+    expect(queries[0].calls).toContainEqual(['not', 'status', 'in', '(RECEIVED,CONFIRMED,RECEIVED_IN_CASH)']);
     expect(queries[0].calls).toContainEqual(['not', 'asaas_payment_id', 'in', '("pay_1","pay\\"2")']);
   });
 
