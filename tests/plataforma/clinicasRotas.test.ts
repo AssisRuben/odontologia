@@ -416,6 +416,10 @@ describe('PATCH /api/admin/clinicas/[id]', () => {
       expect((await r.json()).error).toContain('já pagou')
       expect(chamadas).toEqual([])
       expect(updates(f)).toEqual([])
+      // pagamento de uma assinatura anterior também conta: a checagem lê todas as faturas da clínica
+      const leituras = f.queries.filter((q) => q.table === 'subscription_payments' && q.calls.some((c) => c[0] === 'select'))
+      expect(leituras.length).toBeGreaterThan(0)
+      expect(leituras.every((q) => !q.calls.some((c) => c[0] === 'eq' && c[1] === 'asaas_subscription_id'))).toBe(true)
     })
     it('teste: erro do Asaas → 502 sem gravar', async () => {
       const f = monta({ status: 'em_teste', trial_ends_at: '2026-12-05', asaas_subscription_id: 'sub_1' })

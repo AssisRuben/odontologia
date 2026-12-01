@@ -114,7 +114,8 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/admin/clin
         if (!dataValida(ate)) return { status: 422, body: { error: 'Data inválida.' } }
         if (ate < hojeSaoPaulo(agora)) return { status: 422, body: { error: 'A data não pode ser anterior a hoje.' } }
         if (reabre) {
-          const cobrancas = await deps.cobrancas(id, clinica.asaas_subscription_id)
+          // todas as assinaturas da clínica: quem já pagou numa anterior não ganha teste de novo
+          const cobrancas = await deps.cobrancas(id, null)
           if (cobrancas.some((x) => !x.excluida && STATUS_PAGOS.includes(x.status))) {
             return { status: 409, body: { error: 'A clínica já pagou antes: a situação segue a cobrança (aguarde o pagamento da fatura vencida).' } }
           }
