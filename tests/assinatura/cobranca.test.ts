@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import {
-  ativarCobranca, atualizarDoAsaas, cancelarAssinatura, mudarVencimento, recalcularSituacao, trocarForma, trocarValor,
-  type ClinicaCobranca, type CobrancaDeps, type Quem,
+  ativarCobranca, atualizarDoAsaas, cancelarAssinatura, mudarVencimento, recalcularSituacao, semVoltarAPendente, trocarForma,
+  trocarValor, type ClinicaCobranca, type CobrancaDeps, type Quem,
 } from '@/lib/assinatura/cobranca';
 import { AsaasAssinaturaError, type AsaasAssinaturaClient } from '@/lib/assinatura/asaas';
 import { STATUS_PAGOS, type CobrancaAssinatura } from '@/lib/assinatura/regras';
@@ -21,6 +21,7 @@ function mkAsaas(over: Partial<AsaasAssinaturaClient> = {}): AsaasMock {
     assinaturaAtivaDoCliente: vi.fn(async (): Promise<{ id: string } | null> => null),
     atualizarAssinatura: vi.fn(async () => {}),
     removerAssinatura: vi.fn(async () => {}),
+    atualizarVencimentoCobranca: vi.fn(async () => {}),
     cobrancasDaAssinatura: vi.fn(async (): Promise<CobrancaAssinatura[]> => []),
     ...over,
   } as AsaasMock;
@@ -360,7 +361,48 @@ describe('atualizarDoAsaas / recalcularSituacao', () => {
   });
 });
 
+describe('semVoltarAPendente', () => {
+  const guardada = cob({ asaasId: 'pay_1', status: 'OVERDUE', vencimento: '2026-11-20' });
+  it('PENDING velho com o mesmo vencimento não desfaz a vencida guardada', () => {
+    expect(semVoltarAPendente([cob({ asaasId: 'pay_1', status: 'PENDING', vencimento: '2026-11-20' })], [guardada]))
+      .toEqual([expect.objectContaining({ asaasId: 'pay_1', status: 'OVERDUE', vencimento: '2026-11-20' })]);
+  });
+  it('PENDING com vencimento novo (fatura movida) vale', () => {
+    expect(semVoltarAPendente([cob({ asaasId: 'pay_1', status: 'PENDING', vencimento: '2026-12-20' })], [guardada]))
+      .toEqual([expect.objectContaining({ status: 'PENDING', vencimento: '2026-12-20' })]);
+  });
+  it('outros status e outras cobranças passam como vieram', () => {
+    const paga = cob({ asaasId: 'pay_1', status: 'RECEIVED', vencimento: '2026-11-20' });
+    const outra = cob({ asaasId: 'pay_2', status: 'PENDING', vencimento: '2026-11-20' });
+    expect(semVoltarAPendente([paga, outra], [guardada])).toEqual([paga, outra]);
+  });
+});
+
 describe('cancelarAssinatura', () => {
+  it('lê o Asaas antes: cobrança recém-paga lá vira cancel_at em vez de cancelar na hora', async () => {
+    const { deps, asaas, estado } = mkDeps({ clienteId: 'cus_1', assinaturaId: 'sub_1' }, {
+      cobrancasDaAssinatura: vi.fn(async () => [cob({ asaasId: 'pay_1', status: 'RECEIVED', vencimento: '2026-12-10', pagaEm: '2026-12-01' })]),
+    });
+    estado.cobrancas = [{ ...cob({ asaasId: 'pay_1', status: 'PENDING', vencimento: '2026-12-10' }), assinaturaId: 'sub_1' }];
+    const r = await cancelarAssinatura(deps, 'cli-1', SISTEMA, AGORA);
+    expect(asaas.cobrancasDaAssinatura).toHaveBeenCalledWith('sub_1');
+    expect(r).toEqual({ ok: true, cancelaEm: '2027-01-09' });
+    expect(estado.clinica).toMatchObject({ assinaturaId: null, cancelAt: '2027-01-09' });
+    expect(estado.clinica.status).not.toBe('cancelada');
+  });
+
+  it('falha ao ler o Asaas antes de cancelar não impede: segue com as cobranças guardadas', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { deps, estado } = mkDeps({ status: 'ativa', assinaturaId: 'sub_1' }, {
+      cobrancasDaAssinatura: vi.fn(async () => { throw new AsaasAssinaturaError('unavailable'); }),
+    });
+    estado.cobrancas = [
+      { ...cob({ asaasId: 'pay_1', status: 'RECEIVED', vencimento: '2026-11-10' }), assinaturaId: 'sub_1' },
+      { ...cob({ asaasId: 'pay_2', status: 'PENDING', vencimento: '2026-12-10' }), assinaturaId: 'sub_1' },
+    ];
+    expect(await cancelarAssinatura(deps, 'cli-1', SISTEMA, AGORA)).toEqual({ ok: true, cancelaEm: '2026-12-09' });
+  });
+
   it('com cobrança paga: grava cancel_at, situação mantida, assinatura removida', async () => {
     const { deps, asaas, estado } = mkDeps({ status: 'ativa', clienteId: 'cus_1', assinaturaId: 'sub_1' });
     estado.cobrancas = [
@@ -464,6 +506,16 @@ describe('trocarValor / mudarVencimento / trocarForma', () => {
     expect(asaas.atualizarAssinatura).toHaveBeenCalledWith('sub_1', { valorCentavos: 19900 });
   });
 
+  it('trocarValor: preço que não é inteiro (NaN, fração) → 422 sem chamar o Asaas', async () => {
+    for (const preco of [Number.NaN, 99.5, Number.POSITIVE_INFINITY]) {
+      const { deps, asaas, estado } = mkDeps({ status: 'ativa', assinaturaId: 'sub_1' });
+      expect(await trocarValor(deps, 'cli-1', preco)).toMatchObject({ ok: false, status: 422 });
+      expect(asaas.removerAssinatura).not.toHaveBeenCalled();
+      expect(asaas.atualizarAssinatura).not.toHaveBeenCalled();
+      expect(estado.clinica.assinaturaId).toBe('sub_1');
+    }
+  });
+
   it('trocarValor/mudarVencimento sem assinatura: ok sem chamar o Asaas', async () => {
     const { deps } = mkDeps();
     expect(await trocarValor(deps, 'cli-1', 19900)).toEqual({ ok: true });
@@ -512,6 +564,67 @@ describe('trocarValor / mudarVencimento / trocarForma', () => {
     asaas.atualizarAssinatura.mockRejectedValueOnce(new AsaasAssinaturaError('invalid_data', 'Data no passado'));
     expect(await mudarVencimento(deps, 'cli-1', '2026-12-20')).toEqual({ ok: false, status: 502, error: 'Asaas: Data no passado' });
     expect(deps.salvar).not.toHaveBeenCalled();
+  });
+
+  it('mudarVencimento sem cobrança paga: move também as cobranças já geradas (pendente e vencida) e grava como pendente', async () => {
+    const { deps, asaas, estado } = mkDeps({ status: 'suspensa', trialEndsAt: '2026-11-20', assinaturaId: 'sub_1' }, {
+      cobrancasDaAssinatura: vi.fn(async () => [
+        cob({ asaasId: 'pay_1', status: 'OVERDUE', vencimento: '2026-11-20' }),
+        cob({ asaasId: 'pay_x', status: 'PENDING', vencimento: '2026-12-20', excluida: true }),
+      ]),
+    });
+    estado.cobrancas = [{ ...cob({ asaasId: 'pay_1', status: 'OVERDUE', vencimento: '2026-11-20' }), assinaturaId: 'sub_1' }];
+    asaas.atualizarAssinatura.mockImplementation(async () => { estado.ordem.push('asaas.assinatura'); });
+    asaas.atualizarVencimentoCobranca.mockImplementation(async () => { estado.ordem.push('asaas.cobranca'); });
+    expect(await mudarVencimento(deps, 'cli-1', '2026-12-20')).toEqual({ ok: true });
+    expect(asaas.atualizarAssinatura).toHaveBeenCalledWith('sub_1', { proximoVencimento: '2026-12-20' });
+    expect(asaas.atualizarVencimentoCobranca.mock.calls).toEqual([['pay_1', '2026-12-20']]);
+    expect(estado.cobrancas.find((c) => c.asaasId === 'pay_1')).toMatchObject({ vencimento: '2026-12-20', status: 'PENDING', excluida: false });
+    // o recálculo roda: sem vencida e sem paga, a suspensa continua suspensa (quem reabre o teste é o Admin)
+    expect(estado.clinica.status).toBe('suspensa');
+  });
+
+  it('mudarVencimento em teste: move a 1ª fatura pendente', async () => {
+    const { deps, asaas, estado } = mkDeps({ assinaturaId: 'sub_1' }, {
+      cobrancasDaAssinatura: vi.fn(async () => [cob({ asaasId: 'pay_1', status: 'PENDING', vencimento: '2026-12-10' })]),
+    });
+    expect(await mudarVencimento(deps, 'cli-1', '2026-12-31')).toEqual({ ok: true });
+    expect(asaas.atualizarVencimentoCobranca).toHaveBeenCalledWith('pay_1', '2026-12-31');
+    expect(estado.cobrancas).toEqual([expect.objectContaining({ asaasId: 'pay_1', vencimento: '2026-12-31', status: 'PENDING' })]);
+  });
+
+  it('mudarVencimento com cobrança paga: só a assinatura muda, as faturas geradas ficam', async () => {
+    const { deps, asaas } = mkDeps({ status: 'ativa', assinaturaId: 'sub_1' }, {
+      cobrancasDaAssinatura: vi.fn(async () => [
+        cob({ asaasId: 'pay_0', status: 'RECEIVED', vencimento: '2026-11-10' }),
+        cob({ asaasId: 'pay_1', status: 'PENDING', vencimento: '2026-12-10' }),
+      ]),
+    });
+    expect(await mudarVencimento(deps, 'cli-1', '2026-12-20')).toEqual({ ok: true });
+    expect(asaas.atualizarAssinatura).toHaveBeenCalled();
+    expect(asaas.atualizarVencimentoCobranca).not.toHaveBeenCalled();
+  });
+
+  it('mudarVencimento: erro do Asaas ao mover uma fatura → 502 e banco intacto', async () => {
+    const { deps, estado } = mkDeps({ assinaturaId: 'sub_1' }, {
+      cobrancasDaAssinatura: vi.fn(async () => [cob({ asaasId: 'pay_1', status: 'PENDING', vencimento: '2026-12-10' })]),
+      atualizarVencimentoCobranca: vi.fn(async () => { throw new AsaasAssinaturaError('invalid_data', 'Data inválida'); }),
+    });
+    estado.cobrancas = [{ ...cob({ asaasId: 'pay_1', status: 'PENDING', vencimento: '2026-12-10' }), assinaturaId: 'sub_1' }];
+    expect(await mudarVencimento(deps, 'cli-1', '2026-12-20')).toEqual({ ok: false, status: 502, error: 'Asaas: Data inválida' });
+    expect(deps.salvarCobrancas).not.toHaveBeenCalled();
+    expect(deps.salvarSituacaoSeIgual).not.toHaveBeenCalled();
+    expect(estado.cobrancas[0]).toMatchObject({ vencimento: '2026-12-10' });
+  });
+
+  it('mudarVencimento com recalcular: false não recalcula (o Admin grava o fim do teste antes)', async () => {
+    const { deps, estado } = mkDeps({ trialEndsAt: '2026-11-30', assinaturaId: 'sub_1' }, {
+      cobrancasDaAssinatura: vi.fn(async () => [cob({ asaasId: 'pay_1', status: 'PENDING', vencimento: '2026-11-30' })]),
+    });
+    expect(await mudarVencimento(deps, 'cli-1', '2026-12-20', { recalcular: false, agora: AGORA })).toEqual({ ok: true });
+    expect(estado.clinica.status).toBe('em_teste');
+    expect(await mudarVencimento(deps, 'cli-1', '2026-12-20', { agora: AGORA })).toEqual({ ok: true });
+    expect(estado.clinica.status).toBe('suspensa');
   });
 
   it('trocarForma: Asaas antes de gravar billing_method, com evento', async () => {

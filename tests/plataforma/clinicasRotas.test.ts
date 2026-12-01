@@ -160,7 +160,7 @@ describe('GET /api/admin/clinicas/[id]', () => {
 })
 
 describe('PATCH /api/admin/clinicas/[id]', () => {
-  function monta(clinica: Record<string, unknown> | null, plano?: Record<string, unknown> | null) {
+  function monta(clinica: Record<string, unknown> | null, plano?: Record<string, unknown> | null, pagamentos: Record<string, unknown>[] = []) {
     const base = clinica && { id: CID, status: 'ativa', trial_ends_at: null, plan_id: null, plans: null, ...clinica }
     estado.ordem = []
     const f = fakeAdmin((q) => {
@@ -169,13 +169,14 @@ describe('PATCH /api/admin/clinicas/[id]', () => {
       // update com select (gravações condicionais da cobrança) devolve a linha gravada
       if (q.table === 'clinics') return { data: op === 'update' ? [{ id: CID }] : base, error: null }
       if (q.table === 'plans') return { data: plano ?? null, error: null }
+      if (q.table === 'subscription_payments' && q.calls[0]?.[0] === 'select') return { data: pagamentos, error: null }
       return { data: null, error: null }
     })
     estado.admin = f.admin
     return f
   }
   /** Asaas falso: registra cada chamada em `estado.ordem`; `falha` faz o método lançar. */
-  function asaas(falha: Record<string, Error> = {}) {
+  function asaas(falha: Record<string, Error> = {}, cobrancas: unknown[] = []) {
     const chamadas: [string, ...unknown[]][] = []
     const metodo = (nome: string, volta: unknown = undefined) => async (...args: unknown[]) => {
       estado.ordem.push(`asaas.${nome}`)
@@ -190,7 +191,8 @@ describe('PATCH /api/admin/clinicas/[id]', () => {
       criarAssinatura: metodo('criarAssinatura', { id: 'sub_novo' }),
       atualizarAssinatura: metodo('atualizarAssinatura'),
       removerAssinatura: metodo('removerAssinatura'),
-      cobrancasDaAssinatura: metodo('cobrancasDaAssinatura', []),
+      atualizarVencimentoCobranca: metodo('atualizarVencimentoCobranca'),
+      cobrancasDaAssinatura: metodo('cobrancasDaAssinatura', cobrancas),
     }
     return chamadas
   }
@@ -354,9 +356,66 @@ describe('PATCH /api/admin/clinicas/[id]', () => {
       const f = monta({ status: 'em_teste', trial_ends_at: '2026-12-05', asaas_subscription_id: 'sub_1' })
       const chamadas = asaas()
       expect((await patch({ acao: 'teste', ate: '2026-12-20' })).status).toBe(200)
-      expect(chamadas).toEqual([['atualizarAssinatura', 'sub_1', { proximoVencimento: '2026-12-20' }]])
+      expect(chamadas).toEqual([['atualizarAssinatura', 'sub_1', { proximoVencimento: '2026-12-20' }], ['cobrancasDaAssinatura', 'sub_1']])
       expect(estado.ordem.indexOf('asaas.atualizarAssinatura')).toBeLessThan(estado.ordem.indexOf('clinics.update'))
       expect(updates(f)).toEqual([{ trial_ends_at: '2026-12-20' }])
+    })
+    const fatura = (over: Record<string, unknown> = {}) => ({
+      asaasId: 'pay_1', vencimento: '2026-12-05', valorCentavos: 9990, status: 'PENDING', link: null, pagaEm: null, excluida: false, ...over,
+    })
+    it('teste com a 1ª fatura já gerada: move a fatura no Asaas e grava o vencimento novo antes do fim do teste', async () => {
+      const f = monta({ status: 'em_teste', trial_ends_at: '2026-12-05', asaas_subscription_id: 'sub_1' })
+      const chamadas = asaas({}, [fatura()])
+      expect((await patch({ acao: 'teste', ate: '2026-12-20' })).status).toBe(200)
+      expect(chamadas).toContainEqual(['atualizarVencimentoCobranca', 'pay_1', '2026-12-20'])
+      const up = grava(f.queries, 'subscription_payments', 'upsert')
+      expect(fn(up[0], 'upsert')).toEqual([expect.objectContaining({ asaas_payment_id: 'pay_1', due_date: '2026-12-20', status: 'PENDING' })])
+      expect(estado.ordem.indexOf('asaas.atualizarVencimentoCobranca')).toBeLessThan(estado.ordem.indexOf('subscription_payments.upsert'))
+      expect(estado.ordem.indexOf('subscription_payments.upsert')).toBeLessThan(estado.ordem.indexOf('clinics.update'))
+      expect(updates(f)).toEqual([{ trial_ends_at: '2026-12-20' }])
+    })
+    it('teste: erro do Asaas ao mover a fatura → 502 sem gravar', async () => {
+      const f = monta({ status: 'em_teste', trial_ends_at: '2026-12-05', asaas_subscription_id: 'sub_1' })
+      asaas({ atualizarVencimentoCobranca: indisponivel() }, [fatura()])
+      expect((await patch({ acao: 'teste', ate: '2026-12-20' })).status).toBe(502)
+      expect(updates(f)).toEqual([])
+      expect(grava(f.queries, 'subscription_payments', 'upsert')).toEqual([])
+      expect(acoes(f)).toEqual([])
+    })
+    it('teste numa suspensa pela cobrança sem nenhum pagamento: move a fatura vencida e volta a em_teste', async () => {
+      const f = monta({ status: 'suspensa', manual_suspension: false, trial_ends_at: '2026-11-20', asaas_subscription_id: 'sub_1' })
+      const chamadas = asaas({}, [fatura({ vencimento: '2026-11-20', status: 'OVERDUE' })])
+      const r = await patch({ acao: 'teste', ate: '2026-12-20' })
+      expect(r.status).toBe(200)
+      expect(chamadas).toContainEqual(['atualizarVencimentoCobranca', 'pay_1', '2026-12-20'])
+      expect(updates(f)).toEqual([{ trial_ends_at: '2026-12-20', status: 'em_teste' }])
+      expect(evento(f)).toMatchObject({ tipo: 'teste', detalhe: { de: '2026-11-20', para: '2026-12-20', situacao: { de: 'suspensa', para: 'em_teste' } } })
+      expect(auditoria(f)).toMatchObject({ action: 'clinica.teste' })
+    })
+    it('teste numa suspensa sem assinatura (e sem suspensão manual): volta a em_teste sem falar com o Asaas', async () => {
+      const f = monta({ status: 'suspensa', manual_suspension: false, trial_ends_at: '2026-11-20' })
+      const chamadas = asaas()
+      expect((await patch({ acao: 'teste', ate: '2026-12-20' })).status).toBe(200)
+      expect(chamadas).toEqual([])
+      expect(updates(f)).toEqual([{ trial_ends_at: '2026-12-20', status: 'em_teste' }])
+    })
+    it('teste: 409 em suspensa manual ou suspensa que já pagou, sem falar com o Asaas', async () => {
+      let f = monta({ status: 'suspensa', manual_suspension: true, asaas_subscription_id: 'sub_1' })
+      let chamadas = asaas()
+      let r = await patch({ acao: 'teste', ate: '2026-12-20' })
+      expect(r.status).toBe(409)
+      expect(await r.json()).toEqual({ error: 'A clínica não está em teste.' })
+      expect(chamadas).toEqual([])
+      expect(updates(f)).toEqual([])
+      f = monta({ status: 'suspensa', manual_suspension: false, asaas_subscription_id: 'sub_1' }, null, [
+        { asaas_payment_id: 'pay_0', due_date: '2026-09-10', value_cents: 9990, status: 'RECEIVED', invoice_url: null, paid_at: '2026-09-10', deleted: false },
+      ])
+      chamadas = asaas()
+      r = await patch({ acao: 'teste', ate: '2026-12-20' })
+      expect(r.status).toBe(409)
+      expect((await r.json()).error).toContain('já pagou')
+      expect(chamadas).toEqual([])
+      expect(updates(f)).toEqual([])
     })
     it('teste: erro do Asaas → 502 sem gravar', async () => {
       const f = monta({ status: 'em_teste', trial_ends_at: '2026-12-05', asaas_subscription_id: 'sub_1' })
@@ -391,6 +450,41 @@ describe('PATCH /api/admin/clinicas/[id]', () => {
       expect(await r.json()).toEqual({ error: 'Não foi possível falar com o Asaas. Tente de novo.' })
       expect(updates(f)).toEqual([])
       expect(acoes(f)).toEqual([])
+    })
+
+    it('reativar: 409 quando a situação segue a cobrança (assinatura e atrasada ou suspensa sem suspensão manual)', async () => {
+      for (const clinica of [
+        { status: 'atrasada', asaas_subscription_id: 'sub_1' },
+        { status: 'suspensa', manual_suspension: false, asaas_subscription_id: 'sub_1' },
+      ]) {
+        const f = monta(clinica)
+        const r = await patch({ acao: 'reativar' })
+        expect(r.status).toBe(409)
+        expect(await r.json()).toEqual({ error: 'A situação desta clínica segue a cobrança: use "Estender teste" ou aguarde o pagamento.' })
+        expect(updates(f)).toEqual([])
+      }
+    })
+    it('reativar: suspensão manual com assinatura continua liberada', async () => {
+      const f = monta({ status: 'suspensa', manual_suspension: true, asaas_subscription_id: 'sub_1' })
+      expect((await patch({ acao: 'reativar' })).status).toBe(200)
+      expect(updates(f)).toEqual([{ status: 'ativa', manual_suspension: false, cancelled_at: null, delete_after: null }])
+    })
+
+    it('plano pago numa clínica sem assinatura e fora do teste: grava e avisa para gerar a assinatura', async () => {
+      const f = monta({ status: 'ativa', plans: { name: 'Grátis' } }, { id: PID, name: 'Pro', active: true, price_cents: 19990 })
+      asaas()
+      const r = await patch({ acao: 'plano', planoId: PID })
+      expect(r.status).toBe(200)
+      expect(await r.json()).toEqual({ ok: true, aviso: 'Plano trocado. A clínica está sem assinatura: use "Gerar assinatura".' })
+      expect(updates(f)).toEqual([{ plan_id: PID }])
+    })
+    it('plano pago sem assinatura em teste (a rotina liga a cobrança) ou com assinatura: sem aviso', async () => {
+      monta({ status: 'em_teste' }, { id: PID, name: 'Pro', active: true, price_cents: 19990 })
+      asaas()
+      expect(await (await patch({ acao: 'plano', planoId: PID })).json()).toEqual({ ok: true })
+      monta(comAssinatura, { id: PID, name: 'Pro', active: true, price_cents: 19990 })
+      asaas()
+      expect(await (await patch({ acao: 'plano', planoId: PID })).json()).toEqual({ ok: true })
     })
 
     it('reativar uma suspensa não mexe no cancelamento agendado pela clínica (só a cancelada o perde)', async () => {

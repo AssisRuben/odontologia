@@ -95,7 +95,7 @@ Em **Configurações > Plano e cobrança** o **Dono** vê o plano e a mensalidad
 
 - Logo após o vencimento, a clínica fica **em atraso** e continua funcionando normalmente. O Dono vê a faixa "Há uma mensalidade em atraso" com o botão **Pagar agora**.
 - Se o atraso chegar a **10 dias**, a clínica fica **suspensa**: o sistema passa a ser só de leitura, mas você ainda consegue abrir a fatura e pagar.
-- Se o teste grátis terminar sem nenhum pagamento, a clínica também fica suspensa até a primeira fatura ser paga.
+- Se o teste grátis terminar sem nenhum pagamento, a clínica também fica suspensa até a primeira fatura ser paga (ou até o suporte estender o teste).
 - Ao pagar, a clínica volta ao normal sozinha.
 
 **Cancelar.** Em **Cancelar assinatura** (o sistema pede uma confirmação):

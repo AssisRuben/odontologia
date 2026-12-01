@@ -1,12 +1,12 @@
 import { withClinic } from '@/lib/ia/rotas'
 import { createCobrancaDeps } from '@/lib/assinatura/repo'
 import { FORMAS, cobrancaEmAberto, linkSeguro, type FormaPagamento } from '@/lib/assinatura/regras'
-import { trocarForma, type Quem } from '@/lib/assinatura/cobranca'
+import { trocarForma } from '@/lib/assinatura/cobranca'
+import { quemDaSessao } from '@/lib/assinatura/quem'
 
 export const dynamic = 'force-dynamic'
 
 // `{ dono: true }` sem `nivel: 'write'` de propósito: o Dono de uma clínica suspensa precisa ver a fatura, pagar e trocar a forma.
-const CLINICA: Quem = { adminUserId: null, nome: null }
 
 /** Situação da assinatura para o Dono: plano, forma, fatura em aberto e as 12 cobranças mais recentes. */
 export async function GET() {
@@ -40,12 +40,14 @@ export async function GET() {
 /** Troca a forma de pagamento (cartão ou Pix/boleto). */
 export async function PATCH(request: Request) {
   const body = (await request.json().catch(() => null)) as { forma?: unknown } | null
-  return withClinic('assinatura.forma', { dono: true }, async ({ clinicId, admin }) => {
+  return withClinic('assinatura.forma', { dono: true }, async ({ clinicId, admin, acesso }) => {
     const forma = body?.forma
     if (typeof forma !== 'string' || !FORMAS.includes(forma as FormaPagamento)) {
       return { status: 422, body: { error: 'Forma de pagamento inválida.' } }
     }
-    const r = await trocarForma(createCobrancaDeps(admin), clinicId, forma as FormaPagamento, CLINICA, new Date())
+    // em sessão de suporte quem troca é o Admin: fica no evento e na auditoria
+    const quem = await quemDaSessao(admin, acesso)
+    const r = await trocarForma(createCobrancaDeps(admin), clinicId, forma as FormaPagamento, quem, new Date())
     return r.ok ? { status: 200, body: { ok: true } } : { status: r.status, body: { error: r.error } }
   })
 }

@@ -17,7 +17,7 @@ export type CadastroInput = {
 };
 
 export const MSG_LIMITE = 'Muitas tentativas. Tente de novo mais tarde.';
-export const MSG_EXISTENTE = 'Este e-mail já tem cadastro. Entre ou use "Esqueci a senha".';
+export const MSG_EXISTENTE = 'Este e-mail já tem cadastro. Entre com seu e-mail e senha.';
 const MSG_PLANO = 'Plano indisponível.';
 const MSG_INTERNO = 'Erro interno. Tente novamente.';
 const MSG_SENHA_FRACA = 'A senha é fraca. Use pelo menos 8 caracteres, misturando letras e números.';

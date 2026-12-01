@@ -87,6 +87,39 @@ describe('bloco Cobrança da ficha', () => {
   })
 })
 
+import { acoesSituacao } from '@/lib/plataforma/formatoAdmin'
+describe('bloco Situação e Teste da ficha', () => {
+  const base = { manualSuspension: false, temAssinatura: true, temPaga: false }
+  it('"Estender teste": em teste, ou suspensa pela cobrança sem nenhum pagamento', () => {
+    expect(acoesSituacao({ ...base, situacao: 'em_teste' }).estenderTeste).toBe(true)
+    expect(acoesSituacao({ ...base, situacao: 'suspensa' }).estenderTeste).toBe(true)
+    expect(acoesSituacao({ ...base, situacao: 'suspensa', temAssinatura: false }).estenderTeste).toBe(true)
+    expect(acoesSituacao({ ...base, situacao: 'suspensa', temPaga: true }).estenderTeste).toBe(false)
+    expect(acoesSituacao({ ...base, situacao: 'suspensa', manualSuspension: true }).estenderTeste).toBe(false)
+    expect(acoesSituacao({ ...base, situacao: 'ativa' }).estenderTeste).toBe(false)
+    expect(acoesSituacao({ ...base, situacao: 'atrasada' }).estenderTeste).toBe(false)
+  })
+  it('"Reativar" some onde a API recusaria (a situação segue a cobrança)', () => {
+    expect(acoesSituacao({ ...base, situacao: 'suspensa' }).reativar).toBe(false)
+    expect(acoesSituacao({ ...base, situacao: 'atrasada' }).reativar).toBe(false)
+    expect(acoesSituacao({ ...base, situacao: 'suspensa', manualSuspension: true }).reativar).toBe(true)
+    expect(acoesSituacao({ ...base, situacao: 'suspensa', temAssinatura: false }).reativar).toBe(true)
+    expect(acoesSituacao({ ...base, situacao: 'cancelada' }).reativar).toBe(true)
+    expect(acoesSituacao({ ...base, situacao: 'ativa' }).reativar).toBe(false)
+    expect(acoesSituacao({ ...base, situacao: 'em_teste' }).reativar).toBe(false)
+  })
+  it('"Suspender" e "Cancelar" como antes', () => {
+    expect(acoesSituacao({ ...base, situacao: 'ativa' })).toMatchObject({ suspender: true, cancelar: true })
+    expect(acoesSituacao({ ...base, situacao: 'suspensa' })).toMatchObject({ suspender: false, cancelar: true })
+    expect(acoesSituacao({ ...base, situacao: 'cancelada' })).toMatchObject({ suspender: false, cancelar: false })
+  })
+  it('a ficha usa acoesSituacao e mostra o aviso da API', () => {
+    const t = readFileSync(join(process.cwd(), 'src/components/admin/FichaClinica.tsx'), 'utf8')
+    expect(t).toContain('acoesSituacao(')
+    expect(t).toContain('aviso')
+  })
+})
+
 describe('telas do Admin mostram a cobrança', () => {
   const ler = (f: string) => readFileSync(join(process.cwd(), f), 'utf8')
   it('ficha: bloco Cobrança com faturas e os dois botões; link em nova aba com noopener', () => {

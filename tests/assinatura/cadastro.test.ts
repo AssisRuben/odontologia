@@ -134,7 +134,7 @@ describe('cadastrar', () => {
   it('e-mail existente → 409 e criarClinica não chamada', async () => {
     const d = deps({ signUp: vi.fn(async () => 'existente' as const) });
     expect(await cadastrar(d, input(), 'ip', AGORA)).toEqual({ status: 409, body: { error: MSG_EXISTENTE } });
-    expect(MSG_EXISTENTE).toBe('Este e-mail já tem cadastro. Entre ou use "Esqueci a senha".');
+    expect(MSG_EXISTENTE).toBe('Este e-mail já tem cadastro. Entre com seu e-mail e senha.');
     expect(d.criarClinica).not.toHaveBeenCalled();
     expect(d.apagarLogin).not.toHaveBeenCalled();
   });

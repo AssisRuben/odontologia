@@ -54,6 +54,24 @@ export function acoesCobranca(
   return { atualizar: true, gerar: !c.temAssinatura && !c.cancelaEm && situacao !== 'cancelada' }
 }
 
+/**
+ * Botões dos blocos Situação e Teste, iguais às regras da API: "Estender teste" em teste ou na suspensa pela cobrança
+ * sem nenhum pagamento; "Reativar" some onde a situação segue a cobrança (assinatura e atrasada, ou suspensa sem
+ * suspensão manual).
+ */
+export function acoesSituacao(c: {
+  situacao: Situacao; manualSuspension: boolean; temAssinatura: boolean; temPaga: boolean
+}): { suspender: boolean; reativar: boolean; cancelar: boolean; estenderTeste: boolean } {
+  const suspensaPelaCobranca = c.situacao === 'suspensa' && !c.manualSuspension
+  const segueCobranca = c.temAssinatura && (c.situacao === 'atrasada' || suspensaPelaCobranca)
+  return {
+    suspender: c.situacao !== 'cancelada' && c.situacao !== 'suspensa',
+    reativar: c.situacao !== 'ativa' && c.situacao !== 'em_teste' && !segueCobranca,
+    cancelar: c.situacao !== 'cancelada',
+    estenderTeste: c.situacao === 'em_teste' || (suspensaPelaCobranca && !c.temPaga),
+  }
+}
+
 /** Vencimento sugerido para "Gerar assinatura": o fim do teste, nunca antes de hoje ('YYYY-MM-DD'). */
 export function vencimentoPadrao(trialEndsAt: string | null, hoje: string): string {
   return trialEndsAt && trialEndsAt > hoje ? trialEndsAt : hoje

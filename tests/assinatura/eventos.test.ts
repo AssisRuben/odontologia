@@ -101,7 +101,12 @@ function mkDeps(clinicas: Partial<ClinicaCobranca>[], asaasCobrancas: Record<str
       .filter((c) => !c.assinaturaId && c.status !== 'cancelada' && c.cancelAt && c.cancelAt < hoje).map((c) => c.id)),
     cadastrosVencidos: vi.fn(async () => [...estado.clinicas.values()]
       .filter((c) => c.signupPending && (c.criadaEm as string) < '2026-11-24').map((c) => ({ clinicId: c.id, userIds: [`u-${c.id}`] }))),
-    apagarCadastro: vi.fn(async (c: { clinicId: string }) => { estado.apagados.push(c.clinicId); estado.clinicas.delete(c.clinicId); }),
+    apagarCadastro: vi.fn(async (c: { clinicId: string }): Promise<'apagado' | 'confirmado' | 'nada'> => {
+      estado.apagados.push(c.clinicId);
+      estado.clinicas.delete(c.clinicId);
+      return 'apagado';
+    }),
+    limparTentativas: vi.fn(async (_agora: Date) => {}),
   };
   return { deps: deps as typeof deps & WebhookDeps, estado };
 }
@@ -172,6 +177,21 @@ describe('processarWebhook', () => {
     expect(estado.clinicas.get('cli-1')!.status).toBe('ativa');
   });
 
+  it('PAYMENT_CREATED/PENDING velho depois do OVERDUE da mesma cobrança (mesmo vencimento) não volta a pendente', async () => {
+    const { deps, estado } = mkDeps([{ id: 'cli-1', status: 'em_teste', trialEndsAt: '2026-11-20' }]);
+    await processarWebhook(TOKEN, evento('e1', 'PAYMENT_OVERDUE', pagamento({ status: 'OVERDUE' })), deps, AGORA);
+    expect(estado.clinicas.get('cli-1')!.status).toBe('suspensa');
+    await processarWebhook(TOKEN, evento('e2', 'PAYMENT_CREATED', pagamento({ status: 'PENDING' })), deps, AGORA);
+    expect(estado.cobrancas[0]).toMatchObject({ status: 'OVERDUE', vencimento: '2026-11-20' });
+  });
+
+  it('PENDING com vencimento novo (fatura movida) substitui a vencida guardada', async () => {
+    const { deps, estado } = mkDeps([{ id: 'cli-1', status: 'em_teste', trialEndsAt: '2026-11-20' }]);
+    await processarWebhook(TOKEN, evento('e1', 'PAYMENT_OVERDUE', pagamento({ status: 'OVERDUE' })), deps, AGORA);
+    await processarWebhook(TOKEN, evento('e2', 'PAYMENT_UPDATED', pagamento({ status: 'PENDING', dueDate: '2026-12-20' })), deps, AGORA);
+    expect(estado.cobrancas[0]).toMatchObject({ status: 'PENDING', vencimento: '2026-12-20' });
+  });
+
   it('erro no processamento → evento removido e 500; a reentrega processa', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { deps, estado } = mkDeps([{ id: 'cli-1', status: 'em_teste' }]);
@@ -207,7 +227,7 @@ describe('rodarCron', () => {
       [{ id: 'cli-1', status: 'atrasada' }],
       { sub_1: [cob({ asaasId: 'p0', vencimento: '2026-10-20', status: 'RECEIVED', pagaEm: '2026-10-20' }), cob({ asaasId: 'p1', vencimento: '2026-11-21', status: 'OVERDUE' })] },
     );
-    expect(await rodarCron(deps, AGORA)).toEqual({ ativadas: 0, reconciliadas: 1, mudancas: 1, apagados: 0, erros: 0 });
+    expect(await rodarCron(deps, AGORA)).toEqual({ ativadas: 0, reconciliadas: 1, mudancas: 1, apagados: 0, confirmados: 0, erros: 0 });
     expect(estado.clinicas.get('cli-1')!.status).toBe('suspensa');
   });
 
@@ -232,6 +252,25 @@ describe('rodarCron', () => {
     expect(r.apagados).toBe(1);
     expect(estado.apagados).toEqual(['velho']);
     expect([...estado.clinicas.keys()]).toEqual(['novo', 'confirmado']);
+  });
+
+  it('cadastro vencido com e-mail confirmado por fora: não conta como apagado (confirmados)', async () => {
+    const { deps, estado } = mkDeps([
+      { id: 'velho', signupPending: true, assinaturaId: null, criadaEm: '2026-11-20' } as Partial<ClinicaCobranca>,
+    ]);
+    deps.apagarCadastro.mockImplementationOnce(async () => 'confirmado');
+    const r = await rodarCron(deps, AGORA);
+    expect(r).toMatchObject({ apagados: 0, confirmados: 1, erros: 0 });
+    expect(estado.clinicas.has('velho')).toBe(true);
+  });
+
+  it('apaga as tentativas de cadastro antigas; erro nisso conta em erros e não para a rotina', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { deps } = mkDeps([]);
+    expect(await rodarCron(deps, AGORA)).toMatchObject({ erros: 0 });
+    expect(deps.limparTentativas).toHaveBeenCalledWith(AGORA);
+    deps.limparTentativas.mockRejectedValueOnce(new Error('banco fora'));
+    expect(await rodarCron(deps, AGORA)).toMatchObject({ erros: 1 });
   });
 
   it('cancel_at de ontem → cancelada', async () => {

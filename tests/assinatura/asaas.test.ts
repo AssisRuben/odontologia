@@ -136,6 +136,21 @@ describe('assinatura', () => {
     expect(s.chamadas[0].init.method).toBe('DELETE');
   });
 
+  it('atualizarVencimentoCobranca usa PUT /payments/{id} só com dueDate', async () => {
+    const s = cliente([{ body: { id: 'pay_1' } }]);
+    await s.api.atualizarVencimentoCobranca('pay_1', '2026-12-20');
+    expect(s.chamadas[0].url).toBe('https://api-sandbox.asaas.com/v3/payments/pay_1');
+    expect(s.chamadas[0].init.method).toBe('PUT');
+    expect(corpo(s.chamadas[0])).toEqual({ dueDate: '2026-12-20' });
+  });
+
+  it('atualizarVencimentoCobranca: erro do Asaas sobe como AsaasAssinaturaError', async () => {
+    const s = cliente([{ status: 400, body: { errors: [{ description: 'Cobrança já paga' }] } }]);
+    const e = await s.api.atualizarVencimentoCobranca('pay_1', '2026-12-20').then(() => null, (x) => x as AsaasAssinaturaError);
+    expect(e?.kind).toBe('invalid_data');
+    expect(e?.detail).toBe('Cobrança já paga');
+  });
+
   it('cobrancasDaAssinatura junta as páginas enquanto hasMore', async () => {
     const s = cliente([
       { body: { data: [pagamento], hasMore: true } },

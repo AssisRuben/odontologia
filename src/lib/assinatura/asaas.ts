@@ -47,6 +47,8 @@ export interface AsaasAssinaturaClient {
   /** Só valor: vale da próxima cobrança em diante. Vencimento ou forma: também as cobranças pendentes. */
   atualizarAssinatura(id: string, a: { valorCentavos?: number; proximoVencimento?: string; forma?: FormaPagamento }): Promise<void>;
   removerAssinatura(id: string): Promise<void>;
+  /** Muda o vencimento de uma cobrança já gerada (o `nextDueDate` da assinatura não mexe nela). */
+  atualizarVencimentoCobranca(paymentId: string, data: string): Promise<void>;
   cobrancasDaAssinatura(id: string): Promise<CobrancaAssinatura[]>;
 }
 
@@ -194,6 +196,10 @@ export function createAsaasAssinatura(opts: {
 
     async removerAssinatura(id) {
       await chamar('DELETE', `/subscriptions/${encodeURIComponent(id)}`);
+    },
+
+    async atualizarVencimentoCobranca(paymentId, data) {
+      await chamar('PUT', `/payments/${encodeURIComponent(paymentId)}`, { dueDate: data });
     },
 
     async cobrancasDaAssinatura(id) {

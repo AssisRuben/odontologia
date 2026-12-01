@@ -161,12 +161,15 @@ describe('createEventoDeps', () => {
     expect(queries[1].table).toBe('clinic_users');
   });
 
+  const naoConfirmado = () => vi.fn(async () => ({ data: { user: { id: 'u', email_confirmed_at: null } }, error: null }));
+
   it('apagarCadastro apaga a clínica (só se ainda pendente) e depois os logins, seguindo se um falhar', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { admin, queries } = fakeAdmin(() => ({ data: [{ id: 'cli-1' }], error: null }));
     const deleteUser = vi.fn().mockResolvedValueOnce({ error: { message: 'falhou' } }).mockResolvedValueOnce({ error: null });
-    (admin as unknown as { auth: unknown }).auth = { admin: { deleteUser } };
-    await createEventoDeps(admin).apagarCadastro({ clinicId: 'cli-1', userIds: ['u-1', 'u-2'] });
+    (admin as unknown as { auth: unknown }).auth = { admin: { deleteUser, getUserById: naoConfirmado() } };
+    expect(await createEventoDeps(admin).apagarCadastro({ clinicId: 'cli-1', userIds: ['u-1', 'u-2'] })).toBe('apagado');
+    expect(queries[0].calls).toContainEqual(['delete']);
     expect(queries[0].calls).toContainEqual(['eq', 'signup_pending', true]);
     expect(deleteUser).toHaveBeenCalledTimes(2);
   });
@@ -174,8 +177,43 @@ describe('createEventoDeps', () => {
   it('apagarCadastro: clínica já confirmada (nada apagado) não toca nos logins', async () => {
     const { admin } = fakeAdmin(() => ({ data: [], error: null }));
     const deleteUser = vi.fn();
-    (admin as unknown as { auth: unknown }).auth = { admin: { deleteUser } };
-    await createEventoDeps(admin).apagarCadastro({ clinicId: 'cli-1', userIds: ['u-1'] });
+    (admin as unknown as { auth: unknown }).auth = { admin: { deleteUser, getUserById: naoConfirmado() } };
+    expect(await createEventoDeps(admin).apagarCadastro({ clinicId: 'cli-1', userIds: ['u-1'] })).toBe('nada');
     expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it('apagarCadastro: login com e-mail confirmado (fora de /auth/confirmar) → não apaga, só tira o signup_pending', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const { admin, queries } = fakeAdmin(() => ({ data: [{ id: 'cli-1' }], error: null }));
+    const deleteUser = vi.fn();
+    const getUserById = vi.fn(async () => ({ data: { user: { id: 'u-1', email_confirmed_at: '2026-11-25T10:00:00Z' } }, error: null }));
+    (admin as unknown as { auth: unknown }).auth = { admin: { deleteUser, getUserById } };
+    expect(await createEventoDeps(admin).apagarCadastro({ clinicId: 'cli-1', userIds: ['u-1'] })).toBe('confirmado');
+    expect(getUserById).toHaveBeenCalledWith('u-1');
+    expect(deleteUser).not.toHaveBeenCalled();
+    expect(queries).toHaveLength(1);
+    expect(queries[0].calls).toEqual([
+      ['update', { signup_pending: false }], ['eq', 'id', 'cli-1'], ['eq', 'signup_pending', true], ['select', 'id'],
+    ]);
+  });
+
+  it('apagarCadastro: erro ao ler o login → lança sem apagar nada', async () => {
+    const { admin, queries } = fakeAdmin(() => ({ data: [{ id: 'cli-1' }], error: null }));
+    const deleteUser = vi.fn();
+    const getUserById = vi.fn(async () => ({ data: { user: null }, error: { message: 'auth fora' } }));
+    (admin as unknown as { auth: unknown }).auth = { admin: { deleteUser, getUserById } };
+    await expect(createEventoDeps(admin).apagarCadastro({ clinicId: 'cli-1', userIds: ['u-1'] })).rejects.toThrow('auth fora');
+    expect(queries).toEqual([]);
+    expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it('limparTentativas apaga signup_attempts com mais de 1 dia, num só comando', async () => {
+    const { admin, queries } = fakeAdmin();
+    await createEventoDeps(admin).limparTentativas(new Date('2026-12-08T12:00:00Z'));
+    expect(queries).toHaveLength(1);
+    expect(queries[0].table).toBe('signup_attempts');
+    expect(queries[0].calls).toEqual([['delete'], ['lt', 'created_at', '2026-12-07T12:00:00.000Z']]);
+    await expect(createEventoDeps(fakeAdmin(() => ({ data: null, error: { message: 'boom' } })).admin).limparTentativas(new Date()))
+      .rejects.toThrow('boom');
   });
 });

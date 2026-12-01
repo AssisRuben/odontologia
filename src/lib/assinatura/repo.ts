@@ -107,14 +107,34 @@ export function createEventoDeps(admin: SupabaseClient): EventoDeps {
     },
 
     async apagarCadastro(c) {
+      // e-mail confirmado fora de /auth/confirmar (outro link, Admin do Supabase): a clínica está em uso, não apaga
+      for (const userId of c.userIds) {
+        const { data: u, error: eu } = await admin.auth.admin.getUserById(userId);
+        falha('apagarCadastro.usuario', eu);
+        if (u?.user?.email_confirmed_at) {
+          const { data: lib, error: el } = await admin.from('clinics').update({ signup_pending: false })
+            .eq('id', c.clinicId).eq('signup_pending', true).select('id');
+          falha('apagarCadastro.confirmado', el);
+          if (!(lib ?? []).length) return 'nada';
+          console.info(`[cron/assinaturas] cadastro ${c.clinicId} com e-mail já confirmado: signup_pending tirado, não apagado.`);
+          return 'confirmado';
+        }
+      }
       // só apaga se ainda não foi confirmado: uma confirmação no meio do caminho vale
       const { data, error } = await admin.from('clinics').delete().eq('id', c.clinicId).eq('signup_pending', true).select('id');
       falha('apagarCadastro', error);
-      if (!(data ?? []).length) return;
+      if (!(data ?? []).length) return 'nada';
       for (const userId of c.userIds) {
         const { error: e2 } = await admin.auth.admin.deleteUser(userId);
         if (e2) console.error('[cron/assinaturas] falha ao apagar o login do cadastro vencido:', e2.message);
       }
+      return 'apagado';
+    },
+
+    async limparTentativas(agora) {
+      const limite = new Date(agora.getTime() - 86_400_000).toISOString();
+      const { error } = await admin.from('signup_attempts').delete().lt('created_at', limite);
+      falha('limparTentativas', error);
     },
   };
 }

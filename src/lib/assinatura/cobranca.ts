@@ -100,6 +100,19 @@ export function semRebaixarPagas(novas: CobrancaAssinatura[], guardadas: Cobranc
   });
 }
 
+/**
+ * Webhook fora de ordem: um PENDING velho de uma cobrança guardada como OVERDUE com o MESMO vencimento não a volta a
+ * pendente (o Asaas só volta uma vencida a pendente mudando o vencimento). Com vencimento diferente (fatura movida), vale.
+ */
+export function semVoltarAPendente(novas: CobrancaAssinatura[], guardadas: CobrancaAssinatura[]): CobrancaAssinatura[] {
+  const vencidas = new Map(guardadas.filter((g) => g.status === 'OVERDUE').map((g) => [g.asaasId, g]));
+  return novas.map((n) => {
+    const v = vencidas.get(n.asaasId);
+    if (!v || n.status !== 'PENDING' || n.vencimento !== v.vencimento) return n;
+    return { ...n, status: 'OVERDUE' };
+  });
+}
+
 async function removerSemFalhar(asaas: AsaasAssinaturaClient, assinaturaId: string): Promise<void> {
   try {
     await asaas.removerAssinatura(assinaturaId);
@@ -275,6 +288,8 @@ export async function trocarValor(
   precoCentavos: number,
   quem: Quem = SISTEMA,
 ): Promise<ResultadoCobranca> {
+  // NaN ou fração nunca chegam ao Asaas (NaN <= 0 é falso e viraria valor inválido lá)
+  if (!Number.isInteger(precoCentavos)) return { ok: false, status: 422, error: 'Preço do plano inválido.' };
   const c = await deps.carregar(clinicId);
   if (!c) return NAO_ENCONTRADA;
   if (!c.assinaturaId) return { ok: true };
@@ -298,18 +313,49 @@ export async function trocarValor(
   return { ok: true };
 }
 
-/** Muda o próximo vencimento da assinatura no Asaas (também das cobranças pendentes). Sem assinatura, nada a fazer. */
-export async function mudarVencimento(deps: CobrancaDeps, clinicId: string, data: string): Promise<ResultadoCobranca> {
+/**
+ * Muda o próximo vencimento da assinatura no Asaas. O `nextDueDate` só vale para cobranças ainda não geradas: sem
+ * nenhuma cobrança paga (teste estendido), cada cobrança viva já gerada em aberto (PENDING ou OVERDUE) também é movida
+ * para `data` no Asaas. Tudo no Asaas antes do banco: qualquer erro lá → 502 e nada gravado aqui. Depois grava as
+ * cobranças lidas (as movidas com o vencimento novo e como PENDING) e recalcula a situação (`recalcular: false` deixa o
+ * recálculo para quem chama, que grava o fim do teste antes). Sem assinatura, nada a fazer.
+ */
+export async function mudarVencimento(
+  deps: CobrancaDeps,
+  clinicId: string,
+  data: string,
+  opts: { recalcular?: boolean; agora?: Date } = {},
+): Promise<ResultadoCobranca> {
   if (!dataValida(data)) return DATA_INVALIDA;
   const c = await deps.carregar(clinicId);
   if (!c) return NAO_ENCONTRADA;
   if (!c.assinaturaId) return { ok: true };
+  const assinaturaId = c.assinaturaId;
+  let lidas: CobrancaAssinatura[];
+  const movidas = new Set<string>();
   try {
-    await deps.asaas().atualizarAssinatura(c.assinaturaId, { proximoVencimento: data });
+    const asaas = deps.asaas();
+    await asaas.atualizarAssinatura(assinaturaId, { proximoVencimento: data });
+    lidas = semRebaixarPagas(await asaas.cobrancasDaAssinatura(assinaturaId), await deps.cobrancas(clinicId, assinaturaId));
+    if (!lidas.some((x) => !x.excluida && STATUS_PAGOS.includes(x.status))) {
+      for (const x of lidas) {
+        if (x.excluida || !['PENDING', 'OVERDUE'].includes(x.status) || x.vencimento === data) continue;
+        await asaas.atualizarVencimentoCobranca(x.asaasId, data);
+        movidas.add(x.asaasId);
+      }
+    }
   } catch (e) {
     return erroAsaas(e);
   }
-  return { ok: true };
+  if (lidas.length) {
+    await deps.salvarCobrancas(
+      clinicId,
+      lidas.map((x) => (movidas.has(x.asaasId) ? { ...x, vencimento: data, status: 'PENDING' } : x)),
+      assinaturaId,
+    );
+  }
+  if (opts.recalcular === false) return { ok: true };
+  return recalcularSituacao(deps, clinicId, opts.agora ?? new Date());
 }
 
 /** Troca a forma de pagamento: no Asaas primeiro (se há assinatura), depois `billing_method`. */
@@ -354,6 +400,15 @@ export async function cancelarAssinatura(
   if (c.status === 'cancelada') return CANCELADA;
   if (c.cancelAt) return JA_CANCELANDO;
 
+  // uma cobrança recém-paga que o webhook ainda não trouxe decide entre cancel_at e cancelar na hora; falha aqui não impede
+  if (c.assinaturaId) {
+    try {
+      const r = await atualizarDoAsaas(deps, clinicId, agora, quem);
+      if (!r.ok) console.error('[cobranca] não foi possível ler o Asaas antes de cancelar:', r.error);
+    } catch (e) {
+      console.error('[cobranca] falha ao ler o Asaas antes de cancelar:', (e as Error).message);
+    }
+  }
   const guardadas = await deps.cobrancas(clinicId, c.assinaturaId);
   if (c.assinaturaId) {
     try {

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { acessoFalso } from '../acessoFalso'
+import { fakeAdmin, type Query } from '../fakeSupabase'
 
 const getAcesso = vi.fn()
+const banco = vi.hoisted(() => ({ admin: {} as unknown }))
 vi.mock('@/lib/auth/currentClinic', () => ({ getAcesso: () => getAcesso() }))
-vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({}) }))
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => banco.admin }))
 
 const deps = {
   carregar: vi.fn(),
@@ -29,7 +31,11 @@ const cob = (n: number, over: Record<string, unknown> = {}) => ({
 })
 const patch = (body: unknown) => PATCH(new Request('http://x/api/assinatura', { method: 'PATCH', body: JSON.stringify(body) }))
 
+let consultas: Query[] = []
 beforeEach(() => {
+  const f = fakeAdmin((q) => (q.table === 'platform_admins' ? { data: { name: 'Ana Suporte' }, error: null } : { data: null, error: null }))
+  banco.admin = f.admin
+  consultas = f.queries
   getAcesso.mockReset()
   Object.values(deps).forEach((f) => f.mockReset())
   deps.cobrancas.mockResolvedValue([])
@@ -91,6 +97,35 @@ describe('PATCH /api/assinatura', () => {
     const r = await patch({ forma: 'cartao' })
     expect(r.status).toBe(200)
     expect(deps.salvar).toHaveBeenCalledWith('00000000-0000-4000-8000-0000000000c1', { billing_method: 'cartao' })
+  })
+})
+
+describe('sessão de suporte: o Admin fica registrado como autor', () => {
+  const SUPORTE = { userId: 'adm-9', roleId: null, roleName: 'Suporte', suporte: { expiresAt: '2999-01-01T00:00:00Z' } }
+  const CID = '00000000-0000-4000-8000-0000000000c1'
+
+  it('PATCH em suporte: evento e auditoria com o id e o nome do Admin', async () => {
+    getAcesso.mockResolvedValue(acessoFalso(SUPORTE))
+    deps.carregar.mockResolvedValue(clinica({ forma: 'pix_boleto' }))
+    expect((await patch({ forma: 'cartao' })).status).toBe(200)
+    const quem = { adminUserId: 'adm-9', nome: 'Ana Suporte' }
+    expect(deps.evento).toHaveBeenCalledWith(CID, 'cobranca', quem, { acao: 'forma', de: 'pix_boleto', para: 'cartao' })
+    expect(deps.auditoria).toHaveBeenCalledWith(quem, CID, 'cobranca.forma', { de: 'pix_boleto', para: 'cartao' })
+    expect(consultas.find((q) => q.table === 'platform_admins')?.calls).toContainEqual(['eq', 'user_id', 'adm-9'])
+  })
+
+  it('POST cancelar em suporte: auditado com o Admin', async () => {
+    getAcesso.mockResolvedValue(acessoFalso(SUPORTE))
+    deps.carregar.mockResolvedValue(clinica({ status: 'em_teste' }))
+    expect((await POST()).status).toBe(200)
+    expect(deps.auditoria).toHaveBeenCalledWith({ adminUserId: 'adm-9', nome: 'Ana Suporte' }, CID, 'cobranca.cancelar', { cancelaEm: null })
+  })
+
+  it('fora do suporte: a própria clínica (sem Admin), sem consultar platform_admins', async () => {
+    deps.carregar.mockResolvedValue(clinica({ forma: 'pix_boleto' }))
+    expect((await patch({ forma: 'cartao' })).status).toBe(200)
+    expect(deps.auditoria).toHaveBeenCalledWith({ adminUserId: null, nome: null }, CID, 'cobranca.forma', expect.anything())
+    expect(consultas.some((q) => q.table === 'platform_admins')).toBe(false)
   })
 })
 

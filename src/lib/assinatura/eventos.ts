@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { parseCobranca } from '@/lib/assinatura/asaas';
 import {
-  ativarCobranca, atualizarDoAsaas, recalcularSituacao, semRebaixarPagas, type CobrancaDeps, type Quem,
+  ativarCobranca, atualizarDoAsaas, recalcularSituacao, semRebaixarPagas, semVoltarAPendente, type CobrancaDeps, type Quem,
 } from '@/lib/assinatura/cobranca';
 import { hojeSaoPaulo } from '@/lib/plataforma/situacao';
 
@@ -21,8 +21,13 @@ export interface EventoDeps {
   canceladasVencidas(hoje: string): Promise<string[]>;
   /** Cadastros não confirmados (`signup_pending`) criados há mais de 7 dias, com os logins da clínica. */
   cadastrosVencidos(agora: Date): Promise<{ clinicId: string; userIds: string[] }[]>;
-  /** Apaga a clínica e os logins dela. */
-  apagarCadastro(c: { clinicId: string; userIds: string[] }): Promise<void>;
+  /**
+   * Apaga a clínica e os logins dela, só se nenhum login tem o e-mail confirmado: com e-mail confirmado (fora de
+   * /auth/confirmar) só tira o `signup_pending` ('confirmado'). 'nada' = a clínica já não estava pendente.
+   */
+  apagarCadastro(c: { clinicId: string; userIds: string[] }): Promise<'apagado' | 'confirmado' | 'nada'>;
+  /** Apaga as tentativas de cadastro com mais de 1 dia (os limites olham no máximo 1 dia). */
+  limparTentativas(agora: Date): Promise<void>;
 }
 
 export type WebhookDeps = CobrancaDeps & EventoDeps;
@@ -96,7 +101,7 @@ export async function processarWebhook(
       return { status: 200, result: 'ignored' };
     }
     const guardadas = await deps.cobrancas(clinicId, assinaturaId);
-    await deps.salvarCobrancas(clinicId, semRebaixarPagas([cobranca], guardadas), assinaturaId);
+    await deps.salvarCobrancas(clinicId, semVoltarAPendente(semRebaixarPagas([cobranca], guardadas), guardadas), assinaturaId);
     const r = await recalcularSituacao(deps, clinicId, agora);
     if (!r.ok) throw new Error(`recalcularSituacao: ${r.error}`);
     await deps.marcarProcessado(gravado.id);
@@ -112,16 +117,19 @@ export async function processarWebhook(
   }
 }
 
-export type ResumoCron = { ativadas: number; reconciliadas: number; mudancas: number; apagados: number; erros: number };
+export type ResumoCron = {
+  ativadas: number; reconciliadas: number; mudancas: number; apagados: number; confirmados: number; erros: number;
+};
 
 /**
  * Rotina de hora em hora. (1) cria a cobrança das clínicas confirmadas que ainda não têm; (2) reconcilia com o Asaas as
  * que têm assinatura (é ela que faz `atrasada → suspensa` com o passar dos dias) e recalcula as sem assinatura cujo
- * `cancel_at` passou; (3) apaga os cadastros não confirmados há mais de 7 dias. Erro numa clínica conta em `erros` e
- * não para as outras.
+ * `cancel_at` passou; (3) apaga os cadastros não confirmados há mais de 7 dias (com e-mail confirmado por fora, só tira
+ * o `signup_pending`: a próxima rodada liga a cobrança); (4) apaga as tentativas de cadastro com mais de 1 dia. Erro
+ * numa clínica conta em `erros` e não para as outras.
  */
 export async function rodarCron(deps: WebhookDeps, agora: Date): Promise<ResumoCron> {
-  const resumo: ResumoCron = { ativadas: 0, reconciliadas: 0, mudancas: 0, apagados: 0, erros: 0 };
+  const resumo: ResumoCron = { ativadas: 0, reconciliadas: 0, mudancas: 0, apagados: 0, confirmados: 0, erros: 0 };
   const falhou = (contexto: string, e: unknown) => {
     resumo.erros++;
     console.error(`[cron/assinaturas] ${contexto}:`, (e as Error).message);
@@ -180,14 +188,21 @@ export async function rodarCron(deps: WebhookDeps, agora: Date): Promise<ResumoC
   try {
     for (const c of await deps.cadastrosVencidos(agora)) {
       try {
-        await deps.apagarCadastro(c);
-        resumo.apagados++;
+        const r = await deps.apagarCadastro(c);
+        if (r === 'apagado') resumo.apagados++;
+        else if (r === 'confirmado') resumo.confirmados++;
       } catch (e) {
         falhou('apagar cadastro', e);
       }
     }
   } catch (e) {
     falhou('lista de cadastros vencidos', e);
+  }
+
+  try {
+    await deps.limparTentativas(agora);
+  } catch (e) {
+    falhou('limpar tentativas de cadastro', e);
   }
   return resumo;
 }
