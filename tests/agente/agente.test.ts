@@ -30,6 +30,7 @@ function make(over: Partial<AgentDeps> = {}, out: Out | Error = reply) {
     loadClinic: vi.fn(async () => ({
       name: 'Clínica', address: null, phone: null, insurances: [],
       config: normalizeAgentConfig({ enabled: true, hours: { '1': ['08:00', '12:00'], '2': ['08:00', '12:00'], '3': ['08:00', '12:00'], '4': ['08:00', '12:00'], '5': ['08:00', '12:00'] } }), timezone: 'America/Sao_Paulo', whatsappConnected: true,
+      situacao: { status: 'ativa' as const, trialEndsAt: null },
     })),
     loadPatient: vi.fn(async () => null),
     nextAppointments: vi.fn(async () => []),
@@ -68,9 +69,21 @@ describe('runAgent', () => {
     expect(await run(make({ loadConversation: vi.fn(async () => null) }).deps)).toBe('missing')
   })
   it('disabled (desligado ou desconectado)', async () => {
-    const base = { name: 'C', address: null, phone: null, insurances: [], timezone: 'America/Sao_Paulo' }
+    const base = { name: 'C', address: null, phone: null, insurances: [], timezone: 'America/Sao_Paulo', situacao: { status: 'ativa' as const, trialEndsAt: null } }
     expect(await run(make({ loadClinic: vi.fn(async () => ({ ...base, config: normalizeAgentConfig({ enabled: false }), whatsappConnected: true })) }).deps)).toBe('disabled')
     expect(await run(make({ loadClinic: vi.fn(async () => ({ ...base, config: normalizeAgentConfig({ enabled: true }), whatsappConnected: false })) }).deps)).toBe('disabled')
+  })
+  it('clínica com teste vencido não responde', async () => {
+    const base = { name: 'C', address: null, phone: null, insurances: [], timezone: 'America/Sao_Paulo' }
+    const { deps } = make({
+      loadClinic: vi.fn(async () => ({
+        ...base, config: normalizeAgentConfig({ enabled: true }), whatsappConnected: true,
+        situacao: { status: 'em_teste' as const, trialEndsAt: '2026-11-01' },
+      })),
+    })
+    expect(await run(deps)).toBe('disabled')
+    expect(deps.sendAgentMessage).not.toHaveBeenCalled()
+    expect(deps.getAi).not.toHaveBeenCalled()
   })
   it('human recente não responde', async () => {
     const { deps } = make({ loadConversation: vi.fn(async () => ({ ...conv, handler: 'human' as const })) })
@@ -333,6 +346,7 @@ describe('simulateAgent', () => {
   const clinic = {
     name: 'C', address: null, phone: null, insurances: [],
     config: normalizeAgentConfig({ enabled: true }), timezone: 'America/Sao_Paulo', whatsappConnected: true,
+    situacao: { status: 'ativa' as const, trialEndsAt: null },
   }
   it('devolve a decisão e não envia nada', async () => {
     const { deps } = make()

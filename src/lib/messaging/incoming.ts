@@ -24,6 +24,7 @@ import { upsertConversation } from '@/lib/agente/repo'
 import { getAiForClinic } from '@/lib/ia/conexao'
 import { TRANSCRIBE_MODEL, WA_AI_OPTIONS } from '@/lib/ia/modelos'
 import { createAiDeps, recordUsage } from '@/lib/ia/repo'
+import { clinicaBloqueada, type Situacao } from '@/lib/plataforma/situacao'
 import type { MessagingConfig } from './types'
 import { startOfClinicDay } from './window'
 
@@ -38,7 +39,12 @@ export interface IncomingOutcome {
 }
 
 export interface IncomingDeps {
-  findClinicByInstance(instance: string): Promise<{ clinicId: string; token: string; cfg: MessagingConfig } | null>
+  findClinicByInstance(instance: string): Promise<{
+    clinicId: string
+    token: string
+    cfg: MessagingConfig
+    situacao: { status: Situacao; trialEndsAt: string | null }
+  } | null>
   findPatientByPhone(clinicId: string, phone: string): Promise<string | null>
   /** Mais de um paciente cadastrado usa este telefone (família)? Então não dá para saber quem escreve. */
   phoneShared(clinicId: string, phone: string): Promise<boolean>
@@ -105,6 +111,9 @@ export async function handleIncoming(event: WebhookEvent, deps: IncomingDeps, no
   // Número de família: o paciente "encontrado" é um palpite, então a conversa não é vinculada a ninguém.
   const linkedPatientId = shared ? null : patientId
   const agentOn = await deps.agentEnabled(clinicId)
+  // Clínica bloqueada (situação): a mensagem continua sendo gravada, mas não há resposta automática nem agente.
+  const bloqueada = clinicaBloqueada(clinic.situacao, now)
+  const agentRuns = agentOn && !bloqueada
 
   // Privacidade (LGPD): o número da clínica também recebe conversas que não são de pacientes.
   // Com o agente desligado, só guarda mensagens de pacientes cadastrados ou de quem recebeu uma
@@ -121,7 +130,7 @@ export async function handleIncoming(event: WebhookEvent, deps: IncomingDeps, no
   let transcribed = false
   if (event.audio) {
     text = TEXT_AUDIO
-    if (agentOn) {
+    if (agentRuns) {
       if (event.audio.seconds > MAX_WA_AUDIO_SECONDS) {
         text = TEXT_AUDIO_UNTRANSCRIBED
       } else {
@@ -158,13 +167,13 @@ export async function handleIncoming(event: WebhookEvent, deps: IncomingDeps, no
       await deps.setHandler(conversationId, 'human', REASON_SHARED_PHONE)
       return { result: 'stored', agent: null }
     }
-    return { result: 'stored', agent: agentOn ? { conversationId, messageId } : null }
+    return { result: 'stored', agent: agentRuns ? { conversationId, messageId } : null }
   }
 
   const reply = parseReply(text)
   if (!reply) return toAgent()
   // R7: com o agente ligado e uma lista de horários vigente, "1"/"2" escolhe a opção — vai para o agente.
-  if (agentOn && (await deps.hasActiveOffers(clinicId, conversationId, now))) return toAgent()
+  if (agentRuns && (await deps.hasActiveOffers(clinicId, conversationId, now))) return toAgent()
 
   confirmations ??= await deps.recentConfirmations(clinicId, phone, since)
   // Família com mais de uma consulta em aberto: "1"/"2" não diz qual. Quem decide é a recepção.
@@ -193,6 +202,7 @@ export async function handleIncoming(event: WebhookEvent, deps: IncomingDeps, no
       hora: formatHora(start, cfg.timezone),
     })
   }
+  if (bloqueada) return done(action)
   // A resposta automática não pode desfazer a mudança de status nem derrubar o webhook.
   try {
     await deps.sendAutoReply({ clinicId, patientId: linkedPatientId, phone, body, appointmentId: target.appointment_id })
@@ -289,11 +299,16 @@ export function createSupabaseIncomingDeps(admin: SupabaseClient = createAdminCl
       if (!conn) return null
       const { data: clinic, error: cErr } = await admin
         .from('clinics')
-        .select('messaging_config')
+        .select('messaging_config, status, trial_ends_at')
         .eq('id', conn.clinic_id)
         .single()
       check(cErr)
-      return { clinicId: conn.clinic_id, token: conn.token, cfg: normalizeMessagingConfig(clinic!.messaging_config) }
+      return {
+        clinicId: conn.clinic_id,
+        token: conn.token,
+        cfg: normalizeMessagingConfig(clinic!.messaging_config),
+        situacao: { status: clinic!.status as Situacao, trialEndsAt: (clinic!.trial_ends_at as string | null) ?? null },
+      }
     },
 
     async phoneShared(clinicId, phone) {

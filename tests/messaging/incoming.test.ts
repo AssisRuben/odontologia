@@ -16,9 +16,11 @@ const conf: SentConfirmation = {
   appointment: { start_time: start, status: 'scheduled' },
 }
 
+const ATIVA = { status: 'ativa' as const, trialEndsAt: null }
+
 function makeDeps(over: Partial<IncomingDeps> = {}) {
   const base = {
-    findClinicByInstance: vi.fn(async (i: string) => (i === 'inst' ? { clinicId: 'c1', token: 't', cfg } : null)),
+    findClinicByInstance: vi.fn(async (i: string) => (i === 'inst' ? { clinicId: 'c1', token: 't', cfg, situacao: ATIVA } : null)),
     findPatientByPhone: vi.fn(async () => 'p1' as string | null),
     phoneShared: vi.fn<IncomingDeps['phoneShared']>(async () => false),
     incomingExists: vi.fn(async () => false),
@@ -464,5 +466,44 @@ describe('handleIncoming: número compartilhado com mais de uma consulta em aber
     const d = makeDeps({ recentConfirmations: vi.fn(async () => [conf, conf2]) })
     expect((await handleIncoming(incoming('1'), d, now)).result).toBe('confirmed')
     expect(d.setAppointmentStatus).toHaveBeenCalledWith('c1', 'a2', 'confirmed')
+  })
+})
+
+describe('handleIncoming: clínica bloqueada', () => {
+  const bloqueada = () =>
+    makeDeps({
+      findClinicByInstance: vi.fn(async () => ({
+        clinicId: 'c1', token: 't', cfg, situacao: { status: 'cancelada' as const, trialEndsAt: null },
+      })),
+    })
+
+  it('grava a mensagem, mas não envia resposta automática', async () => {
+    const d = bloqueada()
+    const out = await handleIncoming(incoming('1'), d, now)
+    expect(out.result).toBe('confirmed')
+    expect(d.saveIncoming).toHaveBeenCalledTimes(1)
+    expect(d.sendAutoReply).not.toHaveBeenCalled()
+  })
+
+  it('não dispara o agente nem transcreve áudio', async () => {
+    const d = bloqueada()
+    d.agentEnabled.mockResolvedValue(true)
+    const out = await handleIncoming(incoming('preciso de horário'), d, now)
+    expect(out.result).toBe('stored')
+    expect(out.agent).toBeNull()
+    expect(d.saveIncoming).toHaveBeenCalledTimes(1)
+    const audio: WebhookEvent = {
+      kind: 'incoming', instance: 'inst', from: '5511987654321', text: '', providerMessageId: 'pm2', at: now,
+      audio: { seconds: 5, media: {} as never },
+    } as WebhookEvent
+    await handleIncoming(audio, d, now)
+    expect(d.transcribeAudio).not.toHaveBeenCalled()
+  })
+
+  it('clínica ativa com agente ligado ainda dispara o agente', async () => {
+    const d = makeDeps()
+    d.agentEnabled.mockResolvedValue(true)
+    const out = await handleIncoming(incoming('preciso de horário'), d, now)
+    expect(out.agent).toEqual({ conversationId: 'conv1', messageId: 'in1' })
   })
 })
