@@ -15,7 +15,7 @@ interface Editor {
 }
 
 export default function CargosPage() {
-  const { clinicId } = useClinicStore()
+  const { clinicId, modulosPlano } = useClinicStore()
   const [cargos, setCargos] = useState<CargoLinha[]>([])
   const [loading, setLoading] = useState(true)
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -166,7 +166,7 @@ export default function CargosPage() {
               )}
               <div>
                 <p className="block text-sm font-medium text-tinta mb-2">Permissões</p>
-                <GradePermissoes valor={editor.permissoes} onChange={(permissoes) => setEditor({ ...editor, permissoes })} />
+                <GradePermissoes valor={editor.permissoes} modulosPlano={modulosPlano} onChange={(permissoes) => setEditor({ ...editor, permissoes })} />
               </div>
               {error && <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
               <div className="flex gap-3 pt-1">

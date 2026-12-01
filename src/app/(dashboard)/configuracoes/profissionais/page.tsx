@@ -10,6 +10,8 @@ import { normalizeWorkingHours } from '@/lib/agente/agendamento/config'
 import { validarComissaoProfissional } from '@/lib/comissoes/validar'
 import { mesDe, rotuloMes } from '@/lib/comissoes/periodo'
 import { todayYmd } from '@/lib/messaging/time'
+import { usePode } from '@/lib/acesso/tela'
+import { mensagemLimiteDentistas } from '@/lib/plataforma/limite'
 
 type Periodos = [string, string][]
 type Semana = Record<string, Periodos>
@@ -60,6 +62,7 @@ const pctTexto = (n: number | null | undefined) => (n === null || n === undefine
 
 export default function ProfissionaisPage() {
   const { clinicId } = useClinicStore()
+  const podeEditar = usePode('configuracoes', 'write')
   const [professionals, setProfessionals] = useState<Professional[]>([])
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
@@ -168,7 +171,11 @@ export default function ProfissionaisPage() {
         cro: form.cro || null, specialty: form.specialty || null, color: form.color,
         ...camposComissao,
       }).select('*').single()
-      if (err || !novo) { setError(`Erro: ${err?.message ?? 'não foi possível criar'}`); setSaving(false); return }
+      if (err || !novo) {
+        setError(err ? (mensagemLimiteDentistas(err) ?? `Erro: ${err.message}`) : 'Erro: não foi possível criar')
+        setSaving(false)
+        return
+      }
       profId = (novo as Professional).id
       setEditing(novo as Professional)
       load()
@@ -225,12 +232,14 @@ export default function ProfissionaisPage() {
           </Link>
           <h1 className="text-2xl sm:text-[26px] font-semibold text-tinta leading-tight">Gestão de profissionais</h1>
         </div>
-        <button
-          onClick={openNew}
-          className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors"
-        >
-          <Plus className="w-4 h-4" /> Novo profissional
-        </button>
+        {podeEditar && (
+          <button
+            onClick={openNew}
+            className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors"
+          >
+            <Plus className="w-4 h-4" /> Novo profissional
+          </button>
+        )}
       </div>
 
       {loading ? (
