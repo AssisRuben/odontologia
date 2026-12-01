@@ -139,7 +139,7 @@ describe('2026-12-01-planos-admin.sql', () => {
 
 // ── Colunas de clinics gravadas pelo código ──────────────────
 // Varre src/** atrás de .from('clinics') seguido de .update({...}) / .upsert({...}) e
-// extrai as chaves do objeto. Se alguém gravar clinics de outro jeito (objeto montado
+// extrai as chaves do objeto. Ignora o cliente `admin` (service role, não passa pelo GRANT). Se alguém gravar clinics de outro jeito (objeto montado
 // antes, por exemplo), o teste falha e pede para ajustar COLUNAS_CLINICA_EDITAVEIS à mão.
 
 function arquivos(dir: string): string[] {
@@ -189,11 +189,13 @@ function colunasGravadasEmClinics() {
   const achadas = new Map<string, string[]>()
   for (const f of arquivos(path.join(RAIZ, 'src'))) {
     const txt = readFileSync(f, 'utf8')
-    const re = /\.from\(\s*['"]clinics['"]\s*\)\s*\.(update|upsert|insert)\(/g
+    const re = /(\w+)\s*\.from\(\s*['"]clinics['"]\s*\)\s*\.(update|upsert|insert)\(/g
     for (let m; (m = re.exec(txt)); ) {
+      // Cliente admin (service role) não depende do GRANT: fica de fora de propósito.
+      if (m[1] === 'admin') continue
       const abre = re.lastIndex
       const resto = txt.slice(abre).trimStart()
-      if (!resto.startsWith('{')) throw new Error(`${f}: .${m[1]}( de clinics sem objeto literal; ajuste COLUNAS_CLINICA_EDITAVEIS à mão`)
+      if (!resto.startsWith('{')) throw new Error(`${f}: .${m[2]}( de clinics sem objeto literal; ajuste COLUNAS_CLINICA_EDITAVEIS à mão`)
       const ini = abre + txt.slice(abre).indexOf('{')
       for (const c of chaves(bloco(txt, ini))) {
         achadas.set(c, [...(achadas.get(c) ?? []), path.relative(RAIZ, f)])
@@ -211,5 +213,9 @@ describe('COLUNAS_CLINICA_EDITAVEIS', () => {
 
   it('não tem coluna de plano, situação ou cobrança', () => {
     for (const c of COLUNAS_NOVAS) expect(COLUNAS_CLINICA_EDITAVEIS).not.toContain(c)
+  })
+
+  it('não tem agent_config (gravada só pelo servidor, com validação)', () => {
+    expect(COLUNAS_CLINICA_EDITAVEIS).not.toContain('agent_config')
   })
 })

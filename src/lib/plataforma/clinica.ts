@@ -5,7 +5,9 @@
  * - name, cnpj, phone, address, budget_validity_days: configuracoes/clinica/page.tsx
  * - messaging_config: configuracoes/mensagens/page.tsx
  * - card_rates: configuracoes/taxas/page.tsx
- * - agent_config: api/agente/config/route.ts (servidor)
+ * Gravações do servidor com o cliente admin (service role) ficam de fora de propósito:
+ * o service role não depende deste GRANT, e liberar a coluna para authenticated deixaria
+ * pular a validação do servidor (ex.: agent_config, gravada só por api/agente/config).
  * Colunas de plano, situação e cobrança nunca entram aqui.
  */
 export const COLUNAS_CLINICA_EDITAVEIS: readonly string[] = [
@@ -16,5 +18,4 @@ export const COLUNAS_CLINICA_EDITAVEIS: readonly string[] = [
   'budget_validity_days',
   'messaging_config',
   'card_rates',
-  'agent_config',
 ];

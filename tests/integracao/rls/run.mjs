@@ -433,7 +433,7 @@ await cenario('Planos e situação (banco novo + arquivo da etapa 2)', async () 
     const r = await como(db, dono, () => db.query(`UPDATE clinics SET ${col} = ${col} WHERE id = $1`, [cl])).catch((e) => ({ erro: e.message }))
     confere(`Dono altera clinics.${col}`, r.affectedRows === 1, r)
   }
-  for (const col of COLUNAS_NOVAS) {
+  for (const col of [...COLUNAS_NOVAS, 'agent_config']) {
     await como(db, dono, () => esperaErro(`Dono não altera clinics.${col}`, db.query(`UPDATE clinics SET ${col} = ${col} WHERE id = $1`, [cl]), 'permission denied'))
   }
   confere('Dentista (configuracoes none) segue sem alterar a clínica', (await como(db, dent, () => db.query(`UPDATE clinics SET phone = '1'`))).affectedRows === 0)

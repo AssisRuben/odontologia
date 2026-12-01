@@ -366,7 +366,7 @@ CREATE TRIGGER professionals_limite
 -- há um teste). Plano, situação e cobrança ficam só para o servidor.
 
 REVOKE UPDATE ON TABLE clinics FROM PUBLIC, anon, authenticated;
-GRANT UPDATE (name, cnpj, phone, address, budget_validity_days, messaging_config, card_rates, agent_config) ON clinics TO authenticated;
+GRANT UPDATE (name, cnpj, phone, address, budget_validity_days, messaging_config, card_rates) ON clinics TO authenticated;
 
 -- ── Plano Fundadora e clínicas que já existiam ──────────────
 -- Fundadora: não público, todos os módulos, preço 0, sem limite, sem teste.
