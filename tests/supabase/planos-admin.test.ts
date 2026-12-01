@@ -95,6 +95,23 @@ describe.each(['2026-12-01-planos-admin.sql', 'schema.sql'])('%s planos e situa�
     expect(corpo).toContain("(now() AT TIME ZONE 'America/Sao_Paulo')::date + COALESCE(v_dias, 14)")
   })
 
+  it.each(['platform_admins', 'support_sessions', 'admin_audit_log', 'clinic_events'])(
+    '%s: RLS ligada, sem policy, sem acesso para anon/authenticated', (t) => {
+      expect(sql).toContain(`CREATE TABLE IF NOT EXISTS ${t} (`)
+      expect(sql).toMatch(new RegExp(`ALTER TABLE ${t}\\s+ENABLE ROW LEVEL SECURITY`))
+      expect(sql).toContain(`REVOKE ALL ON TABLE ${t} FROM PUBLIC, anon, authenticated;`)
+      expect(sql).not.toMatch(new RegExp(`CREATE POLICY [^;]* ON ${t} `))
+    })
+
+  it('suporte e admin entram no acesso', () => {
+    expect(funcao(sql, 'nivel_efetivo')).toContain('public.sessao_suporte()')
+    expect(funcao(sql, 'user_clinic_ids')).toContain('public.sessao_suporte()')
+    expect(funcao(sql, 'meu_acesso')).toContain("'suporte'")
+    expect(funcao(sql, 'handle_new_user')).toContain("NEW.raw_user_meta_data->>'admin_plataforma' = 'true'")
+    expect(funcao(sql, 'handle_new_user')).toMatch(/INSERT INTO clinic_events/)
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.sou_admin_plataforma() TO authenticated;')
+  })
+
   it('generate_recurring_expenses não gera para clínica bloqueada', () => {
     expect(funcao(sql, 'generate_recurring_expenses')).toContain('IF public.clinica_bloqueada(p_clinic_id) THEN')
   })
@@ -125,6 +142,7 @@ describe('2026-12-01-planos-admin.sql', () => {
   it.each([
     'modulos_essenciais', 'clinica_bloqueada', 'modulo_no_plano', 'nivel_efetivo', 'meu_acesso',
     'handle_new_user', 'generate_recurring_expenses', 'professionals_limite',
+    'sessao_suporte', 'user_clinic_ids', 'clinicas_leitura', 'clinicas_escrita', 'sou_admin_plataforma',
   ])('%s é idêntica no schema.sql', (nome) => {
     expect(funcao(read('schema.sql'), nome)).toBe(funcao(sql, nome))
   })
