@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ChevronLeft, Plus } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useClinicStore } from '@/store/clinicStore'
+import { useSomenteLeitura } from '@/lib/acesso/tela'
 import { ModalConvite } from '@/components/usuarios/ModalConvite'
 import {
   chamar, selectCls,
@@ -19,6 +20,8 @@ function situacao(u: UsuarioLinha): string {
 
 export default function UsuariosPage() {
   const { clinicId } = useClinicStore()
+  // Clínica bloqueada: o servidor recusa as gravações, então a tela só mostra.
+  const somenteLeitura = useSomenteLeitura()
   const [usuarios, setUsuarios] = useState<UsuarioLinha[]>([])
   const [cargos, setCargos] = useState<CargoLinha[]>([])
   const [profissionais, setProfissionais] = useState<ProfissionalOpcao[]>([])
@@ -81,13 +84,15 @@ export default function UsuariosPage() {
           </Link>
           <h1 className="text-2xl sm:text-[26px] font-semibold text-tinta leading-tight">Usuários</h1>
         </div>
-        <button
-          onClick={() => setConvidando(true)}
-          disabled={loading || cargos.length === 0}
-          className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors disabled:opacity-50"
-        >
-          <Plus className="w-4 h-4" /> Convidar usuário
-        </button>
+        {!somenteLeitura && (
+          <button
+            onClick={() => setConvidando(true)}
+            disabled={loading || cargos.length === 0}
+            className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors disabled:opacity-50"
+          >
+            <Plus className="w-4 h-4" /> Convidar usuário
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -112,12 +117,13 @@ export default function UsuariosPage() {
                 const bloqueado = ocupado === u.id
                 // Só a própria linha fica travada (o servidor recusa mudar o próprio acesso); outros Donos são editáveis.
                 const propria = !meuUserId || u.userId === meuUserId
+                const travada = propria || somenteLeitura
                 return (
                   <tr key={u.id}>
                     <td className="px-4 py-3 text-tinta font-medium">{u.nome || '—'}</td>
                     <td className="px-4 py-3 text-tinta-2">{u.email}</td>
                     <td className="px-4 py-3">
-                      {propria ? (
+                      {travada ? (
                         <span className="text-tinta-2">{u.cargoNome}</span>
                       ) : (
                         <select
@@ -134,7 +140,7 @@ export default function UsuariosPage() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      {propria ? (
+                      {travada ? (
                         <span className="text-tinta-2">{u.profissionalNome ?? '—'}</span>
                       ) : (
                         <select
@@ -155,7 +161,7 @@ export default function UsuariosPage() {
                     </td>
                     <td className="px-4 py-3 text-tinta-2">{situacao(u)}</td>
                     <td className="px-4 py-3">
-                      {!propria && (
+                      {!travada && (
                         <div className="flex items-center justify-end gap-3 whitespace-nowrap">
                           {u.ativo && (
                             <button onClick={() => reenviar(u)} disabled={bloqueado} className="text-xs text-petroleo hover:underline disabled:opacity-50">
@@ -180,7 +186,7 @@ export default function UsuariosPage() {
         </div>
       )}
 
-      {convidando && (
+      {convidando && !somenteLeitura && (
         <ModalConvite
           cargos={cargos}
           profissionais={profissionais}

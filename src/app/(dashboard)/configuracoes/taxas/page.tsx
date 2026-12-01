@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ChevronLeft, CheckCircle2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useClinicStore } from '@/store/clinicStore'
+import { usePode } from '@/lib/acesso/tela'
 import {
   FAIXAS,
   formatarPercentual,
@@ -26,6 +27,7 @@ function paraTextos(t: TaxasMaquininha): Textos {
 
 export default function TaxasPage() {
   const { clinicId } = useClinicStore()
+  const podeEditar = usePode('configuracoes', 'write')
   const [textos, setTextos] = useState<Textos>(vazio)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -55,9 +57,12 @@ export default function TaxasPage() {
       if (textos[f.chave].trim() !== '') taxas[f.chave] = lerPercentual(textos[f.chave])!
     }
     const supabase = createClient()
-    const { error: err } = await supabase.from('clinics').update({ card_rates: taxas }).eq('id', clinicId)
+    const { data: updated, error: err } = await supabase
+      .from('clinics').update({ card_rates: taxas }).eq('id', clinicId).select('id')
     setSaving(false)
     if (err) { setError(`Erro: ${err.message}`); return }
+    // RLS recusa o UPDATE sem erro (0 linhas): não é "salvo".
+    if (!updated || updated.length === 0) { setError('Não foi possível salvar: nenhuma alteração foi aplicada. Verifique suas permissões.'); return }
     setSaved(true)
     setTimeout(() => setSaved(false), 2500)
   }
@@ -83,7 +88,7 @@ export default function TaxasPage() {
         </div>
       ) : (
         <form onSubmit={handleSave} className="space-y-4">
-          <div className="bg-white rounded-xl ring-1 ring-linha divide-y divide-linha">
+          <fieldset disabled={!podeEditar} className="bg-white rounded-xl ring-1 ring-linha divide-y divide-linha">
             {FAIXAS.map((f) => {
               const invalida = lerPercentual(textos[f.chave]) === null
               return (
@@ -107,12 +112,15 @@ export default function TaxasPage() {
                 </div>
               )
             })}
-          </div>
+          </fieldset>
 
           <p className="text-xs text-tinta-3">
             A taxa pode ser ajustada em cada lançamento. Mudar os valores aqui não altera pagamentos já registrados.
             Cobranças feitas pelo Asaas usam a tarifa informada pelo próprio Asaas.
           </p>
+          {!podeEditar && (
+            <p className="text-xs text-tinta-3">Só quem edita as Configurações da clínica muda as taxas.</p>
+          )}
 
           {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
 
@@ -122,10 +130,12 @@ export default function TaxasPage() {
                 <CheckCircle2 className="w-4 h-4" /> Taxas salvas
               </span>
             )}
-            <button type="submit" disabled={saving}
-              className="ml-auto h-10 px-6 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro transition-colors disabled:opacity-50">
-              {saving ? 'Salvando...' : 'Salvar taxas'}
-            </button>
+            {podeEditar && (
+              <button type="submit" disabled={saving}
+                className="ml-auto h-10 px-6 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro transition-colors disabled:opacity-50">
+                {saving ? 'Salvando...' : 'Salvar taxas'}
+              </button>
+            )}
           </div>
         </form>
       )}

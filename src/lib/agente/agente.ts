@@ -2,6 +2,8 @@ import type { Conversation } from '@/types'
 import type { AiClient } from '@/lib/ia/openai'
 import { AiError } from '@/lib/ia/erros'
 import type { UsageRow } from '@/lib/ia/uso'
+import type { Modulo } from '@/lib/acesso/modulos'
+import { clinicaBloqueada, type Situacao } from '@/lib/plataforma/situacao'
 import type { AgentConfig } from './config'
 import {
   DEBOUNCE_MS,
@@ -32,6 +34,9 @@ export type AgentClinic = {
   config: AgentConfig
   timezone: string
   whatsappConnected: boolean
+  situacao: { status: Situacao; trialEndsAt: string | null }
+  /** Módulos do plano da clínica (sem plano = todos). */
+  modulos: Modulo[]
 }
 
 export interface AgentDeps {
@@ -133,6 +138,8 @@ export async function runAgent(
 
   const clinic = await deps.loadClinic(conv.clinic_id)
   if (!clinic.config.enabled || !clinic.whatsappConnected) return 'disabled'
+  if (clinicaBloqueada(clinic.situacao, now())) return 'disabled'
+  if (!clinic.modulos.includes('agente_ia')) return 'disabled'
 
   if (conv.handler === 'human') {
     // last_message_at já foi atualizado pela mensagem nova; a retomada olha a atividade anterior a ela.

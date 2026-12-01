@@ -62,7 +62,27 @@ Para mudar um cargo existente, clique no lápis ao lado dele, ajuste a grade e s
 
 Com **Só vê**, a pessoa abre as telas do módulo e lê as informações, mas os botões de criar, editar, registrar e apagar não aparecem. Sem acesso a **Financeiro**, valores cobrados e links de pagamento também ficam escondidos nas fichas e nos orçamentos. Quem não tem acesso a um módulo e digita o endereço dele vê o aviso "Você não tem acesso a este módulo".
 
+## Plano e situação da clínica
+
+O que cada cargo pode ver também depende do **plano** da clínica e da situação dela.
+
+**Plano.** Se um módulo não está no plano da clínica, ele some do menu para todo mundo, inclusive o Dono, mesmo que o cargo permita. Na grade de **Cargos**, esse módulo aparece com o aviso "Não incluso no seu plano". Para incluir o módulo, fale com o suporte. O plano também pode limitar quantos dentistas a clínica cadastra: ao passar do limite, aparece "Seu plano permite até N dentistas. Fale com o suporte para mudar de plano."
+
+**Teste grátis.** Durante o teste aparece uma faixa avisando quantos dias faltam ("Teste grátis: faltam N dias", "falta 1 dia" ou "Último dia do teste grátis"). Quando o teste termina, o sistema fica em modo somente leitura.
+
+**Conta suspensa, cancelada ou teste terminado.** O sistema fica em **modo somente leitura** para todos os cargos: dá para abrir e consultar tudo, mas não dá para criar, editar nem apagar, e os botões de alteração deixam de funcionar. Os dados continuam guardados. Com isso, as mensagens automáticas de WhatsApp, a resposta automática de confirmação e o agente de IA ficam parados. As mensagens que os pacientes enviam continuam sendo guardadas, e a resposta "1" ou "2" de confirmação ainda atualiza a consulta.
+
+**Mensalidade em atraso.** Só o **Dono** vê a faixa de aviso. O sistema continua funcionando normalmente.
+
+Em qualquer dessas situações, quem resolve é o suporte: fale com ele para escolher um plano, estender o teste ou reativar a conta.
+
+**Suporte na sua clínica.** Para ajudar, o suporte pode entrar na sua clínica por até 2 horas, com acesso de Dono. Cada entrada e saída fica registrada.
+
 ## Dúvidas comuns
+
+**O sistema está só para leitura e eu não consigo alterar nada.** Veja a faixa no alto da tela: ela diz se o teste terminou ou se a conta está suspensa ou cancelada. Fale com o suporte.
+
+**Um módulo some do menu, mas o cargo tem acesso.** Provavelmente ele não está incluído no plano da clínica. Fale com o suporte.
 
 **A pessoa não recebeu o e-mail do convite.** Peça para olhar o spam e, se não estiver lá, use **Reenviar convite** (ou **Enviar link de senha**).
 

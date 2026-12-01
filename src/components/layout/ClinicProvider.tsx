@@ -1,8 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { useClinicStore } from '@/store/clinicStore'
+import { modulosDoPlano, SITUACOES } from '@/lib/plataforma/situacao'
 import { estadoDoAcesso, permissoesDoPayload, type EstadoDoAcesso } from '@/lib/acesso/tela'
 
 type Problema = Exclude<EstadoDoAcesso, 'ok'> | 'error'
@@ -34,12 +36,20 @@ type Bruto = {
   professional_id: string | null
   professional_name: string | null
   permissoes: unknown
+  status?: string | null
+  trial_ends_at?: string | null
+  somente_leitura?: boolean | null
+  plano?: { id: string; name: string } | null
+  modulos_plano?: string[] | null
+  suporte?: { expires_at: string } | null
 }
 
 // Descobre a clínica, o cargo e as permissões do usuário logado (RPC meu_acesso).
 // Nunca cai para outra clínica: sem vínculo, desativado ou sem módulos, mostra um aviso.
 export function ClinicProvider({ children }: { children: React.ReactNode }) {
   const { setClinic } = useClinicStore()
+  const router = useRouter()
+  const [indoParaAdmin, setIndoParaAdmin] = useState(false)
   const [problem, setProblem] = useState<Problema | null>(null)
 
   useEffect(() => {
@@ -56,6 +66,11 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
         if (error) { setProblem('error'); return }
 
         const estado = estadoDoAcesso(data)
+        if (estado === 'sem-clinica') {
+          // Admin da plataforma não tem clínica própria: vai para o painel. Erro na consulta mantém o aviso.
+          const { data: admin, error: erroAdmin } = await supabase.rpc('sou_admin_plataforma')
+          if (!erroAdmin && admin === true) { setIndoParaAdmin(true); router.replace('/admin'); return }
+        }
         if (estado !== 'ok') { setProblem(estado); return }
 
         const b = data as Bruto
@@ -67,6 +82,12 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
           permissoes: permissoesDoPayload(b.permissoes),
           isOwner: b.is_owner === true,
           roleName: b.role_name ?? null,
+          situacao: SITUACOES.find((s) => s === b.status) ?? 'ativa',
+          trialEndsAt: b.trial_ends_at ?? null,
+          somenteLeitura: b.somente_leitura === true,
+          plano: b.plano ? { id: b.plano.id, nome: b.plano.name } : null,
+          modulosPlano: modulosDoPlano(b.modulos_plano ?? null),
+          suporte: b.suporte ? { expiresAt: b.suporte.expires_at } : null,
         })
       } catch {
         setProblem('error')
@@ -74,7 +95,9 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
     }
 
     loadClinic()
-  }, [setClinic])
+  }, [setClinic, router])
+
+  if (indoParaAdmin) return null
 
   if (problem) {
     return <CartaoAviso titulo={AVISOS[problem].titulo} texto={AVISOS[problem].texto} tentarDeNovo={problem === 'error'} />

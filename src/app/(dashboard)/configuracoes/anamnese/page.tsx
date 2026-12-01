@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ChevronLeft, Plus, Trash2, X, GripVertical, CheckSquare, AlignLeft, List } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useClinicStore } from '@/store/clinicStore'
+import { usePode } from '@/lib/acesso/tela'
 
 interface Question {
   id: string
@@ -34,6 +35,7 @@ function newQuestion(): Question {
 
 export default function AnamnesesPage() {
   const { clinicId } = useClinicStore()
+  const podeEditar = usePode('configuracoes', 'write')
   const [templates, setTemplates] = useState<AnamnesisTemplate[]>([])
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState<AnamnesisTemplate | null>(null)
@@ -122,10 +124,12 @@ export default function AnamnesesPage() {
           </Link>
           <h1 className="text-2xl sm:text-[26px] font-semibold text-tinta leading-tight">Modelos de anamnese</h1>
         </div>
-        <button onClick={openNew}
-          className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors">
-          <Plus className="w-4 h-4" /> Novo modelo
-        </button>
+        {podeEditar && (
+          <button onClick={openNew}
+            className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors">
+            <Plus className="w-4 h-4" /> Novo modelo
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -156,7 +160,7 @@ export default function AnamnesesPage() {
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  {podeEditar && <div className="flex items-center gap-1 shrink-0">
                     <button onClick={() => openEdit(t)}
                       className="px-3 h-8 rounded-lg text-xs font-medium border border-linha text-tinta-2 hover:bg-porcelana transition-colors">
                       Editar
@@ -165,7 +169,7 @@ export default function AnamnesesPage() {
                       className="p-1.5 rounded-lg text-tinta-4 hover:bg-red-50 hover:text-red-500 transition-colors disabled:opacity-40">
                       <Trash2 className="w-4 h-4" />
                     </button>
-                  </div>
+                  </div>}
                 </div>
               </div>
             ))
@@ -174,7 +178,7 @@ export default function AnamnesesPage() {
       )}
 
       {/* Modal editor */}
-      {showForm && (
+      {showForm && podeEditar && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
           <div className="absolute inset-0 bg-black/50" onClick={closeForm} />
           <div className="relative bg-white rounded-xl shadow-xl w-full max-w-xl mx-4 max-h-[90vh] flex flex-col">

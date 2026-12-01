@@ -28,6 +28,13 @@ const ler = (f) => readFileSync(f, 'utf8')
 export const STUBS = ler(path.join(AQUI, 'stubs.sql'))
 export const SCHEMA_NOVO = ler(path.join(REPO, 'supabase/schema.sql'))
 export const MIGRACAO = ler(path.join(REPO, 'supabase/2026-11-29-cargos-usuarios.sql'))
+export const PLANOS = ler(path.join(REPO, 'supabase/2026-12-01-planos-admin.sql'))
+// Colunas de clinics que o usuário pode alterar (lidas do código, sem importar TS).
+export const COLUNAS_EDITAVEIS = (() => {
+  const txt = ler(path.join(REPO, 'src/lib/plataforma/clinica.ts'))
+  const m = txt.match(/COLUNAS_CLINICA_EDITAVEIS[^=]*=\s*\[([^\]]*)\]/)
+  return m ? [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]) : []
+})()
 function schemaAntigo() {
   if (!OLD_REF) return null
   try {
@@ -134,6 +141,7 @@ await cenario('Banco novo (schema.sql atual): cadastro, migração 2x, meu_acess
     confere(`migração roda (${vez}a vez) e não cria vínculos novos`, avisos.some((a) => a.includes('0 vínculo')), avisos)
   }
   confere('migração não duplica cargos', (await valor(db, 'SELECT count(*)::int FROM clinic_roles')) === 3)
+  await rodar(db, PLANOS)
 
   const acesso = await como(db, dono, () => valor(db, 'SELECT public.meu_acesso() AS a'))
   confere('meu_acesso() do Dono: is_owner true', acesso?.is_owner === true, acesso)
@@ -231,6 +239,8 @@ await cenario('Banco antigo (schema de produção hoje): migração 2x cria os D
   confere('1a vez: 2 vínculos criados', av1.some((m) => m.includes(' 2 vínculo')), av1)
   const av2 = await rodar(db, MIGRACAO)
   confere('2a vez: 0 vínculos criados', av2.some((m) => m.includes(' 0 vínculo')), av2)
+  await rodar(db, PLANOS)
+  await rodar(db, PLANOS)
   confere('migração cria auth_user_by_email_any', (await um(db, `SELECT * FROM public.auth_user_by_email_any('a@exemplo.test')`))?.id === a)
   await como(db, a, () => esperaErro('migração: authenticated não chama auth_user_by_email_any', db.query(`SELECT * FROM public.auth_user_by_email_any('a@exemplo.test')`), 'permission denied'))
   confere('cargos: 3 por clínica', (await valor(db, 'SELECT count(*)::int FROM clinic_roles')) === 6)
@@ -318,12 +328,339 @@ await cenario('Banco antigo: pré-verificação para quando um login está em du
   confere('depois de corrigir, migração passa', av.some((m) => m.includes(' 2 vínculo')), av)
 }, { precisaAntigo: true })
 
+// ── Planos e situação (etapa 2) ───────────────────────────────
+const HOJE_SP = `(now() AT TIME ZONE 'America/Sao_Paulo')::date`
+const OPCIONAIS = ['convenios', 'mensagens', 'agente_ia', 'protese', 'estoque']
+const MODULOS_TODOS = ['agenda', 'pacientes', 'prontuario', 'orcamentos', 'financeiro', 'convenios', 'mensagens', 'agente_ia', 'protese', 'estoque', 'relatorios', 'configuracoes']
+const COLUNAS_NOVAS = ['plan_id', 'status', 'trial_ends_at', 'manual_suspension', 'grace_days', 'cancelled_at', 'delete_after', 'billing_document', 'billing_email', 'billing_method', 'asaas_customer_id', 'asaas_subscription_id']
+const NAO_RLS = 'row-level security'
+
+const novoPlano = (db, nome, campos = {}) => valor(db,
+  `INSERT INTO plans (name, modules, public, active, sort_order, trial_days, max_professionals)
+   VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+  [nome, campos.modules ?? [], campos.public ?? false, campos.active ?? true, campos.sort_order ?? 0, campos.trial_days ?? 14, campos.max_professionals ?? null])
+
+await cenario('Planos e situação (banco novo + arquivo da etapa 2)', async () => {
+  const db = await novoBanco(SCHEMA_NOVO)
+  await rodar(db, PLANOS)
+
+  // Cadastro sem plano público: em teste, sem plano, 14 dias.
+  const dono = await novoLogin(db, 'dona.planos@exemplo.test', { name: 'Dona Planos', clinic_name: 'Clínica Planos' })
+  const cl = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [dono])
+  const c0 = await um(db, `SELECT status, plan_id, trial_ends_at = ${HOJE_SP} + 14 AS quatorze FROM clinics WHERE id = $1`, [cl])
+  confere('sem plano público: cadastro nasce em_teste, sem plano, teste de 14 dias', c0?.status === 'em_teste' && c0.plan_id === null && c0.quatorze === true, c0)
+  const ac0 = await como(db, dono, () => valor(db, 'SELECT public.meu_acesso() AS a'))
+  confere('meu_acesso: status, somente_leitura false, plano null, todos os módulos em ordem',
+    ac0?.status === 'em_teste' && ac0.somente_leitura === false && ac0.plano === null &&
+    JSON.stringify(ac0.modulos_plano) === JSON.stringify(MODULOS_TODOS) && /^\d{4}-\d{2}-\d{2}$/.test(ac0.trial_ends_at), ac0)
+  confere('Fundadora existe e não é pública', (await um(db, `SELECT public FROM plans WHERE name = 'Fundadora'`))?.public === false)
+
+  // Cadastro com plano público: o ativo de menor sort_order.
+  await novoPlano(db, 'Oculto', { public: false, sort_order: -5 })
+  await novoPlano(db, 'Inativo', { public: true, active: false, sort_order: -2 })
+  const basico = await novoPlano(db, 'Básico', { public: true, sort_order: 1, trial_days: 7, modules: ['convenios'] })
+  await novoPlano(db, 'Completo', { public: true, sort_order: 2, modules: OPCIONAIS })
+  const outro = await novoLogin(db, 'outro.planos@exemplo.test', { clinic_name: 'Outra Planos' })
+  const c1 = await um(db, `SELECT c.status, c.plan_id, c.trial_ends_at = ${HOJE_SP} + 7 AS sete FROM clinics c JOIN clinic_users cu ON cu.clinic_id = c.id WHERE cu.user_id = $1`, [outro])
+  confere('com plano público: nasce no Básico (público, ativo, menor ordem) com os dias dele', c1?.status === 'em_teste' && c1.plan_id === basico && c1.sete === true, c1)
+  await esperaErro('nome de plano repetido (maiúsculas) é recusado', novoPlano(db, 'BÁSICO'), 'plans_name_uidx')
+
+  // Plano sem estoque.
+  const semEstoque = await novoPlano(db, 'Sem Estoque', { modules: ['convenios', 'mensagens', 'agente_ia', 'protese', 'modulo_inventado'] })
+  const comEstoque = await novoPlano(db, 'Só Estoque', { modules: ['estoque'] })
+  await db.query(`INSERT INTO inventory_items (clinic_id, name) VALUES ($1, 'Luva')`, [cl])
+  await db.query(`INSERT INTO patients (clinic_id, name) VALUES ($1, 'Paciente Planos')`, [cl])
+  await db.query('UPDATE clinics SET plan_id = $2, status = $3 WHERE id = $1', [cl, semEstoque, 'ativa'])
+  const dent = await convidar(db, 'dentista.planos@exemplo.test')
+  await db.query(`INSERT INTO clinic_users (clinic_id, user_id, role_id, name) SELECT $1, $2, id, 'Dentista' FROM clinic_roles WHERE clinic_id = $1 AND name = 'Dentista'`, [cl, dent])
+
+  const ac1 = await como(db, dono, () => valor(db, 'SELECT public.meu_acesso() AS a'))
+  confere('Dono, plano sem estoque: estoque none, agenda e convenios write, plano no meu_acesso',
+    ac1?.permissoes.estoque === 'none' && ac1.permissoes.agenda === 'write' && ac1.permissoes.convenios === 'write' &&
+    ac1.plano?.id === semEstoque && ac1.plano?.name === 'Sem Estoque', ac1)
+  confere('modulos_plano: sem estoque e sem chave desconhecida', JSON.stringify(ac1?.modulos_plano) === JSON.stringify(MODULOS_TODOS.filter((m) => m !== 'estoque')), ac1?.modulos_plano)
+  confere('Dono, plano sem estoque: não lê inventory_items', (await como(db, dono, () => valor(db, 'SELECT count(*)::int FROM inventory_items'))) === 0)
+  const acD = await como(db, dent, () => valor(db, 'SELECT public.meu_acesso() AS a'))
+  confere('Dentista com estoque write no cargo, plano sem estoque: none', acD?.permissoes.estoque === 'none' && acD.permissoes.prontuario === 'write', acD?.permissoes)
+
+  await db.query('UPDATE clinics SET plan_id = $2 WHERE id = $1', [cl, comEstoque])
+  confere('plano trocado para um com estoque: Dono volta a ler sem mexer em cargos', (await como(db, dono, () => valor(db, 'SELECT count(*)::int FROM inventory_items'))) === 1)
+  const acD2 = await como(db, dent, () => valor(db, 'SELECT public.meu_acesso() AS a'))
+  confere('Dentista: estoque write de volta; mensagens (fora do plano) none; essenciais seguem o cargo',
+    acD2?.permissoes.estoque === 'write' && acD2.permissoes.mensagens === 'none' && acD2.permissoes.agenda === 'write' && acD2.permissoes.financeiro === 'none', acD2?.permissoes)
+
+  // Situação.
+  await db.query(`UPDATE clinics SET plan_id = NULL, status = 'suspensa' WHERE id = $1`, [cl])
+  confere('suspensa: Dono lê patients', (await como(db, dono, () => valor(db, 'SELECT count(*)::int FROM patients'))) === 1)
+  await como(db, dono, () => esperaErro('suspensa: Dono não insere paciente', db.query(`INSERT INTO patients (clinic_id, name) VALUES ($1, 'Novo')`, [cl]), NAO_RLS))
+  confere('suspensa: Dono não altera paciente (0 linhas)', (await como(db, dono, () => db.query(`UPDATE patients SET name = 'X'`))).affectedRows === 0)
+  const ac2 = await como(db, dono, () => valor(db, 'SELECT public.meu_acesso() AS a'))
+  confere('suspensa: meu_acesso somente_leitura true e Dono só read', ac2?.somente_leitura === true && ac2.status === 'suspensa' && Object.values(ac2.permissoes).every((n) => n === 'read'), ac2)
+  const acD3 = await como(db, dent, () => valor(db, 'SELECT public.meu_acesso() AS a'))
+  confere('suspensa: Dentista read onde escrevia, none onde não tinha', acD3?.permissoes.prontuario === 'read' && acD3.permissoes.financeiro === 'none', acD3?.permissoes)
+
+  const escreve = async () => {
+    try {
+      await como(db, dono, () => db.query(`INSERT INTO patients (clinic_id, name) VALUES ($1, 'Teste Escrita')`, [cl]))
+      return true
+    } catch (e) {
+      if (!String(e.message).includes(NAO_RLS)) throw e
+      return false
+    }
+  }
+  const somenteLeitura = async () => (await como(db, dono, () => valor(db, 'SELECT public.meu_acesso() AS a')))?.somente_leitura
+  for (const [st, trial, rotulo, bloqueia] of [
+    ['cancelada', 'NULL', 'nulo', true],
+    ['atrasada', 'NULL', 'nulo', false],
+    ['ativa', `${HOJE_SP} - 1`, 'ontem', false],
+    ['em_teste', `${HOJE_SP} - 1`, 'ontem', true],
+    ['em_teste', HOJE_SP, 'hoje', false],
+    ['em_teste', 'NULL', 'nulo', false],
+  ]) {
+    await db.query(`UPDATE clinics SET status = $2, trial_ends_at = ${trial} WHERE id = $1`, [cl, st])
+    const nome = `${st} com teste até ${rotulo}`
+    confere(`${nome}: ${bloqueia ? 'somente leitura' : 'escreve'}`, (await somenteLeitura()) === bloqueia && (await escreve()) === !bloqueia)
+    confere(`${nome}: clinica_bloqueada = ${bloqueia}`, (await como(db, dono, () => valor(db, 'SELECT public.clinica_bloqueada($1)', [cl]))) === bloqueia)
+  }
+  confere('clinica_bloqueada de clínica inexistente = false', (await valor(db, 'SELECT public.clinica_bloqueada(gen_random_uuid())')) === false)
+
+  // Colunas de clinics.
+  await db.query(`UPDATE clinics SET status = 'ativa', trial_ends_at = NULL WHERE id = $1`, [cl])
+  confere('lista de colunas editáveis lida do código', COLUNAS_EDITAVEIS.length >= 5, COLUNAS_EDITAVEIS)
+  const priv = (await db.query(`SELECT column_name FROM information_schema.column_privileges WHERE table_name = 'clinics' AND grantee = 'authenticated' AND privilege_type = 'UPDATE' ORDER BY 1`)).rows.map((r) => r.column_name)
+  confere('authenticated tem UPDATE exatamente nas colunas editáveis', JSON.stringify(priv) === JSON.stringify([...COLUNAS_EDITAVEIS].sort()), priv)
+  for (const col of COLUNAS_EDITAVEIS) {
+    const r = await como(db, dono, () => db.query(`UPDATE clinics SET ${col} = ${col} WHERE id = $1`, [cl])).catch((e) => ({ erro: e.message }))
+    confere(`Dono altera clinics.${col}`, r.affectedRows === 1, r)
+  }
+  for (const col of [...COLUNAS_NOVAS, 'agent_config']) {
+    await como(db, dono, () => esperaErro(`Dono não altera clinics.${col}`, db.query(`UPDATE clinics SET ${col} = ${col} WHERE id = $1`, [cl]), 'permission denied'))
+  }
+  confere('Dentista (configuracoes none) segue sem alterar a clínica', (await como(db, dent, () => db.query(`UPDATE clinics SET phone = '1'`))).affectedRows === 0)
+
+  // plans: leitura para authenticated; escrita só pelo servidor.
+  confere('authenticated lê plans', (await como(db, dono, () => valor(db, 'SELECT count(*)::int FROM plans'))) >= 6)
+  await como(db, dono, () => esperaErro('authenticated não insere em plans', db.query(`INSERT INTO plans (name) VALUES ('Pirata')`), 'permission denied'))
+  await como(db, dono, () => esperaErro('authenticated não altera plans', db.query(`UPDATE plans SET price_cents = 1`), 'permission denied'))
+  await como(db, dono, () => esperaErro('authenticated não apaga plans', db.query('DELETE FROM plans'), 'permission denied'))
+  await esperaErro('anon não lê plans', (async () => { await db.exec('SET ROLE anon'); try { await db.query('SELECT * FROM plans') } finally { await db.exec('RESET ROLE') } })(), 'permission denied')
+
+  // Limite de profissionais.
+  const dois = await novoPlano(db, 'Até Dois', { max_professionals: 2 })
+  await db.query('UPDATE clinics SET plan_id = $2 WHERE id = $1', [cl, dois])
+  confere('clínica começa com 1 profissional', (await valor(db, 'SELECT count(*)::int FROM professionals WHERE clinic_id = $1', [cl])) === 1)
+  await como(db, dono, () => db.query(`INSERT INTO professionals (clinic_id, name) VALUES ($1, 'Segundo')`, [cl]))
+  try {
+    await como(db, dono, () => db.query(`INSERT INTO professionals (clinic_id, name) VALUES ($1, 'Terceiro')`, [cl]))
+    confere('terceiro profissional com limite 2 é recusado', false, 'passou')
+  } catch (e) {
+    confere('terceiro profissional com limite 2 é recusado (LIMITE_PROFISSIONAIS, dica com o número)', e.message.includes('LIMITE_PROFISSIONAIS') && String(e.hint).includes('até 2 dentistas'), { msg: e.message, hint: e.hint })
+  }
+  await db.query('UPDATE clinics SET plan_id = NULL WHERE id = $1', [cl])
+  await db.query(`INSERT INTO professionals (clinic_id, name) VALUES ($1, 'Terceiro')`, [cl])
+  confere('sem limite: terceiro profissional passa', (await valor(db, 'SELECT count(*)::int FROM professionals WHERE clinic_id = $1', [cl])) === 3)
+
+  // Despesas recorrentes.
+  await db.query(`INSERT INTO expense_recurrences (clinic_id, description, amount, day_of_month, start_month) VALUES ($1, 'Aluguel', 100, 5, date_trunc('month', ${HOJE_SP})::date)`, [cl])
+  await db.query(`UPDATE clinics SET status = 'suspensa' WHERE id = $1`, [cl])
+  confere('suspensa: generate_recurring_expenses não gera', (await valor(db, 'SELECT public.generate_recurring_expenses($1)', [cl])) === 0 &&
+    (await valor(db, 'SELECT count(*)::int FROM expenses WHERE clinic_id = $1', [cl])) === 0)
+  await db.query(`UPDATE clinics SET status = 'ativa' WHERE id = $1`, [cl])
+  confere('ativa: generate_recurring_expenses gera os meses', (await valor(db, 'SELECT public.generate_recurring_expenses($1)', [cl])) === 6)
+})
+
+// ── Suporte e Admin da plataforma (etapa 2) ───────────────────
+const TABELAS_PLATAFORMA = ['platform_admins', 'support_sessions', 'admin_audit_log', 'clinic_events']
+
+async function verificarSuporte(db) {
+  // Admin: login sem clínica (admin_plataforma = 'true'), cadastrado em platform_admins pelo servidor.
+  const nClin0 = await valor(db, 'SELECT count(*)::int FROM clinics')
+  const admin = await novoLogin(db, 'admin.plataforma@exemplo.test', { name: 'Admin Plataforma', clinic_name: 'Não Deve Existir', admin_plataforma: 'true' })
+  confere('login com admin_plataforma = true não ganha clínica, profissional nem vínculo',
+    (await valor(db, 'SELECT count(*)::int FROM clinics')) === nClin0 &&
+    (await valor(db, 'SELECT count(*)::int FROM professionals WHERE user_id = $1', [admin])) === 0 &&
+    (await valor(db, 'SELECT count(*)::int FROM clinic_users WHERE user_id = $1', [admin])) === 0)
+  confere('login com admin_plataforma não grava clinic_events', (await valor(db, 'SELECT count(*)::int FROM clinic_events WHERE quem_user_id = $1', [admin])) === 0)
+  await db.query(`INSERT INTO platform_admins (user_id, name) VALUES ($1, 'Admin Plataforma')`, [admin])
+
+  // Clínicas A e B (cadastros normais).
+  const donoA = await novoLogin(db, 'dono.a.suporte@exemplo.test', { name: 'Dono A', clinic_name: 'Clínica A Suporte' })
+  const donoB = await novoLogin(db, 'dono.b.suporte@exemplo.test', { name: 'Dono B', clinic_name: 'Clínica B Suporte' })
+  const clA = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [donoA])
+  const clB = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [donoB])
+  await db.query(`INSERT INTO patients (clinic_id, name) VALUES ($1, 'Paciente A')`, [clA])
+  await db.query(`INSERT INTO patients (clinic_id, name) VALUES ($1, 'Paciente B')`, [clB])
+
+  // Cadastro grava o evento 'cadastro'.
+  const ev = (await db.query(`SELECT tipo, quem_user_id, quem_nome, detalhe FROM clinic_events WHERE clinic_id = $1`, [clB])).rows
+  confere('cadastro grava um clinic_events cadastro (quem = login, nome, detalhe {})',
+    ev.length === 1 && ev[0].tipo === 'cadastro' && ev[0].quem_user_id === donoB && ev[0].quem_nome === 'Dono B' && JSON.stringify(ev[0].detalhe) === '{}', ev)
+
+  // Sem sessão: admin não lê nada.
+  confere('admin sem sessão: sem clínica e meu_acesso null',
+    (await como(db, admin, () => valor(db, 'SELECT count(*)::int FROM patients'))) === 0 &&
+    (await como(db, admin, () => valor(db, 'SELECT public.meu_acesso() AS a'))) === null)
+  confere('sessao_suporte() sem sessão = null', (await como(db, admin, () => valor(db, 'SELECT public.sessao_suporte()'))) === null)
+
+  // Sessão ativa em B.
+  const sess = await valor(db, 'INSERT INTO support_sessions (admin_user_id, clinic_id) VALUES ($1, $2) RETURNING id', [admin, clB])
+  const exp = await um(db, `SELECT expires_at, expires_at - started_at = interval '2 hours' AS duas FROM support_sessions WHERE id = $1`, [sess])
+  confere('sessão de suporte dura 2 h por padrão', exp?.duas === true, exp)
+  confere('sessao_suporte() = clínica B', (await como(db, admin, () => valor(db, 'SELECT public.sessao_suporte()'))) === clB)
+  const nomes = (await como(db, admin, () => db.query('SELECT name FROM patients ORDER BY name'))).rows.map((r) => r.name)
+  confere('admin em suporte lê patients de B (só de B)', JSON.stringify(nomes) === JSON.stringify(['Paciente B']), nomes)
+  await como(db, admin, () => db.query(`INSERT INTO patients (clinic_id, name) VALUES ($1, 'Paciente do Suporte')`, [clB]))
+  confere('admin em suporte escreve em B', (await valor(db, `SELECT count(*)::int FROM patients WHERE clinic_id = $1 AND name = 'Paciente do Suporte'`, [clB])) === 1)
+  await como(db, admin, () => esperaErro('admin em suporte não escreve em A', db.query(`INSERT INTO patients (clinic_id, name) VALUES ($1, 'Invasor')`, [clA]), NAO_RLS))
+  const acS = await como(db, admin, () => valor(db, 'SELECT public.meu_acesso() AS a'))
+  confere('meu_acesso em suporte: clínica B, Suporte, is_owner, ativo, sem profissional, suporte.expires_at',
+    acS?.clinic_id === clB && acS.clinic_name === 'Clínica B Suporte' && acS.role_name === 'Suporte' && acS.is_owner === true &&
+    acS.active === true && acS.professional_id === null && acS.suporte !== null && typeof acS.suporte?.expires_at === 'string' &&
+    Object.values(acS.permissoes).every((n) => n === 'write') && acS.status === 'em_teste' && acS.somente_leitura === false &&
+    'plano' in acS && Array.isArray(acS.modulos_plano), acS)
+  confere('user_clinic_ids() em suporte = só B', (await como(db, admin, () => valor(db, 'SELECT array_agg(x)::text FROM public.user_clinic_ids() x'))) === `{${clB}}`)
+  confere('Dono B sem sessão: meu_acesso.suporte = null (chave presente)', await como(db, donoB, async () => {
+    const a = await valor(db, 'SELECT public.meu_acesso() AS a')
+    return a && 'suporte' in a && a.suporte === null && a.role_name === 'Dono'
+  }))
+
+  // Plano: módulo fora do plano é none também em suporte.
+  const soConv = await novoPlano(db, 'Só Convênios Suporte', { modules: ['convenios'] })
+  await db.query(`INSERT INTO inventory_items (clinic_id, name) VALUES ($1, 'Luva B')`, [clB])
+  await db.query('UPDATE clinics SET plan_id = $2 WHERE id = $1', [clB, soConv])
+  confere('suporte segue o plano: estoque fora do plano = none, não lê inventory_items',
+    (await como(db, admin, () => valor(db, `SELECT public.nivel_efetivo($1, 'estoque')`, [clB]))) === 'none' &&
+    (await como(db, admin, () => valor(db, 'SELECT count(*)::int FROM inventory_items'))) === 0)
+  await db.query('UPDATE clinics SET plan_id = NULL WHERE id = $1', [clB])
+
+  // B suspensa: lê e não escreve.
+  await db.query(`UPDATE clinics SET status = 'suspensa' WHERE id = $1`, [clB])
+  confere('B suspensa: admin em suporte lê', (await como(db, admin, () => valor(db, 'SELECT count(*)::int FROM patients'))) === 2)
+  await como(db, admin, () => esperaErro('B suspensa: admin em suporte não insere', db.query(`INSERT INTO patients (clinic_id, name) VALUES ($1, 'Bloqueado')`, [clB]), NAO_RLS))
+  confere('B suspensa: admin em suporte não altera (0 linhas)', (await como(db, admin, () => db.query(`UPDATE patients SET name = 'X'`))).affectedRows === 0)
+  const acSusp = await como(db, admin, () => valor(db, 'SELECT public.meu_acesso() AS a'))
+  confere('B suspensa: meu_acesso em suporte somente_leitura, tudo read', acSusp?.somente_leitura === true && Object.values(acSusp.permissoes).every((n) => n === 'read'), acSusp)
+  await db.query(`UPDATE clinics SET status = 'ativa' WHERE id = $1`, [clB])
+
+  // Sessão encerrada ou vencida: nada de B.
+  await db.query('UPDATE support_sessions SET ended_at = now() WHERE id = $1', [sess])
+  confere('sessão encerrada (ended_at): admin não lê B', (await como(db, admin, () => valor(db, 'SELECT count(*)::int FROM patients'))) === 0 &&
+    (await como(db, admin, () => valor(db, 'SELECT public.sessao_suporte()'))) === null &&
+    (await como(db, admin, () => valor(db, 'SELECT public.meu_acesso() AS a'))) === null)
+  await db.query(`INSERT INTO support_sessions (admin_user_id, clinic_id, started_at, expires_at) VALUES ($1, $2, now() - interval '3 hours', now() - interval '1 hour')`, [admin, clB])
+  confere('sessão vencida (expires_at no passado): admin não lê B', (await como(db, admin, () => valor(db, 'SELECT count(*)::int FROM patients'))) === 0 &&
+    (await como(db, admin, () => valor(db, `SELECT public.nivel_efetivo($1, 'pacientes')`, [clB]))) === 'none')
+
+  // Admin que também é Dono de A.
+  const ownerA = await valor(db, `SELECT id FROM clinic_roles WHERE clinic_id = $1 AND is_owner`, [clA])
+  await db.query(`INSERT INTO clinic_users (clinic_id, user_id, role_id, name) VALUES ($1, $2, $3, 'Admin Plataforma')`, [clA, admin, ownerA])
+  confere('admin Dono de A sem sessão lê A', (await como(db, admin, () => valor(db, 'SELECT array_agg(name)::text FROM patients'))) === '{"Paciente A"}')
+  await db.query('INSERT INTO support_sessions (admin_user_id, clinic_id) VALUES ($1, $2)', [admin, clB])
+  const nomes2 = (await como(db, admin, () => db.query('SELECT name FROM patients ORDER BY name'))).rows.map((r) => r.name)
+  confere('admin Dono de A com sessão em B não lê A (só B)', !nomes2.includes('Paciente A') && nomes2.includes('Paciente B'), nomes2)
+  confere('admin Dono de A com sessão em B: nivel_efetivo em A = none', (await como(db, admin, () => valor(db, `SELECT public.nivel_efetivo($1, 'pacientes')`, [clA]))) === 'none')
+  await como(db, admin, () => esperaErro('admin Dono de A com sessão em B não escreve em A', db.query(`INSERT INTO patients (clinic_id, name) VALUES ($1, 'Pela A')`, [clA]), NAO_RLS))
+  confere('meu_acesso com sessão em B mostra B (Suporte), não A', (await como(db, admin, () => valor(db, 'SELECT public.meu_acesso() AS a')))?.clinic_id === clB)
+  // Duas sessões abertas: vale a mais recente.
+  await db.query(`INSERT INTO support_sessions (admin_user_id, clinic_id, started_at) VALUES ($1, $2, now() - interval '10 minutes')`, [admin, clA])
+  confere('duas sessões abertas: sessao_suporte() = a mais recente', (await como(db, admin, () => valor(db, 'SELECT public.sessao_suporte()'))) === clB)
+  await db.query('UPDATE support_sessions SET ended_at = now() WHERE admin_user_id = $1', [admin])
+  confere('sem sessão volta a A', (await como(db, admin, () => valor(db, 'SELECT array_agg(name)::text FROM patients'))) === '{"Paciente A"}' &&
+    (await como(db, admin, () => valor(db, 'SELECT public.meu_acesso() AS a')))?.clinic_id === clA)
+  // Fora de platform_admins, uma sessão aberta não vale.
+  await db.query('INSERT INTO support_sessions (admin_user_id, clinic_id) VALUES ($1, $2)', [donoA, clB])
+  confere('sessão de quem não está em platform_admins não vale', (await como(db, donoA, () => valor(db, 'SELECT public.sessao_suporte()'))) === null &&
+    (await como(db, donoA, () => valor(db, 'SELECT array_agg(name)::text FROM patients'))) === '{"Paciente A"}')
+
+  // Tabelas da plataforma: só o servidor.
+  for (const t of TABELAS_PLATAFORMA) {
+    await como(db, donoA, () => esperaErro(`usuário comum não lê ${t}`, db.query(`SELECT * FROM ${t}`), 'permission denied'))
+    await como(db, admin, () => esperaErro(`admin (pelo navegador) também não lê ${t}`, db.query(`SELECT * FROM ${t}`), 'permission denied'))
+    await esperaErro(`anon não lê ${t}`, (async () => { await db.exec('SET ROLE anon'); try { await db.query(`SELECT * FROM ${t}`) } finally { await db.exec('RESET ROLE') } })(), 'permission denied')
+    const rls = await um(db, `SELECT c.relrowsecurity AS rls, (SELECT count(*)::int FROM pg_policies p WHERE p.tablename = c.relname) AS n FROM pg_class c WHERE c.relname = $1 AND c.relnamespace = 'public'::regnamespace`, [t])
+    confere(`${t}: RLS ligada e sem policy`, rls?.rls === true && rls.n === 0, rls)
+  }
+  await como(db, donoA, () => esperaErro('usuário comum não insere em support_sessions', db.query('INSERT INTO support_sessions (admin_user_id, clinic_id) VALUES ($1, $2)', [donoA, clB]), 'permission denied'))
+  confere('sou_admin_plataforma() falso para usuário comum', (await como(db, donoA, () => valor(db, 'SELECT public.sou_admin_plataforma()'))) === false)
+  confere('sou_admin_plataforma() verdadeiro para o admin', (await como(db, admin, () => valor(db, 'SELECT public.sou_admin_plataforma()'))) === true)
+  await esperaErro('anon não chama sou_admin_plataforma', (async () => { await db.exec('SET ROLE anon'); try { await db.query('SELECT public.sou_admin_plataforma()') } finally { await db.exec('RESET ROLE') } })(), 'permission denied')
+
+  // Excluir a clínica apaga sessões e eventos dela.
+  await db.query('DELETE FROM clinics WHERE id = $1', [clB])
+  confere('excluir a clínica apaga sessões e eventos dela',
+    (await valor(db, 'SELECT count(*)::int FROM support_sessions WHERE clinic_id = $1', [clB])) === 0 &&
+    (await valor(db, 'SELECT count(*)::int FROM clinic_events WHERE clinic_id = $1', [clB])) === 0)
+}
+
+await cenario('Suporte e admin (banco novo + arquivo da etapa 2)', async () => {
+  const db = await novoBanco(SCHEMA_NOVO)
+  await rodar(db, PLANOS)
+  await verificarSuporte(db)
+})
+
+await cenario('Suporte e admin (banco novo + cargos 2x + etapa 2 2x)', async () => {
+  const db = await novoBanco(SCHEMA_NOVO)
+  await rodar(db, MIGRACAO)
+  await rodar(db, MIGRACAO)
+  await rodar(db, PLANOS)
+  await rodar(db, PLANOS)
+  await verificarSuporte(db)
+})
+
+await cenario('Suporte e admin (banco antigo + cargos + etapa 2 2x)', async () => {
+  const db = await novoBanco(SCHEMA_ANTIGO)
+  await rodar(db, MIGRACAO)
+  await rodar(db, PLANOS)
+  await rodar(db, PLANOS)
+  await verificarSuporte(db)
+}, { precisaAntigo: true })
+
+await cenario('Banco antigo (OLD_REF) + cargos + planos 2x: clínicas existentes viram Fundadora ativa', async () => {
+  const db = await novoBanco(SCHEMA_ANTIGO)
+  await novoLogin(db, 'a.planos@exemplo.test', { clinic_name: 'Clínica A' })
+  await novoLogin(db, 'b.planos@exemplo.test', { clinic_name: 'Clínica B' })
+  await rodar(db, MIGRACAO)
+  await rodar(db, PLANOS)
+  const fund = await um(db, `SELECT id, public, active, price_cents, max_professionals, trial_days, modules FROM plans WHERE name = 'Fundadora'`)
+  confere('Fundadora criada com os valores combinados',
+    fund?.public === false && fund.active === true && fund.price_cents === 0 && fund.max_professionals === null && fund.trial_days === 0 &&
+    JSON.stringify(fund.modules) === JSON.stringify(OPCIONAIS), fund)
+  const cls = (await db.query('SELECT id, status, plan_id, trial_ends_at FROM clinics ORDER BY id')).rows
+  confere('clínicas existentes: ativa + Fundadora', cls.length === 2 && cls.every((c) => c.status === 'ativa' && c.plan_id === fund.id && c.trial_ends_at === null), cls)
+  const priv = (await db.query(`SELECT column_name FROM information_schema.column_privileges WHERE table_name = 'clinics' AND grantee = 'authenticated' AND privilege_type = 'UPDATE' ORDER BY 1`)).rows.map((r) => r.column_name)
+  confere('migração: authenticated tem UPDATE só nas colunas editáveis', JSON.stringify(priv) === JSON.stringify([...COLUNAS_EDITAVEIS].sort()), priv)
+  const donoA = await valor(db, `SELECT id FROM auth.users WHERE email = 'a.planos@exemplo.test'`)
+  await como(db, donoA, () => esperaErro('migração: Dono não altera clinics.status', db.query(`UPDATE clinics SET status = 'ativa'`), 'permission denied'))
+  confere('migração: Dono altera clinics.phone', (await como(db, donoA, () => db.query(`UPDATE clinics SET phone = '1'`))).affectedRows === 1)
+
+  // Situação mudada depois (Admin) não volta na segunda execução.
+  await db.query(`UPDATE clinics SET status = 'suspensa' WHERE id = $1`, [cls[0].id])
+  const antes = JSON.stringify((await db.query('SELECT * FROM clinics ORDER BY id')).rows)
+  const planosAntes = JSON.stringify((await db.query('SELECT * FROM plans ORDER BY id')).rows)
+  await rodar(db, PLANOS)
+  confere('segunda execução não muda clínicas', JSON.stringify((await db.query('SELECT * FROM clinics ORDER BY id')).rows) === antes)
+  confere('segunda execução não muda planos (uma Fundadora só)', JSON.stringify((await db.query('SELECT * FROM plans ORDER BY id')).rows) === planosAntes &&
+    (await valor(db, `SELECT count(*)::int FROM plans WHERE lower(name) = 'fundadora'`)) === 1)
+
+  const c = await novoLogin(db, 'c.planos@exemplo.test', { clinic_name: 'Clínica C' })
+  const cc = await um(db, `SELECT c.status, c.plan_id, c.trial_ends_at = ${HOJE_SP} + 14 AS quatorze FROM clinics c JOIN clinic_users cu ON cu.clinic_id = c.id WHERE cu.user_id = $1`, [c])
+  confere('cadastro depois da migração nasce em_teste (Fundadora não é pública)', cc?.status === 'em_teste' && cc.plan_id === null && cc.quatorze === true, cc)
+  await rodar(db, PLANOS)
+  confere('terceira execução não pega a clínica nova', (await um(db, 'SELECT c.status FROM clinics c JOIN clinic_users cu ON cu.clinic_id = c.id WHERE cu.user_id = $1', [c]))?.status === 'em_teste')
+  const acC = await como(db, c, () => valor(db, 'SELECT public.meu_acesso() AS a'))
+  confere('meu_acesso do cadastro novo traz situação', acC?.status === 'em_teste' && acC.somente_leitura === false && acC.plano === null, acC)
+  const b = await valor(db, `SELECT cu.user_id FROM clinic_users cu JOIN clinics c ON c.id = cu.clinic_id WHERE c.name = 'Clínica B'`)
+  const acB = await como(db, b, () => valor(db, 'SELECT public.meu_acesso() AS a'))
+  confere('meu_acesso de clínica Fundadora: plano Fundadora e todos os módulos', acB?.plano?.name === 'Fundadora' && acB.modulos_plano.length === 12, acB)
+}, { precisaAntigo: true })
+
 // ── RLS por módulo e nível (verificações em rls.mjs) ─────────
 const { verificarRls } = await import('./rls.mjs')
 const H = { confere, esperaErro, novoLogin, convidar, como, um, valor }
 
 await cenario('RLS: banco novo (schema.sql atual)', async () => {
   const db = await novoBanco(SCHEMA_NOVO)
+  await rodar(db, PLANOS)
   await verificarRls(db, 'novo', H)
 })
 
@@ -331,6 +668,8 @@ await cenario('RLS: banco novo + arquivo da migração 2x', async () => {
   const db = await novoBanco(SCHEMA_NOVO)
   await rodar(db, MIGRACAO)
   await rodar(db, MIGRACAO)
+  await rodar(db, PLANOS)
+  await rodar(db, PLANOS)
   await verificarRls(db, 'novo+mig', H)
 })
 
@@ -343,6 +682,8 @@ await cenario('RLS: banco antigo (OLD_REF) + migração 2x', async () => {
   confere('antes: existem as policies antigas', n0 > 20, n0)
   const av1 = await rodar(db, MIGRACAO)
   await rodar(db, MIGRACAO)
+  await rodar(db, PLANOS)
+  await rodar(db, PLANOS)
   confere('migração não avisa de outras policies de storage', !av1.some((m) => m.includes('outras policies')), av1)
   confere('depois: nenhuma policy clinic_member* nem health_receipts_select/insert/delete nem storage antiga',
     (await valor(db, `SELECT count(*)::int FROM pg_policies WHERE policyname LIKE 'clinic_member%' OR policyname IN ('health_receipts_select','health_receipts_insert','health_receipts_delete','anneOdonto_select','anneOdonto_insert','anneOdonto_delete','expense_receipts_select','expense_receipts_insert','expense_receipts_delete')`)) === 0)

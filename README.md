@@ -534,6 +534,14 @@ Painel em Relatórios → Visão geral, com números reais da clínica: escolha 
 
 ---
 
+## Primeiro admin da plataforma
+
+O painel `/admin` só abre para quem está em `platform_admins`. Para criar o primeiro admin (login já confirmado, sem clínica), com o SQL de planos/Admin já aplicado e `SUPABASE_SERVICE_ROLE_KEY` no `.env.local`:
+
+```bash
+node --env-file=.env.local scripts/criar-admin.mjs <email> <senha> <nome>
+```
+
 ## Trabalhando em equipe
 
 - **Antes de começar a mexer:** `git pull`

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ChevronLeft, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useClinicStore } from '@/store/clinicStore'
+import { useSomenteLeitura } from '@/lib/acesso/tela'
 import { GradePermissoes, permissoesVazias } from '@/components/usuarios/GradePermissoes'
 import { chamar, inputCls, selectCls, type CargoLinha } from '@/components/usuarios/tipos'
 import type { Permissoes } from '@/lib/acesso/modulos'
@@ -15,7 +16,9 @@ interface Editor {
 }
 
 export default function CargosPage() {
-  const { clinicId } = useClinicStore()
+  const { clinicId, modulosPlano } = useClinicStore()
+  // Clínica bloqueada: o servidor recusa as gravações, então a tela só mostra.
+  const somenteLeitura = useSomenteLeitura()
   const [cargos, setCargos] = useState<CargoLinha[]>([])
   const [loading, setLoading] = useState(true)
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -89,12 +92,14 @@ export default function CargosPage() {
           </Link>
           <h1 className="text-2xl sm:text-[26px] font-semibold text-tinta leading-tight">Cargos</h1>
         </div>
-        <button
-          onClick={abrirNovo}
-          className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors"
-        >
-          <Plus className="w-4 h-4" /> Novo cargo
-        </button>
+        {!somenteLeitura && (
+          <button
+            onClick={abrirNovo}
+            className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors"
+          >
+            <Plus className="w-4 h-4" /> Novo cargo
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -116,7 +121,7 @@ export default function CargosPage() {
                   {c.usuarios === 1 ? '1 usuário' : `${c.usuarios} usuários`}
                 </p>
               </div>
-              {!c.ehDono && (
+              {!c.ehDono && !somenteLeitura && (
                 <div className="flex items-center gap-2 shrink-0">
                   <button onClick={() => abrirEdicao(c)} aria-label={`Editar ${c.nome}`}
                     className="p-1.5 rounded-lg text-tinta-3 hover:bg-porcelana hover:text-tinta-2 transition-colors">
@@ -138,7 +143,7 @@ export default function CargosPage() {
         </div>
       )}
 
-      {editor && (
+      {editor && !somenteLeitura && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
           <div className="absolute inset-0 bg-black/50" onClick={() => setEditor(null)} />
           <div role="dialog" aria-label={editor.id ? 'Editar cargo' : 'Novo cargo'} className="relative bg-white rounded-xl shadow-xl w-full max-w-xl mx-4 max-h-[90vh] overflow-y-auto">
@@ -166,7 +171,7 @@ export default function CargosPage() {
               )}
               <div>
                 <p className="block text-sm font-medium text-tinta mb-2">Permissões</p>
-                <GradePermissoes valor={editor.permissoes} onChange={(permissoes) => setEditor({ ...editor, permissoes })} />
+                <GradePermissoes valor={editor.permissoes} modulosPlano={modulosPlano} onChange={(permissoes) => setEditor({ ...editor, permissoes })} />
               </div>
               {error && <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
               <div className="flex gap-3 pt-1">

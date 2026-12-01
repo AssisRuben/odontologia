@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server'
 import { withClinic } from '@/lib/ia/rotas'
 import { createUsuariosRepo, destinoDefinirSenha, MSG, tratar, FalhaUsuarios } from '@/lib/usuarios/repo'
+import { registrarEvento } from '@/lib/plataforma/eventos'
 import { validarConvite } from '@/lib/usuarios/validar'
 
 export const dynamic = 'force-dynamic'
@@ -38,14 +39,15 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  return withClinic('usuarios POST', { dono: true }, async ({ clinicId, admin }) =>
+  return withClinic('usuarios POST', { dono: true, nivel: 'write' }, async ({ clinicId, userId, admin, acesso }) =>
     tratar(async () => {
       const v = validarConvite(await req.json().catch(() => null))
       if (!v.ok) return { status: 422, body: { error: v.error } }
       const { email, nome, cargoId, profissionalId } = v.input
       const repo = createUsuariosRepo(admin)
 
-      if (!(await repo.cargo(clinicId, cargoId))) return { status: 404, body: { error: 'Cargo não encontrado.' } }
+      const cargo = await repo.cargo(clinicId, cargoId)
+      if (!cargo) return { status: 404, body: { error: 'Cargo não encontrado.' } }
       if (profissionalId) {
         if (!(await repo.profissional(clinicId, profissionalId))) {
           return { status: 404, body: { error: 'Profissional não encontrado.' } }
@@ -67,12 +69,20 @@ export async function POST(req: NextRequest) {
         })
         criado = true
         if (profissionalId) await repo.ligarProfissional(clinicId, profissionalId, userId)
+        await registrarEvento(admin, {
+          clinicId, tipo: 'usuario_convidado', quemUserId: acesso.userId, quemNome: acesso.professionalName ?? acesso.roleName,
+          detalhe: { vinculoId: id, nome, email, cargoId, cargoNome: cargo.name, convidado },
+        })
         return { status: 201, body: { id, convidado } }
       }
 
       // Login já existente com o e-mail (confirmado ou não).
       const existente = await repo.loginPorEmail(email)
       if (existente) {
+        // Numa sessão de suporte o Admin é tratado como Dono: nunca ligar o login dele (nem de outro Admin) à clínica.
+        const { data: ehAdmin, error: erroAdmin } = await admin.from('platform_admins').select('user_id').eq('user_id', existente.id).maybeSingle()
+        if (erroAdmin) throw new FalhaUsuarios(500, erroAdmin.message)
+        if (existente.id === userId || ehAdmin) return { status: 422, body: { error: 'Este e-mail não pode ser convidado.' } }
         const outro = await repo.vinculoDoLogin(existente.id)
         if (outro) return { status: 409, body: { error: outro.clinic_id === clinicId ? MSG.JA_DESTA : MSG.JA_OUTRA } }
         if (existente.confirmed) return vincular(existente.id, false)
