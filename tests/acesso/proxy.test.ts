@@ -8,6 +8,7 @@ describe('rotaSemLogin', () => {
     expect(rotaSemLogin('/api/public/x')).toBe(true)
     expect(rotaSemLogin('/api/cron/x')).toBe(true)
     expect(rotaSemLogin('/api/webhooks/x')).toBe(true)
+    expect(rotaSemLogin('/auth/confirmar')).toBe(true)
   })
   it('exige login nas demais', () => {
     expect(rotaSemLogin('/agenda')).toBe(false)
