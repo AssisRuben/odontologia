@@ -7,7 +7,7 @@ vi.mock('@/lib/auth/currentClinic', () => ({ getAcesso: () => getAcesso() }))
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({}) }))
 
 import { withClinic } from '@/lib/ia/rotas'
-import { exigirAcesso, permitido } from '@/lib/acesso/rota'
+import { exigirAcesso, mensagemDeRecusa, permitido } from '@/lib/acesso/rota'
 import type { Exigencia } from '@/lib/acesso/rota'
 
 const cargo = (nome: string) => CARGOS_PRONTOS.find((c) => c.nome === nome)!.permissoes
@@ -73,5 +73,46 @@ describe('exigirAcesso', () => {
       expect(r.ok).toBe(false)
       if (!r.ok) expect(r.response.status).toBe(status)
     }
+  })
+})
+
+describe('recusa por modo somente leitura', () => {
+  const LEITURA = { error: 'A clínica está em modo somente leitura.' }
+  const tudoRead = Object.fromEntries(Object.keys(acessoFalso().permissoes).map((m) => [m, 'read'])) as ReturnType<typeof acessoFalso>['permissoes']
+  const bloqueada = () => acessoFalso({ somenteLeitura: true, permissoes: tudoRead })
+
+  it('mensagemDeRecusa: somente leitura só quando a escrita é que foi barrada pela situação', () => {
+    expect(mensagemDeRecusa(bloqueada(), { modulo: 'agenda', nivel: 'write' })).toBe(LEITURA.error)
+    expect(mensagemDeRecusa(bloqueada(), { dono: true, nivel: 'write' })).toBe(LEITURA.error)
+    // sem leitura no módulo, ou sem ser Dono, ou inativo: mensagem genérica
+    const semEstoque = acessoFalso({ somenteLeitura: true, permissoes: { ...tudoRead, estoque: 'none' } })
+    expect(mensagemDeRecusa(semEstoque, { modulo: 'estoque', nivel: 'write' })).toBe(MSG.error)
+    expect(mensagemDeRecusa(acessoFalso({ somenteLeitura: true, isOwner: false, permissoes: tudoRead }), { dono: true, nivel: 'write' })).toBe(MSG.error)
+    expect(mensagemDeRecusa(acessoFalso({ somenteLeitura: true, active: false, permissoes: tudoRead }), { modulo: 'agenda', nivel: 'write' })).toBe(MSG.error)
+    // clínica liberada: genérica
+    expect(mensagemDeRecusa(acessoFalso({ permissoes: tudoRead }), { modulo: 'agenda', nivel: 'write' })).toBe(MSG.error)
+  })
+
+  it('withClinic responde 403 com a mensagem de somente leitura', async () => {
+    getAcesso.mockResolvedValue(bloqueada())
+    const res = await withClinic('t', { modulo: 'agenda', nivel: 'write' }, vi.fn())
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual(LEITURA)
+  })
+
+  it('exigirAcesso responde 403 com a mensagem de somente leitura', async () => {
+    getAcesso.mockResolvedValue(bloqueada())
+    const r = await exigirAcesso({ dono: true, nivel: 'write' })
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.response.status).toBe(403)
+      expect(await r.response.json()).toEqual(LEITURA)
+    }
+  })
+
+  it('exigirAcesso mantém a mensagem genérica nas outras recusas', async () => {
+    getAcesso.mockResolvedValue(dent())
+    const r = await exigirAcesso({ modulo: 'financeiro', nivel: 'read' })
+    if (!r.ok) expect(await r.response.json()).toEqual(MSG)
   })
 })

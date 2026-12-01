@@ -18,3 +18,28 @@ describe('telas de Configurações abertas por outros módulos', () => {
     expect(ler(arquivo)).toContain(`usePode('${modulo}', 'write')`)
   })
 })
+
+describe('telas de Configurações em modo somente leitura', () => {
+  it.each([
+    'app/(dashboard)/configuracoes/clinica/page.tsx',
+    'app/(dashboard)/configuracoes/taxas/page.tsx',
+    'app/(dashboard)/configuracoes/anamnese/page.tsx',
+  ])('%s exige configuracoes write para gravar', (arquivo) => {
+    expect(ler(arquivo)).toContain("usePode('configuracoes', 'write')")
+  })
+
+  it.each([
+    'app/(dashboard)/configuracoes/clinica/page.tsx',
+    'app/(dashboard)/configuracoes/taxas/page.tsx',
+  ])('%s confere as linhas gravadas (RLS recusa sem erro)', (arquivo) => {
+    expect(ler(arquivo)).toMatch(/\.update\([\s\S]*?\.select\('id'\)/)
+    expect(ler(arquivo)).toContain('nenhuma alteração foi aplicada')
+  })
+
+  it.each([
+    'app/(dashboard)/configuracoes/usuarios/page.tsx',
+    'app/(dashboard)/configuracoes/cargos/page.tsx',
+  ])('%s esconde as gravações do Dono com a clínica bloqueada', (arquivo) => {
+    expect(ler(arquivo)).toContain('useSomenteLeitura()')
+  })
+})
