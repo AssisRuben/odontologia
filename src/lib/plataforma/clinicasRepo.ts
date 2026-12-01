@@ -151,7 +151,8 @@ export function createClinicasRepo(admin: SupabaseClient) {
       }
       const { data: us, error: e2 } = await admin
         .from('clinic_users')
-        .select('user_id, name, active, clinic_roles(name)')
+        // Duas FKs ligam clinic_users a clinic_roles (role_id e a do cargo da mesma clínica): nomear a de role_id.
+        .select('user_id, name, active, clinic_roles!clinic_users_role_id_fkey(name)')
         .eq('clinic_id', id)
         .order('created_at')
       falha('ficha/usuarios', e2)
