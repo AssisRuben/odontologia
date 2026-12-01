@@ -32,7 +32,7 @@ export function FaixaSuporte() {
   }
 
   return (
-    <div role="status" className="bg-petroleo text-white text-sm px-4 py-2 flex items-center justify-center gap-2 flex-wrap">
+    <div role="status" className="sticky top-14 z-30 print:hidden bg-petroleo text-white text-sm px-4 py-2 flex items-center justify-center gap-2 flex-wrap">
       <LifeBuoy className="w-4 h-4 shrink-0" />
       <span>Você está como {clinicName ?? 'a clínica'} (suporte) —</span>
       <button type="button" onClick={sair} disabled={saindo} className="font-semibold underline underline-offset-2 hover:opacity-90 disabled:opacity-60">

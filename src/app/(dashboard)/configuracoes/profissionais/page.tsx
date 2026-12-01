@@ -273,7 +273,7 @@ export default function ProfissionaisPage() {
                     </p>
                   )}
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                {podeEditar && <div className="flex items-center gap-2 shrink-0">
                   <button onClick={() => openEdit(p)}
                     className="p-1.5 rounded-lg text-tinta-3 hover:bg-porcelana hover:text-tinta-2 transition-colors">
                     <Pencil className="w-4 h-4" />
@@ -282,7 +282,7 @@ export default function ProfissionaisPage() {
                     className="p-1.5 rounded-lg text-tinta-3 hover:bg-red-50 hover:text-red-500 transition-colors disabled:opacity-40">
                     <Trash2 className="w-4 h-4" />
                   </button>
-                </div>
+                </div>}
               </div>
             ))
           )}
@@ -290,7 +290,7 @@ export default function ProfissionaisPage() {
       )}
 
       {/* Modal form */}
-      {showForm && (
+      {showForm && podeEditar && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
           <div className="absolute inset-0 bg-black/50" onClick={closeForm} />
           <div className="relative bg-white rounded-xl shadow-xl w-full max-w-xl mx-4 max-h-[90vh] overflow-y-auto">

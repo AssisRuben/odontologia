@@ -21,8 +21,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <Navbar />
         </div>
         <main className="pt-14 pb-16 md:pb-0 md:pl-[220px] md:group-data-[menu=recolhido]/app:pl-16 motion-safe:transition-[padding] motion-safe:duration-200 print:p-0">
+          <FaixaSuporte />
           <div className="print:hidden">
-            <FaixaSuporte />
             <FaixaSituacao />
             <WhatsAppBanner />
           </div>
