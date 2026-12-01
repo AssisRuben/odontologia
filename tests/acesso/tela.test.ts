@@ -56,8 +56,9 @@ describe('rotaPermitida', () => {
   it('rotas livres', () => {
     expect(rotaPermitida('/ajuda', tudoNone, false)).toBe(true);
   });
-  it('Dono passa em tudo', () => {
-    expect(rotaPermitida('/financeiro', tudoNone, true)).toBe(true);
+  it('Dono sem atalho: o módulo decide', () => {
+    expect(rotaPermitida('/estoque', { ...tudoNone, estoque: 'none' }, true)).toBe(false);
+    expect(rotaPermitida('/estoque', { ...tudoNone, estoque: 'read' }, true)).toBe(true);
   });
 });
 
@@ -73,7 +74,7 @@ describe('abaPermitida', () => {
     expect(abaPermitida('xyz', tudoNone, true)).toBe(false);
   });
   it('Dono vê todas', () => {
-    expect(abaPermitida('pagamentos', tudoNone, true)).toBe(true);
+    expect(abaPermitida('pagamentos', tudoNone, true)).toBe(false);
   });
 });
 
@@ -84,7 +85,7 @@ describe('primeiraRotaPermitida', () => {
     expect(primeiraRotaPermitida({ ...tudoNone, agente_ia: 'read' }, false)).toBe('/configuracoes');
   });
   it('Dono vai para a agenda', () => {
-    expect(primeiraRotaPermitida(tudoNone, true)).toBe('/agenda');
+    expect(primeiraRotaPermitida({ ...tudoNone, financeiro: 'read' }, true)).toBe('/financeiro');
   });
   it('sem nada cai na ajuda', () => {
     expect(primeiraRotaPermitida(tudoNone, false)).toBe('/ajuda');

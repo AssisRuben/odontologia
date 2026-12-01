@@ -7,7 +7,7 @@ vi.mock('@/lib/auth/currentClinic', () => ({ getAcesso: () => getAcesso() }))
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({}) }))
 
 import { withClinic } from '@/lib/ia/rotas'
-import { exigirAcesso } from '@/lib/acesso/rota'
+import { exigirAcesso, permitido } from '@/lib/acesso/rota'
 import type { Exigencia } from '@/lib/acesso/rota'
 
 const cargo = (nome: string) => CARGOS_PRONTOS.find((c) => c.nome === nome)!.permissoes
@@ -45,6 +45,22 @@ describe('withClinic', () => {
       return { status: 200, body: {} }
     })
     expect(visto).toBe('00000000-0000-4000-8000-0000000000c1')
+  })
+})
+
+describe('permitido: somente leitura e Dono', () => {
+  const tudoRead = Object.fromEntries(Object.keys(acessoFalso().permissoes).map((m) => [m, 'read'])) as ReturnType<typeof acessoFalso>['permissoes']
+  it('somente leitura recusa {dono, write}, aceita {dono} e {dono, read}', () => {
+    const a = acessoFalso({ somenteLeitura: true })
+    expect(permitido(a, { dono: true, nivel: 'write' })).toBe(false)
+    expect(permitido(a, { dono: true })).toBe(true)
+    expect(permitido(a, { dono: true, nivel: 'read' })).toBe(true)
+    expect(permitido(acessoFalso(), { dono: true, nivel: 'write' })).toBe(true)
+  })
+  it('Dono sem write no módulo não escreve (sem atalho)', () => {
+    const a = acessoFalso({ isOwner: true, permissoes: tudoRead })
+    expect(permitido(a, { modulo: 'agenda', nivel: 'write' })).toBe(false)
+    expect(permitido(a, { modulo: 'agenda', nivel: 'read' })).toBe(true)
   })
 })
 

@@ -3,11 +3,11 @@ import { getAcesso, type Acesso } from '@/lib/auth/currentClinic'
 import type { Modulo } from './modulos'
 import { pode } from './permissoes'
 
-export type Exigencia = { modulo: Modulo | Modulo[]; nivel: 'read' | 'write' } | { dono: true }
+export type Exigencia = { modulo: Modulo | Modulo[]; nivel: 'read' | 'write' } | { dono: true; nivel?: 'read' | 'write' }
 
 export function permitido(a: Acesso, e: Exigencia): boolean {
   if (!a.active) return false
-  if ('dono' in e) return a.isOwner
+  if ('dono' in e) return a.isOwner && !(e.nivel === 'write' && a.somenteLeitura)
   return pode(a.permissoes, e.modulo, e.nivel)
 }
 

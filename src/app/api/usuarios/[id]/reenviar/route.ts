@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
  */
 export async function POST(_req: NextRequest, ctx: RouteContext<'/api/usuarios/[id]/reenviar'>) {
   const { id } = await ctx.params
-  return withClinic('usuarios reenviar POST', { dono: true }, async ({ clinicId, userId, admin }) =>
+  return withClinic('usuarios reenviar POST', { dono: true, nivel: 'write' }, async ({ clinicId, userId, admin }) =>
     tratar(async () => {
       if (!isUuid(id)) return { status: 422, body: { error: 'Identificador inválido.' } }
       const repo = createUsuariosRepo(admin)

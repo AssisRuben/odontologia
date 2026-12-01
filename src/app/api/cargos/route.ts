@@ -3,6 +3,7 @@ import { withClinic } from '@/lib/ia/rotas'
 import { MODULOS, type Permissoes } from '@/lib/acesso/modulos'
 import { PERMISSOES_DONO } from '@/lib/acesso/cargosProntos'
 import { createUsuariosRepo, tratar } from '@/lib/usuarios/repo'
+import { registrarEvento } from '@/lib/plataforma/eventos'
 import { validarCargo } from '@/lib/usuarios/validar'
 
 export const dynamic = 'force-dynamic'
@@ -27,11 +28,15 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  return withClinic('cargos POST', { dono: true }, async ({ clinicId, admin }) =>
+  return withClinic('cargos POST', { dono: true, nivel: 'write' }, async ({ clinicId, admin, acesso }) =>
     tratar(async () => {
       const v = validarCargo(await req.json().catch(() => null))
       if (!v.ok) return { status: 422, body: { error: v.error } }
       const id = await createUsuariosRepo(admin).criarCargo(clinicId, v.input.nome!, v.input.permissoes!)
+      await registrarEvento(admin, {
+        clinicId, tipo: 'cargo_criado', quemUserId: acesso.userId, quemNome: acesso.professionalName ?? acesso.roleName,
+        detalhe: { cargoId: id, nome: v.input.nome },
+      })
       return { status: 201, body: { id } }
     }),
   )

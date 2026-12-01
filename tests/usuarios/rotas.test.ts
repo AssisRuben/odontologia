@@ -82,6 +82,72 @@ const req = (method: string, body?: unknown) =>
   new Request('http://x', { method, body: body === undefined ? undefined : JSON.stringify(body) }) as never
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) }) as never
 
+const eventos = (tipo?: string) => (db.clinic_events ?? []).filter((e) => !tipo || e.tipo === tipo)
+
+describe('somente leitura e eventos', () => {
+  const somenteLeitura = () => { acessoAtual = acessoFalso({ clinicId: CLINIC, userId: U_DONO, somenteLeitura: true }) }
+  it('escritas de Dono com somenteLeitura → 403, sem gravar nada', async () => {
+    somenteLeitura()
+    const corpoConvite = { email: 'nova@exemplo.test', nome: 'Nova', cargoId: R_DENT }
+    expect((await criarCargo(req('POST', { nome: 'Auxiliar', permissoes: {} }))).status).toBe(403)
+    expect((await editarCargo(req('PATCH', { nome: 'X' }), ctx(R_DENT))).status).toBe(403)
+    expect((await apagarCargo(req('DELETE'), ctx(R_DENT))).status).toBe(403)
+    expect((await convidar(req('POST', corpoConvite))).status).toBe(403)
+    expect((await editarUsuario(req('PATCH', { ativo: false }), ctx(V_BIA))).status).toBe(403)
+    expect((await reenviar(req('POST'), ctx(V_BIA))).status).toBe(403)
+    expect(eventos()).toEqual([])
+    expect(db.clinic_roles).toHaveLength(4)
+  })
+  it('somenteLeitura ainda lista usuários e cargos', async () => {
+    somenteLeitura()
+    expect((await listarUsuarios()).status).toBe(200)
+    expect((await listarCargos()).status).toBe(200)
+  })
+  it('POST /api/cargos grava cargo_criado', async () => {
+    const r = await criarCargo(req('POST', { nome: 'Auxiliar', permissoes: {} }))
+    const { id } = await r.json()
+    expect(eventos('cargo_criado')).toEqual([
+      expect.objectContaining({ clinic_id: CLINIC, quem_user_id: U_DONO, detalhe: { cargoId: id, nome: 'Auxiliar' } }),
+    ])
+  })
+  it('PATCH e DELETE de cargo gravam cargo_alterado e cargo_apagado', async () => {
+    await editarCargo(req('PATCH', { nome: 'Novo' }), ctx(R_DENT))
+    await apagarCargo(req('DELETE'), ctx(R_DENT))
+    expect(eventos('cargo_alterado')[0].detalhe).toMatchObject({ cargoId: R_DENT })
+    expect(eventos('cargo_apagado')[0].detalhe).toMatchObject({ cargoId: R_DENT, nome: 'Novo' })
+  })
+  it('convite grava usuario_convidado; edição grava usuario_alterado', async () => {
+    await convidar(req('POST', { email: 'nova@exemplo.test', nome: 'Nova', cargoId: R_DENT }))
+    expect(eventos('usuario_convidado')[0].detalhe).toMatchObject({ email: 'nova@exemplo.test', cargoId: R_DENT, cargoNome: 'Dentista' })
+    await editarUsuario(req('PATCH', { cargoId: R_DENT }), ctx(V_BIA))
+    expect(eventos('usuario_alterado')[0].detalhe).toMatchObject({ vinculoId: V_BIA, cargoId: R_DENT })
+  })
+  it('falha ao gravar o evento não derruba a rota', async () => {
+    falhas['clinic_events:insert'] = { code: 'XX000', message: 'falhou' }
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect((await criarCargo(req('POST', { nome: 'Auxiliar', permissoes: {} }))).status).toBe(201)
+    erro.mockRestore()
+  })
+  it('suporte (roleId nulo) convidando o próprio login → 422', async () => {
+    acessoAtual = acessoFalso({ clinicId: CLINIC, userId: U_DONO, roleId: null, roleName: 'Suporte' })
+    login(U_DONO, true)
+    db.platform_admins = []
+    const r = await convidar(req('POST', { email: 'admin@exemplo.test', nome: 'Adm', cargoId: R_DENT }))
+    expect(r.status).toBe(422)
+    expect(await r.json()).toEqual({ error: 'Este e-mail não pode ser convidado.' })
+    expect(db.clinic_users.filter((v) => v.user_id === U_DONO)).toHaveLength(1)
+  })
+  it('e-mail de outro admin da plataforma → 422', async () => {
+    db.platform_admins = [{ user_id: 'u-admin2', name: 'Adm' }]
+    login('u-admin2', true)
+    const r = await convidar(req('POST', { email: 'adm2@exemplo.test', nome: 'Adm', cargoId: R_DENT }))
+    expect(r.status).toBe(422)
+    expect(await r.json()).toEqual({ error: 'Este e-mail não pode ser convidado.' })
+    expect(vinculoDe('u-admin2')).toBeUndefined()
+    expect(inviteUserByEmail).not.toHaveBeenCalled()
+  })
+})
+
 const dent = CARGOS_PRONTOS[0].permissoes
 const recep = CARGOS_PRONTOS[1].permissoes
 
