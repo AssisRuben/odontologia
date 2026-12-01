@@ -67,6 +67,13 @@ describe.each([ARQUIVO, 'schema.sql'])('%s cadastro e cobrança', (file) => {
     expect(corpo).toMatch(/WHERE id = p_plano AND public AND active/)
     expect(corpo).toContain("RAISE EXCEPTION 'PLANO_INVALIDO'")
     expect(corpo).toContain("RAISE EXCEPTION 'FORMA_INVALIDA'")
+    expect(corpo).toContain("p_documento IS NULL OR p_documento !~ '^([0-9]{11}|[0-9]{14})$'")
+    expect(corpo).toContain("RAISE EXCEPTION 'DOCUMENTO_INVALIDO'")
+    expect(corpo).toContain('IF EXISTS (SELECT 1 FROM clinic_users WHERE user_id = p_user) THEN')
+    expect(corpo).toContain("RAISE EXCEPTION 'JA_CADASTRADO'")
+    // Validações antes do lock e de qualquer INSERT.
+    expect(corpo.indexOf('DOCUMENTO_INVALIDO')).toBeLessThan(corpo.indexOf('pg_advisory_xact_lock'))
+    expect(corpo.indexOf('JA_CADASTRADO')).toBeLessThan(corpo.indexOf('INSERT INTO'))
     expect(corpo).toContain('billing_document = p_documento')
     expect(corpo).toContain("(now() AT TIME ZONE 'America/Sao_Paulo')::date")
     expect(corpo).toContain('seed_message_settings')
@@ -100,6 +107,13 @@ describe(ARQUIVO, () => {
 
   it.each(['criar_clinica_cadastro', 'handle_new_user'])('%s é idêntica no schema.sql', (nome) => {
     expect(funcao(read('schema.sql'), nome)).toBe(funcao(sql, nome))
+  })
+})
+
+describe('2026-12-01-planos-admin.sql', () => {
+  it('avisa para não rodar de novo depois da etapa 3', () => {
+    const cab = read('2026-12-01-planos-admin.sql').split('BEGIN;')[0]
+    expect(cab).toContain('2026-12-02-cadastro-cobranca.sql')
   })
 })
 

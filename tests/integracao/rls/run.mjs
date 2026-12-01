@@ -127,7 +127,7 @@ export const valor = async (db, sql, params = []) => {
 
 // ── Cenários ─────────────────────────────────────────────────
 
-await cenario('Banco novo (schema.sql atual): cadastro, migração 2x, meu_acesso, convite, último Dono', async () => {
+await cenario('Banco novo (schema.sql atual + etapa 2 por cima, gatilho da etapa 2): cadastro, migração 2x, meu_acesso, convite, último Dono', async () => {
   const db = await novoBanco(SCHEMA_NOVO)
   // O cadastro pelo gatilho é da etapa 2 (a etapa 3 o desligou): estes cenários
   // rodam o arquivo da etapa 2 por cima para ter o gatilho que cria a clínica.
@@ -684,7 +684,7 @@ async function cadastrar(db, email, campos = {}) {
   const uid = await novoLogin(db, email, { name: nome, clinic_name: clinica })
   const plano = campos.plano ?? await planoPublico(db)
   const clinic = await comPapel(db, 'service_role', () => valor(db, CHAMA_CADASTRO,
-    [uid, nome, email, clinica, campos.documento ?? CPF, campos.telefone ?? '11999990000',
+    [uid, nome, email, clinica, 'documento' in campos ? campos.documento : CPF, campos.telefone ?? '11999990000',
       campos.endereco ?? 'Rua Inventada, 100', plano, campos.forma ?? 'pix_boleto']))
   return { uid, clinic }
 }
@@ -742,23 +742,33 @@ async function verificarCadastro(db) {
   // Plano inválido e forma inválida: nada criado.
   const oculto = await novoPlano(db, 'Oculto Cadastro', { public: false })
   const inativo = await novoPlano(db, 'Inativo Cadastro', { public: true, active: false })
-  for (const [rotulo, p, forma, erro] of [
+  for (const [rotulo, p, forma, erro, documento = CPF] of [
     ['plano-nao-publico', oculto, 'pix_boleto', 'PLANO_INVALIDO'],
     ['plano-inativo', inativo, 'pix_boleto', 'PLANO_INVALIDO'],
     ['plano-inexistente', '00000000-0000-4000-8000-000000000000', 'pix_boleto', 'PLANO_INVALIDO'],
     ['forma-invalida', plano, 'dinheiro', 'FORMA_INVALIDA'],
+    ['documento-formatado', plano, 'pix_boleto', 'DOCUMENTO_INVALIDO', '529.982.247-25'],
+    ['documento-vazio', plano, 'pix_boleto', 'DOCUMENTO_INVALIDO', ''],
+    ['documento-nulo', plano, 'pix_boleto', 'DOCUMENTO_INVALIDO', null],
+    ['documento-12-digitos', plano, 'pix_boleto', 'DOCUMENTO_INVALIDO', '529982247250'],
   ]) {
     const antes = await valor(db, 'SELECT count(*)::int FROM clinics')
     const email = `${rotulo}.cadastro@exemplo.com`
-    await esperaErro(`${rotulo}: ${erro}`, cadastrar(db, email, { plano: p, forma }), erro)
+    await esperaErro(`${rotulo}: ${erro}`, cadastrar(db, email, { plano: p, forma, documento }), erro)
     const u = await valor(db, 'SELECT id FROM auth.users WHERE email = $1', [email])
     confere(`${rotulo}: nada criado`, (await valor(db, 'SELECT count(*)::int FROM clinics')) === antes &&
       (await valor(db, 'SELECT count(*)::int FROM clinic_users WHERE user_id = $1', [u])) === 0 &&
       (await valor(db, 'SELECT count(*)::int FROM professionals WHERE user_id = $1', [u])) === 0)
   }
 
-  // Quem executa criar_clinica_cadastro.
+  // Login que já tem vínculo: JA_CADASTRADO, nada criado.
   const args = [dona, 'X', 'x.cadastro@exemplo.com', 'X', CPF, null, null, plano, 'pix_boleto']
+  const antesJa = await valor(db, 'SELECT count(*)::int FROM clinics')
+  await esperaErro('login que já tem vínculo: JA_CADASTRADO', comPapel(db, 'service_role', () => db.query(CHAMA_CADASTRO, args)), 'JA_CADASTRADO')
+  confere('login que já tem vínculo: nada criado', (await valor(db, 'SELECT count(*)::int FROM clinics')) === antesJa &&
+    (await valor(db, 'SELECT count(*)::int FROM professionals WHERE user_id = $1', [dona])) === 1)
+
+  // Quem executa criar_clinica_cadastro.
   await como(db, dona, () => esperaErro('authenticated não executa criar_clinica_cadastro', db.query(CHAMA_CADASTRO, args), 'permission denied'))
   await esperaErro('anon não executa criar_clinica_cadastro', comPapel(db, 'anon', () => db.query(CHAMA_CADASTRO, args)), 'permission denied')
 

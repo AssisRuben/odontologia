@@ -86,7 +86,8 @@ REVOKE ALL ON TABLE signup_attempts FROM PUBLIC, anon, authenticated;
 -- p_user. p_nome = nome de quem cadastra (profissional e vínculo). Tudo numa transação:
 -- erro = nada criado.
 -- Plano: precisa ser público e ativo (senão PLANO_INVALIDO). Forma: cartao ou
--- pix_boleto (senão FORMA_INVALIDA).
+-- pix_boleto (senão FORMA_INVALIDA). Documento: 11 ou 14 dígitos, sem pontuação
+-- (senão DOCUMENTO_INVALIDO). Login que já tem vínculo: JA_CADASTRADO.
 -- A clínica nasce em teste, com signup_pending, até hoje (São Paulo) + trial_days do
 -- plano; se o documento (CPF/CNPJ, só dígitos) já está em outra clínica, sem teste
 -- (até hoje). CNPJ (14 dígitos) também vai para clinics.cnpj.
@@ -122,8 +123,16 @@ BEGIN
     RAISE EXCEPTION 'PLANO_INVALIDO';
   END IF;
 
+  IF p_documento IS NULL OR p_documento !~ '^([0-9]{11}|[0-9]{14})$' THEN
+    RAISE EXCEPTION 'DOCUMENTO_INVALIDO';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM clinic_users WHERE user_id = p_user) THEN
+    RAISE EXCEPTION 'JA_CADASTRADO';
+  END IF;
+
   -- Dois cadastros com o mesmo documento ao mesmo tempo: o segundo espera o primeiro.
-  PERFORM pg_advisory_xact_lock(hashtext('criar_clinica_cadastro:' || COALESCE(p_documento, '')));
+  PERFORM pg_advisory_xact_lock(hashtext('criar_clinica_cadastro:' || p_documento));
   v_sem_teste := EXISTS (SELECT 1 FROM clinics WHERE billing_document = p_documento);
 
   INSERT INTO clinics (name, cnpj, phone, address, status, plan_id, trial_ends_at, signup_pending,
