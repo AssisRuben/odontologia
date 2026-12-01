@@ -88,7 +88,8 @@ describe.each(['2026-12-01-planos-admin.sql', 'schema.sql'])('%s planos e situa�
     }
   })
 
-  it('handle_new_user: clínica nasce em teste com o primeiro plano público ativo', () => {
+  // schema.sql: desde a etapa 3 o gatilho não cria nada (ver cadastro-cobranca.test.ts).
+  if (file !== 'schema.sql') it('handle_new_user: clínica nasce em teste com o primeiro plano público ativo', () => {
     const corpo = funcao(sql, 'handle_new_user')
     expect(corpo).toMatch(/FROM plans\s+WHERE public AND active\s+ORDER BY sort_order/)
     expect(corpo).toContain("'em_teste'")
@@ -107,8 +108,10 @@ describe.each(['2026-12-01-planos-admin.sql', 'schema.sql'])('%s planos e situa�
     expect(funcao(sql, 'nivel_efetivo')).toContain('public.sessao_suporte()')
     expect(funcao(sql, 'user_clinic_ids')).toContain('public.sessao_suporte()')
     expect(funcao(sql, 'meu_acesso')).toContain("'suporte'")
-    expect(funcao(sql, 'handle_new_user')).toContain("NEW.raw_user_meta_data->>'admin_plataforma' = 'true'")
-    expect(funcao(sql, 'handle_new_user')).toMatch(/INSERT INTO clinic_events/)
+    if (file !== 'schema.sql') {
+      expect(funcao(sql, 'handle_new_user')).toContain("NEW.raw_user_meta_data->>'admin_plataforma' = 'true'")
+      expect(funcao(sql, 'handle_new_user')).toMatch(/INSERT INTO clinic_events/)
+    }
     expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.sou_admin_plataforma() TO authenticated;')
   })
 
@@ -141,7 +144,7 @@ describe('2026-12-01-planos-admin.sql', () => {
 
   it.each([
     'modulos_essenciais', 'clinica_bloqueada', 'modulo_no_plano', 'nivel_efetivo', 'meu_acesso',
-    'handle_new_user', 'generate_recurring_expenses', 'professionals_limite',
+    'generate_recurring_expenses', 'professionals_limite',
     'sessao_suporte', 'user_clinic_ids', 'clinicas_leitura', 'clinicas_escrita', 'sou_admin_plataforma',
   ])('%s é idêntica no schema.sql', (nome) => {
     expect(funcao(read('schema.sql'), nome)).toBe(funcao(sql, nome))
