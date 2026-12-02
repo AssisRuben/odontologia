@@ -225,7 +225,7 @@ node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
 
 ### 3. Asaas
 
-No painel do Asaas do Sistema Dental, em Integrações > Webhooks, cadastrar `<APP_URL>/api/webhooks/assinatura` com o token acima e os eventos de cobrança (`PAYMENT_*`). Nas configurações da conta, "dias de antecedência" para gerar a cobrança da assinatura define quando a fatura aparece.
+No painel do Asaas do Sistema Dental, em Integrações > Webhooks, cadastrar `<APP_URL>/api/webhooks/assinatura` com o token acima e os eventos de cobrança (`PAYMENT_*`). O Asaas gera cada fatura da assinatura 40 dias antes do vencimento (não há ajuste na conta): com o teste grátis mais curto que isso, a 1ª fatura aparece logo que a assinatura é criada.
 
 ### 4. Confirmação de e-mail (Supabase)
 

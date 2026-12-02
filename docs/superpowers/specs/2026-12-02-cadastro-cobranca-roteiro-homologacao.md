@@ -42,7 +42,7 @@ A conta é a do **Sistema Dental** (não a de uma clínica), em <https://sandbox
   - Token de autenticação: o mesmo token do passo acima
   - Eventos: os de cobrança (`PAYMENT_*`)
   - Marcar como ativo e fila sincronizada ligada, se perguntado.
-- [ ] No Asaas sandbox, nas configurações da conta, anotar o valor de **dias de antecedência** para gerar cobranças de assinatura (7, 14 ou 40 dias). Ele decide **quando a fatura aparece**: com teste de 14 dias e antecedência de 7, a fatura só aparece a 7 dias do fim do teste. Nos testes abaixo, se a fatura demorar a aparecer, é por isso e não é falha (escolha a menor antecedência para testar).
+- [ ] Nada a configurar sobre quando a fatura aparece: o Asaas gera as faturas da assinatura sempre **40 dias antes do vencimento** (não há ajuste na conta). Como o teste grátis é mais curto que isso, a 1ª fatura aparece logo que a assinatura é criada.
 
 ## 3. Supabase da homologação (Auth)
 
@@ -87,7 +87,7 @@ Em Authentication:
 
 Use a clínica `Clínica Teste Um` (Pix/boleto), logada como Dono.
 
-- [ ] **Fatura e link.** Abrir **Configurações > Plano e cobrança**: aparece o plano, a mensalidade e a situação "Em teste". A fatura e o link "Pagar a 1ª mensalidade" na faixa do teste aparecem quando o Asaas gerar a cobrança (ver "dias de antecedência" no item 2); a rotina `assinaturas` (de hora em hora, ou chamada à mão) também cria a assinatura se ela ainda não existir. Conferir no painel do Asaas sandbox a assinatura da clínica, com valor igual ao do plano e 1º vencimento no fim do teste.
+- [ ] **Fatura e link.** Abrir **Configurações > Plano e cobrança**: aparece o plano, a mensalidade e a situação "Em teste". A fatura e o link "Pagar a 1ª mensalidade" na faixa do teste aparecem assim que a assinatura é criada no Asaas (ele gera a fatura 40 dias antes do vencimento); a rotina `assinaturas` (de hora em hora, ou chamada à mão) também cria a assinatura se ela ainda não existir. Conferir no painel do Asaas sandbox a assinatura da clínica, com valor igual ao do plano e 1º vencimento no fim do teste.
 - [ ] A faixa no alto da tela mostra "Teste grátis: faltam N dias." com o link **Pagar a 1ª mensalidade** (só para o Dono; um Dentista não vê o link).
 - [ ] **Pagar no sandbox.** Abrir o link da fatura e pagar (no sandbox do Asaas, na própria página de cobrança ou pelo painel: "Receber em dinheiro"/simular pagamento). Em poucos minutos a situação vira **Ativa** e a faixa some. Na tela do plano, a fatura aparece como paga.
 - [ ] **Vencer sem pagar, clínica que já pagou → atrasada.** No painel do Asaas sandbox, na próxima fatura, mudar o vencimento para ontem (ou na própria fatura, "Alterar vencimento"), e chamar a rotina `assinaturas`: a clínica vira **Em atraso**. O Dono vê "Há uma mensalidade em atraso." com **Pagar agora**; o sistema continua totalmente liberado; o Dentista não vê a faixa.
