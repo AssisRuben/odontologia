@@ -8,11 +8,13 @@ describe('rotaSemLogin', () => {
     expect(rotaSemLogin('/api/public/x')).toBe(true)
     expect(rotaSemLogin('/api/cron/x')).toBe(true)
     expect(rotaSemLogin('/api/webhooks/x')).toBe(true)
+    expect(rotaSemLogin('/auth/confirmar')).toBe(true)
   })
   it('exige login nas demais', () => {
     expect(rotaSemLogin('/agenda')).toBe(false)
     expect(rotaSemLogin('/api/usuarios')).toBe(false)
     expect(rotaSemLogin('/definir-senha-x')).toBe(false)
     expect(rotaSemLogin('/login')).toBe(false)
+    expect(rotaSemLogin('/auth/outra')).toBe(false)
   })
 })

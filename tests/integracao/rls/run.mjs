@@ -29,6 +29,7 @@ export const STUBS = ler(path.join(AQUI, 'stubs.sql'))
 export const SCHEMA_NOVO = ler(path.join(REPO, 'supabase/schema.sql'))
 export const MIGRACAO = ler(path.join(REPO, 'supabase/2026-11-29-cargos-usuarios.sql'))
 export const PLANOS = ler(path.join(REPO, 'supabase/2026-12-01-planos-admin.sql'))
+export const CADASTRO = ler(path.join(REPO, 'supabase/2026-12-02-cadastro-cobranca.sql'))
 // Colunas de clinics que o usuário pode alterar (lidas do código, sem importar TS).
 export const COLUNAS_EDITAVEIS = (() => {
   const txt = ler(path.join(REPO, 'src/lib/plataforma/clinica.ts'))
@@ -126,8 +127,11 @@ export const valor = async (db, sql, params = []) => {
 
 // ── Cenários ─────────────────────────────────────────────────
 
-await cenario('Banco novo (schema.sql atual): cadastro, migração 2x, meu_acesso, convite, último Dono', async () => {
+await cenario('Banco novo (schema.sql atual + etapa 2 por cima, gatilho da etapa 2): cadastro, migração 2x, meu_acesso, convite, último Dono', async () => {
   const db = await novoBanco(SCHEMA_NOVO)
+  // O cadastro pelo gatilho é da etapa 2 (a etapa 3 o desligou): estes cenários
+  // rodam o arquivo da etapa 2 por cima para ter o gatilho que cria a clínica.
+  await rodar(db, PLANOS)
   const dono = await novoLogin(db, 'dono@exemplo.test', { name: 'Ana Teste', clinic_name: 'Clínica Teste' })
 
   const cl = await um(db, `SELECT c.id, c.name FROM clinics c JOIN clinic_users cu ON cu.clinic_id = c.id WHERE cu.user_id = $1`, [dono])
@@ -654,14 +658,205 @@ await cenario('Banco antigo (OLD_REF) + cargos + planos 2x: clínicas existentes
   confere('meu_acesso de clínica Fundadora: plano Fundadora e todos os módulos', acB?.plano?.name === 'Fundadora' && acB.modulos_plano.length === 12, acB)
 }, { precisaAntigo: true })
 
+// ── Cadastro e cobrança (etapa 3) ─────────────────────────────
+// Desde a etapa 3 o gatilho não cria clínica: o cadastro é a rota /api/public/cadastro,
+// que cria o login e chama criar_clinica_cadastro com a service role.
+const CPF = '52998224725'
+const TABELAS_COBRANCA = ['subscription_payments', 'subscription_events', 'signup_attempts']
+const CHAMA_CADASTRO = 'SELECT public.criar_clinica_cadastro($1, $2, $3, $4, $5, $6, $7, $8, $9)'
+
+async function comPapel(db, papel, fn) {
+  await db.exec(`SET ROLE ${papel}`)
+  try { return await fn() } finally { await db.exec('RESET ROLE') }
+}
+
+// Plano público e ativo para os cadastros sem plano escolhido (criado na primeira vez).
+async function planoPublico(db) {
+  return (await valor(db, `SELECT id FROM plans WHERE name = 'Público Cadastro'`)) ??
+    novoPlano(db, 'Público Cadastro', { public: true, trial_days: 14, modules: OPCIONAIS })
+}
+
+// Como a rota de cadastro: login (com name/clinic_name, que o gatilho ignora) e depois
+// criar_clinica_cadastro com a service role. Devolve { uid, clinic }.
+async function cadastrar(db, email, campos = {}) {
+  const nome = campos.nome ?? 'Dona Cadastro'
+  const clinica = campos.clinica ?? 'Clínica Cadastro'
+  const uid = await novoLogin(db, email, { name: nome, clinic_name: clinica })
+  const plano = campos.plano ?? await planoPublico(db)
+  const clinic = await comPapel(db, 'service_role', () => valor(db, CHAMA_CADASTRO,
+    [uid, nome, email, clinica, 'documento' in campos ? campos.documento : CPF, campos.telefone ?? '11999990000',
+      campos.endereco ?? 'Rua Inventada, 100', plano, campos.forma ?? 'pix_boleto']))
+  return { uid, clinic }
+}
+
+// novoLogin para verificarRls depois da etapa 3: o Dono nasce pela função do cadastro.
+async function novoLoginEtapa3(db, email, meta = {}) {
+  const { uid } = await cadastrar(db, email, { nome: meta.name, clinica: meta.clinic_name })
+  return uid
+}
+
+async function verificarCadastro(db) {
+  // Login novo com name/clinic_name: o gatilho não cria nada.
+  const nClin0 = await valor(db, 'SELECT count(*)::int FROM clinics')
+  const solto = await novoLogin(db, 'solto.cadastro@exemplo.com', { name: 'Solto', clinic_name: 'Não Deve Existir' })
+  confere('login novo (name/clinic_name) não cria clínica, profissional, vínculo nem evento',
+    (await valor(db, 'SELECT count(*)::int FROM clinics')) === nClin0 &&
+    (await valor(db, 'SELECT count(*)::int FROM professionals WHERE user_id = $1', [solto])) === 0 &&
+    (await valor(db, 'SELECT count(*)::int FROM clinic_users WHERE user_id = $1', [solto])) === 0 &&
+    (await valor(db, 'SELECT count(*)::int FROM clinic_events WHERE quem_user_id = $1', [solto])) === 0)
+
+  // Cadastro com plano público.
+  const plano = await novoPlano(db, 'Plano Cadastro', { public: true, trial_days: 10, modules: ['convenios'] })
+  const { uid: dona, clinic: cl } = await cadastrar(db, 'Dona.Cadastro@Exemplo.com', { nome: 'Dona Cadastro', clinica: 'Clínica Cadastro', plano, forma: 'cartao' })
+  const c = await um(db, `SELECT name, status, signup_pending, plan_id, trial_ends_at = ${HOJE_SP} + 10 AS dez, billing_document, billing_email,
+    billing_method, phone, address, cnpj, cancel_at FROM clinics WHERE id = $1`, [cl])
+  confere('cadastro: em_teste, signup_pending, plano, teste = hoje SP + trial_days',
+    c?.name === 'Clínica Cadastro' && c.status === 'em_teste' && c.signup_pending === true && c.plan_id === plano && c.dez === true && c.cancel_at === null, c)
+  confere('cadastro: dados de cobrança, telefone e endereço; e-mail em minúsculas; CPF não vai para cnpj',
+    c?.billing_document === CPF && c.billing_email === 'dona.cadastro@exemplo.com' && c.billing_method === 'cartao' &&
+    c.phone === '11999990000' && c.address === 'Rua Inventada, 100' && c.cnpj === null, c)
+  confere('cadastro: três cargos', (await valor(db, 'SELECT count(*)::int FROM clinic_roles WHERE clinic_id = $1', [cl])) === 3)
+  const vin = await um(db, `SELECT cu.name, r.is_owner, p.user_id = cu.user_id AS mesmo_prof, p.name AS prof FROM clinic_users cu
+    JOIN clinic_roles r ON r.id = cu.role_id JOIN professionals p ON p.id = cu.professional_id WHERE cu.user_id = $1 AND cu.clinic_id = $2`, [dona, cl])
+  confere('cadastro: Dono ligado ao profissional criado, com o nome', vin?.is_owner === true && vin.mesmo_prof === true && vin.name === 'Dona Cadastro' && vin.prof === 'Dona Cadastro', vin)
+  confere('cadastro: modelos de mensagem semeados', (await valor(db, 'SELECT count(*)::int FROM message_settings WHERE clinic_id = $1', [cl])) > 0)
+  const ac = await como(db, dona, () => valor(db, 'SELECT public.meu_acesso() AS a'))
+  confere('cadastro: meu_acesso do Dono, em teste, escreve', ac?.is_owner === true && ac.clinic_id === cl && ac.status === 'em_teste' && ac.somente_leitura === false, ac)
+  const ev = (await db.query('SELECT tipo, quem_user_id, quem_nome, detalhe FROM clinic_events WHERE clinic_id = $1', [cl])).rows
+  confere('cadastro: evento cadastro com plano, forma e semTeste false',
+    ev.length === 1 && ev[0].tipo === 'cadastro' && ev[0].quem_user_id === dona && ev[0].quem_nome === 'Dona Cadastro' &&
+    JSON.stringify(ev[0].detalhe) === JSON.stringify({ forma: 'cartao', plano: 'Plano Cadastro', semTeste: false }), ev)
+  confere('cadastro: evento não leva o documento', !JSON.stringify(ev).includes(CPF))
+
+  // Mesmo documento: sem teste.
+  const { clinic: cl2 } = await cadastrar(db, 'segunda.cadastro@exemplo.com', { clinica: 'Segunda Cadastro', plano })
+  confere('mesmo documento: teste até hoje SP (sem teste)', (await valor(db, `SELECT trial_ends_at = ${HOJE_SP} FROM clinics WHERE id = $1`, [cl2])) === true)
+  const ev2 = await valor(db, `SELECT detalhe FROM clinic_events WHERE clinic_id = $1 AND tipo = 'cadastro'`, [cl2])
+  confere('mesmo documento: evento com semTeste true', ev2?.semTeste === true && ev2.forma === 'pix_boleto', ev2)
+
+  // CNPJ (14 dígitos) também vai para clinics.cnpj.
+  const { clinic: cl3 } = await cadastrar(db, 'cnpj.cadastro@exemplo.com', { documento: '11222333000181', plano })
+  const c3 = await um(db, `SELECT cnpj, billing_document, trial_ends_at = ${HOJE_SP} + 10 AS dez FROM clinics WHERE id = $1`, [cl3])
+  confere('CNPJ novo: cnpj preenchido e teste completo', c3?.cnpj === '11222333000181' && c3.billing_document === '11222333000181' && c3.dez === true, c3)
+
+  // Plano inválido e forma inválida: nada criado.
+  const oculto = await novoPlano(db, 'Oculto Cadastro', { public: false })
+  const inativo = await novoPlano(db, 'Inativo Cadastro', { public: true, active: false })
+  for (const [rotulo, p, forma, erro, documento = CPF] of [
+    ['plano-nao-publico', oculto, 'pix_boleto', 'PLANO_INVALIDO'],
+    ['plano-inativo', inativo, 'pix_boleto', 'PLANO_INVALIDO'],
+    ['plano-inexistente', '00000000-0000-4000-8000-000000000000', 'pix_boleto', 'PLANO_INVALIDO'],
+    ['forma-invalida', plano, 'dinheiro', 'FORMA_INVALIDA'],
+    ['documento-formatado', plano, 'pix_boleto', 'DOCUMENTO_INVALIDO', '529.982.247-25'],
+    ['documento-vazio', plano, 'pix_boleto', 'DOCUMENTO_INVALIDO', ''],
+    ['documento-nulo', plano, 'pix_boleto', 'DOCUMENTO_INVALIDO', null],
+    ['documento-12-digitos', plano, 'pix_boleto', 'DOCUMENTO_INVALIDO', '529982247250'],
+  ]) {
+    const antes = await valor(db, 'SELECT count(*)::int FROM clinics')
+    const email = `${rotulo}.cadastro@exemplo.com`
+    await esperaErro(`${rotulo}: ${erro}`, cadastrar(db, email, { plano: p, forma, documento }), erro)
+    const u = await valor(db, 'SELECT id FROM auth.users WHERE email = $1', [email])
+    confere(`${rotulo}: nada criado`, (await valor(db, 'SELECT count(*)::int FROM clinics')) === antes &&
+      (await valor(db, 'SELECT count(*)::int FROM clinic_users WHERE user_id = $1', [u])) === 0 &&
+      (await valor(db, 'SELECT count(*)::int FROM professionals WHERE user_id = $1', [u])) === 0)
+  }
+
+  // Login que já tem vínculo: JA_CADASTRADO, nada criado.
+  const args = [dona, 'X', 'x.cadastro@exemplo.com', 'X', CPF, null, null, plano, 'pix_boleto']
+  const antesJa = await valor(db, 'SELECT count(*)::int FROM clinics')
+  await esperaErro('login que já tem vínculo: JA_CADASTRADO', comPapel(db, 'service_role', () => db.query(CHAMA_CADASTRO, args)), 'JA_CADASTRADO')
+  confere('login que já tem vínculo: nada criado', (await valor(db, 'SELECT count(*)::int FROM clinics')) === antesJa &&
+    (await valor(db, 'SELECT count(*)::int FROM professionals WHERE user_id = $1', [dona])) === 1)
+
+  // Quem executa criar_clinica_cadastro.
+  await como(db, dona, () => esperaErro('authenticated não executa criar_clinica_cadastro', db.query(CHAMA_CADASTRO, args), 'permission denied'))
+  await esperaErro('anon não executa criar_clinica_cadastro', comPapel(db, 'anon', () => db.query(CHAMA_CADASTRO, args)), 'permission denied')
+
+  // Colunas novas de clinics: só o servidor.
+  for (const col of ['signup_pending', 'cancel_at']) {
+    await como(db, dona, () => esperaErro(`Dono não altera clinics.${col}`, db.query(`UPDATE clinics SET ${col} = ${col} WHERE id = $1`, [cl]), 'permission denied'))
+  }
+  confere('Dono segue alterando clinics.phone', (await como(db, dona, () => db.query(`UPDATE clinics SET phone = '1' WHERE id = $1`, [cl]))).affectedRows === 1)
+  const priv = (await db.query(`SELECT column_name FROM information_schema.column_privileges WHERE table_name = 'clinics' AND grantee = 'authenticated' AND privilege_type = 'UPDATE' ORDER BY 1`)).rows.map((r) => r.column_name)
+  confere('authenticated tem UPDATE exatamente nas colunas editáveis', JSON.stringify(priv) === JSON.stringify([...COLUNAS_EDITAVEIS].sort()), priv)
+
+  // Tabelas da cobrança: só o servidor.
+  for (const t of TABELAS_COBRANCA) {
+    await como(db, dona, () => esperaErro(`authenticated não lê ${t}`, db.query(`SELECT * FROM ${t}`), 'permission denied'))
+    await como(db, dona, () => esperaErro(`authenticated não apaga ${t}`, db.query(`DELETE FROM ${t}`), 'permission denied'))
+    await esperaErro(`anon não lê ${t}`, comPapel(db, 'anon', () => db.query(`SELECT * FROM ${t}`)), 'permission denied')
+    const rls = await um(db, `SELECT c.relrowsecurity AS rls, (SELECT count(*)::int FROM pg_policies p WHERE p.tablename = c.relname) AS n FROM pg_class c WHERE c.relname = $1 AND c.relnamespace = 'public'::regnamespace`, [t])
+    confere(`${t}: RLS ligada e sem policy`, rls?.rls === true && rls.n === 0, rls)
+  }
+  await como(db, dona, () => esperaErro('authenticated não insere em signup_attempts', db.query(`INSERT INTO signup_attempts (ip_hash, email) VALUES ('h', 'x.cadastro@exemplo.com')`), 'permission denied'))
+  await como(db, dona, () => esperaErro('authenticated não insere em subscription_payments', db.query(`INSERT INTO subscription_payments (clinic_id, asaas_payment_id, due_date, value_cents, status) VALUES ($1, 'pay_x', ${HOJE_SP}, 1, 'RECEIVED')`, [cl]), 'permission denied'))
+  await como(db, dona, () => esperaErro('authenticated não insere em subscription_events', db.query(`INSERT INTO subscription_events (asaas_event_id, event) VALUES ('evt_x', 'PAYMENT_RECEIVED')`), 'permission denied'))
+
+  // Unicidades e exclusão da clínica.
+  await db.query(`UPDATE clinics SET asaas_subscription_id = 'sub_teste_1' WHERE id = $1`, [cl])
+  await esperaErro('assinatura do Asaas não se repete entre clínicas', db.query(`UPDATE clinics SET asaas_subscription_id = 'sub_teste_1' WHERE id = $1`, [cl2]), 'clinics_asaas_subscription_uidx')
+  await db.query(`INSERT INTO subscription_payments (clinic_id, asaas_payment_id, due_date, value_cents, status) VALUES ($1, 'pay_1', ${HOJE_SP}, 9900, 'PENDING')`, [cl])
+  await esperaErro('cobrança repetida na mesma clínica é recusada', db.query(`INSERT INTO subscription_payments (clinic_id, asaas_payment_id, due_date, value_cents, status) VALUES ($1, 'pay_1', ${HOJE_SP}, 9900, 'PENDING')`, [cl]), 'duplicate key')
+  await db.query(`INSERT INTO subscription_events (asaas_event_id, clinic_id, event, payload) VALUES ('evt_1', $1, 'PAYMENT_CREATED', '{}')`, [cl])
+  await esperaErro('evento do Asaas repetido é recusado', db.query(`INSERT INTO subscription_events (asaas_event_id, event, payload) VALUES ('evt_1', 'PAYMENT_CREATED', '{}')`), 'duplicate key')
+  await db.query('DELETE FROM clinics WHERE id = $1', [cl])
+  confere('excluir a clínica apaga as cobranças e mantém os eventos (sem clínica)',
+    (await valor(db, 'SELECT count(*)::int FROM subscription_payments WHERE clinic_id = $1', [cl])) === 0 &&
+    (await valor(db, `SELECT clinic_id IS NULL FROM subscription_events WHERE asaas_event_id = 'evt_1'`)) === true)
+}
+
+await cenario('Cadastro e cobrança (banco novo: schema.sql + arquivo da etapa 3 2x)', async () => {
+  const db = await novoBanco(SCHEMA_NOVO)
+  await rodar(db, CADASTRO)
+  await rodar(db, CADASTRO)
+  await verificarCadastro(db)
+})
+
+await cenario('Cadastro e cobrança (banco novo + etapas 1, 2 e 3, cada uma 2x)', async () => {
+  const db = await novoBanco(SCHEMA_NOVO)
+  await rodar(db, MIGRACAO)
+  await rodar(db, MIGRACAO)
+  await rodar(db, PLANOS)
+  await rodar(db, PLANOS)
+  await rodar(db, CADASTRO)
+  await rodar(db, CADASTRO)
+  await verificarCadastro(db)
+})
+
+await cenario('Cadastro e cobrança (banco antigo + etapa 1 + etapa 2 + etapa 3 2x)', async () => {
+  const db = await novoBanco(SCHEMA_ANTIGO)
+  await novoLogin(db, 'antiga.cadastro@exemplo.com', { clinic_name: 'Clínica Antiga' })
+  await rodar(db, MIGRACAO)
+  await rodar(db, PLANOS)
+  await rodar(db, CADASTRO)
+  await rodar(db, CADASTRO)
+  const ant = await um(db, `SELECT status, signup_pending, cancel_at FROM clinics WHERE name = 'Clínica Antiga'`)
+  confere('clínica que já existia: ativa, signup_pending false, sem cancel_at', ant?.status === 'ativa' && ant.signup_pending === false && ant.cancel_at === null, ant)
+  await verificarCadastro(db)
+}, { precisaAntigo: true })
+
 // ── RLS por módulo e nível (verificações em rls.mjs) ─────────
 const { verificarRls } = await import('./rls.mjs')
 const H = { confere, esperaErro, novoLogin, convidar, como, um, valor }
+const H3 = { ...H, novoLogin: novoLoginEtapa3 }
 
 await cenario('RLS: banco novo (schema.sql atual)', async () => {
   const db = await novoBanco(SCHEMA_NOVO)
   await rodar(db, PLANOS)
   await verificarRls(db, 'novo', H)
+})
+
+await cenario('RLS: banco novo (schema.sql atual, Donos pelo cadastro da etapa 3)', async () => {
+  const db = await novoBanco(SCHEMA_NOVO)
+  await verificarRls(db, 'novo-etapa3', H3)
+})
+
+await cenario('RLS: banco novo + etapas 1, 2 e 3 (Donos pelo cadastro da etapa 3)', async () => {
+  const db = await novoBanco(SCHEMA_NOVO)
+  await rodar(db, MIGRACAO)
+  await rodar(db, PLANOS)
+  await rodar(db, CADASTRO)
+  await verificarRls(db, 'mig-etapa3', H3)
 })
 
 await cenario('RLS: banco novo + arquivo da migração 2x', async () => {

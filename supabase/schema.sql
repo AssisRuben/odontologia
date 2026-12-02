@@ -609,6 +609,15 @@ ALTER TABLE clinics ADD COLUMN IF NOT EXISTS asaas_customer_id TEXT;
 ALTER TABLE clinics ADD COLUMN IF NOT EXISTS asaas_subscription_id TEXT;
 CREATE INDEX IF NOT EXISTS clinics_plan_idx ON clinics (plan_id);
 
+-- ── Cadastro e cancelamento em clinics ──────────────────────
+-- signup_pending: cadastro feito e ainda não confirmado (e-mail); a limpeza só apaga
+-- clínica (e login) com signup_pending = true. cancel_at: último dia do período pago de
+-- quem cancelou (fica ativa até lá). Nenhuma das duas é alterável pelo usuário.
+
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS signup_pending BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS cancel_at DATE;
+CREATE UNIQUE INDEX IF NOT EXISTS clinics_asaas_subscription_uidx ON clinics (asaas_subscription_id) WHERE asaas_subscription_id IS NOT NULL;
+
 -- ── Admin da plataforma, suporte e eventos da clínica ───────
 -- Só o servidor (service role) lê e grava estas tabelas: RLS ligada, sem policy e
 -- nenhum privilégio para anon/authenticated.
@@ -664,6 +673,55 @@ REVOKE ALL ON TABLE platform_admins FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE support_sessions FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE admin_audit_log FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE clinic_events FROM PUBLIC, anon, authenticated;
+
+-- ── Cobrança da plataforma (só o servidor) ──────────────────
+-- RLS ligada, sem policy e nenhum privilégio para anon/authenticated.
+-- subscription_payments: cobranças da assinatura da clínica no Asaas (uma linha por
+--   cobrança; deleted = removida no Asaas, ignorada no cálculo da situação).
+-- subscription_events: webhooks do Asaas; asaas_event_id único (evento repetido não é
+--   processado duas vezes). Fica mesmo se a clínica for apagada.
+-- signup_attempts: tentativas de cadastro, para limitar por IP (hash SHA-256) e e-mail.
+
+CREATE TABLE IF NOT EXISTS subscription_payments (
+  id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  clinic_id             UUID NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
+  asaas_payment_id      TEXT NOT NULL,
+  asaas_subscription_id TEXT,
+  due_date              DATE NOT NULL,
+  value_cents           INTEGER NOT NULL,
+  status                TEXT NOT NULL,
+  invoice_url           TEXT,
+  paid_at               DATE,
+  deleted               BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (clinic_id, asaas_payment_id)
+);
+
+CREATE TABLE IF NOT EXISTS subscription_events (
+  id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  asaas_event_id TEXT NOT NULL UNIQUE,
+  clinic_id      UUID REFERENCES clinics(id) ON DELETE SET NULL,
+  event          TEXT NOT NULL,
+  payload        JSONB NOT NULL DEFAULT '{}',
+  received_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  processed_at   TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS signup_attempts (
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  ip_hash    TEXT NOT NULL,
+  email      TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS signup_attempts_ip_idx ON signup_attempts (ip_hash, created_at);
+CREATE INDEX IF NOT EXISTS signup_attempts_email_idx ON signup_attempts (email, created_at);
+
+ALTER TABLE subscription_payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE subscription_events   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE signup_attempts       ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE subscription_payments FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE subscription_events FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE signup_attempts FROM PUBLIC, anon, authenticated;
 
 -- ── Módulos essenciais ──────────────────────────────────────
 -- Valem em qualquer plano. Deve ficar igual a MODULOS_ESSENCIAIS em
@@ -1556,65 +1614,102 @@ $fn$;
 REVOKE ALL ON FUNCTION public.seed_message_settings(UUID) FROM PUBLIC, anon, authenticated;
 
 -- ── Cadastro: cria clínica + profissional + cargos + Dono ───
--- A tela /register envia name e clinic_name em user_metadata. O convite do servidor
--- cria o login com convite = 'true': esse login não ganha clínica (o servidor cria o
--- vínculo em clinic_users). Qualquer um pode pôr convite = 'true' num cadastro público,
--- mas fica sem clínica e sem acesso; e o convite (auth_user_by_email_any) só trata como
--- conta existente um login confirmado: pré-cadastro não confirmado sem vínculo é apagado antes.
--- Login do Admin da plataforma (criado pelo servidor com admin_plataforma = 'true') também
--- não ganha clínica; quem puser isso num cadastro público fica sem clínica e sem acesso
--- (ser Admin depende de platform_admins, gravada só pelo servidor).
--- A clínica nasce em teste, no plano público ativo de menor sort_order (nenhum = sem
--- plano), com o teste até hoje (São Paulo) + trial_days do plano (14 sem plano), e o
--- cadastro fica em clinic_events.
+-- Chamada pela rota /api/public/cadastro (service role) logo depois de criar o login
+-- p_user. p_nome = nome de quem cadastra (profissional e vínculo). Tudo numa transação:
+-- erro = nada criado.
+-- Plano: precisa ser público e ativo (senão PLANO_INVALIDO). Forma: cartao ou
+-- pix_boleto (senão FORMA_INVALIDA). Documento: 11 ou 14 dígitos, sem pontuação
+-- (senão DOCUMENTO_INVALIDO). Login que já tem vínculo: JA_CADASTRADO.
+-- A clínica nasce em teste, com signup_pending, até hoje (São Paulo) + trial_days do
+-- plano; se o documento (CPF/CNPJ, só dígitos) já está em outra clínica, sem teste
+-- (até hoje). CNPJ (14 dígitos) também vai para clinics.cnpj.
+-- O evento 'cadastro' leva plano, forma e semTeste; nunca o documento.
+
+CREATE OR REPLACE FUNCTION public.criar_clinica_cadastro(
+  p_user      UUID,
+  p_nome      TEXT,
+  p_email     TEXT,
+  p_clinica   TEXT,
+  p_documento TEXT,
+  p_telefone  TEXT,
+  p_endereco  TEXT,
+  p_plano     UUID,
+  p_forma     TEXT
+) RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public
+AS $fn$
+DECLARE
+  v_plano     plans%ROWTYPE;
+  v_sem_teste BOOLEAN;
+  v_clinica   UUID;
+  v_prof      UUID;
+  v_dono      UUID;
+BEGIN
+  IF p_forma IS NULL OR p_forma NOT IN ('cartao','pix_boleto') THEN
+    RAISE EXCEPTION 'FORMA_INVALIDA';
+  END IF;
+
+  SELECT * INTO v_plano FROM plans WHERE id = p_plano AND public AND active;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PLANO_INVALIDO';
+  END IF;
+
+  IF p_documento IS NULL OR p_documento !~ '^([0-9]{11}|[0-9]{14})$' THEN
+    RAISE EXCEPTION 'DOCUMENTO_INVALIDO';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM clinic_users WHERE user_id = p_user) THEN
+    RAISE EXCEPTION 'JA_CADASTRADO';
+  END IF;
+
+  -- Dois cadastros com o mesmo documento ao mesmo tempo: o segundo espera o primeiro.
+  PERFORM pg_advisory_xact_lock(hashtext('criar_clinica_cadastro:' || p_documento));
+  v_sem_teste := EXISTS (SELECT 1 FROM clinics WHERE billing_document = p_documento);
+
+  INSERT INTO clinics (name, cnpj, phone, address, status, plan_id, trial_ends_at, signup_pending,
+                       billing_document, billing_email, billing_method)
+  VALUES (p_clinica,
+          CASE WHEN p_documento ~ '^[0-9]{14}$' THEN p_documento END,
+          p_telefone, p_endereco, 'em_teste', v_plano.id,
+          (now() AT TIME ZONE 'America/Sao_Paulo')::date
+            + CASE WHEN v_sem_teste THEN 0 ELSE v_plano.trial_days END,
+          true, p_documento, lower(p_email), p_forma)
+  RETURNING id INTO v_clinica;
+
+  INSERT INTO professionals (clinic_id, user_id, name)
+  VALUES (v_clinica, p_user, p_nome)
+  RETURNING id INTO v_prof;
+
+  PERFORM public.seed_message_settings(v_clinica);
+
+  v_dono := public.seed_clinic_roles(v_clinica);
+
+  INSERT INTO clinic_users (clinic_id, user_id, role_id, professional_id, name)
+  VALUES (v_clinica, p_user, v_dono, v_prof, p_nome);
+
+  INSERT INTO clinic_events (clinic_id, tipo, quem_user_id, quem_nome, detalhe)
+  VALUES (v_clinica, 'cadastro', p_user, p_nome,
+          jsonb_build_object('plano', v_plano.name, 'forma', p_forma, 'semTeste', v_sem_teste));
+
+  RETURN v_clinica;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.criar_clinica_cadastro(UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.criar_clinica_cadastro(UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID, TEXT) TO service_role;
+
+-- ── Gatilho de auth.users: não cria mais nada ───────────────
+-- O cadastro agora é da rota /api/public/cadastro (criar_clinica_cadastro); convite e
+-- Admin da plataforma já não ganhavam clínica. O gatilho continua ligado e só devolve
+-- a linha, para um login criado por fora (painel, convite) não ganhar clínica.
 
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = public
 AS $fn$
-DECLARE
-  new_clinic_id UUID;
-  new_prof_id   UUID;
-  v_nome        TEXT;
-  v_dono        UUID;
-  v_plano       UUID;
-  v_dias        INTEGER;
+-- Não cria nada: o cadastro é da rota /api/public/cadastro (criar_clinica_cadastro).
 BEGIN
-  IF NEW.raw_user_meta_data->>'convite' = 'true'
-     OR NEW.raw_user_meta_data->>'admin_plataforma' = 'true'
-     OR EXISTS (SELECT 1 FROM clinic_users WHERE user_id = NEW.id) THEN
-    RETURN NEW;
-  END IF;
-
-  v_nome := COALESCE(NULLIF(NEW.raw_user_meta_data->>'name', ''), NEW.email);
-
-  SELECT id, trial_days INTO v_plano, v_dias
-  FROM plans
-  WHERE public AND active
-  ORDER BY sort_order, created_at, id
-  LIMIT 1;
-
-  INSERT INTO clinics (name, status, plan_id, trial_ends_at)
-  VALUES (COALESCE(NULLIF(NEW.raw_user_meta_data->>'clinic_name', ''), 'Minha Clínica'),
-          'em_teste', v_plano,
-          (now() AT TIME ZONE 'America/Sao_Paulo')::date + COALESCE(v_dias, 14))
-  RETURNING id INTO new_clinic_id;
-
-  INSERT INTO professionals (clinic_id, user_id, name)
-  VALUES (new_clinic_id, NEW.id, v_nome)
-  RETURNING id INTO new_prof_id;
-
-  PERFORM public.seed_message_settings(new_clinic_id);
-
-  v_dono := public.seed_clinic_roles(new_clinic_id);
-
-  INSERT INTO clinic_users (clinic_id, user_id, role_id, professional_id, name)
-  VALUES (new_clinic_id, NEW.id, v_dono, new_prof_id, v_nome);
-
-  INSERT INTO clinic_events (clinic_id, tipo, quem_user_id, quem_nome, detalhe)
-  VALUES (new_clinic_id, 'cadastro', NEW.id, v_nome, '{}');
-
   RETURN NEW;
 END;
 $fn$;

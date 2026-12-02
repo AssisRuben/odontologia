@@ -2,6 +2,7 @@
 // Nada de dado de paciente passa por aqui.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { linkSeguro, type FormaPagamento } from '@/lib/assinatura/regras'
 import { clinicaBloqueada, hojeSaoPaulo, type Situacao } from './situacao'
 import type { PlanoInput } from './planos'
 
@@ -46,6 +47,25 @@ export type ClinicaLista = {
   maxProfissionais: number | null
   criadaEm: string
   deleteAfter: string | null
+  /** Menor vencimento de cobrança da assinatura em aberto (PENDING, não excluída). */
+  proximaCobranca: string | null
+}
+
+export type CobrancaFicha = {
+  forma: FormaPagamento | null
+  emailCobranca: string | null
+  /** Só os 4 últimos dígitos do CPF/CNPJ de cobrança: o documento inteiro nunca sai daqui. */
+  documentoFinal: string | null
+  temAssinatura: boolean
+  cancelaEm: string | null
+  cobrancas: { vencimento: string; valorCentavos: number; status: string; link: string | null }[]
+}
+
+const FATURAS_NA_FICHA = 12
+
+function finalDoDocumento(doc: string | null): string | null {
+  const digitos = (doc ?? '').replace(/\D/g, '')
+  return digitos.length >= 4 ? digitos.slice(-4) : null
 }
 
 export type EstadoClinica = {
@@ -53,6 +73,9 @@ export type EstadoClinica = {
   status: Situacao
   trial_ends_at: string | null
   plan_id: string | null
+  manual_suspension: boolean
+  cancel_at: string | null
+  asaas_subscription_id: string | null
   plans: { name: string } | null
 }
 
@@ -102,10 +125,10 @@ export function createClinicasRepo(admin: SupabaseClient) {
       falha('editarPlano', error)
       return ((data ?? []) as unknown[]).length ? 'ok' : 'inexistente'
     },
-    async plano(id: string): Promise<{ id: string; name: string; active: boolean } | null> {
-      const { data, error } = await admin.from('plans').select('id, name, active').eq('id', id).maybeSingle()
+    async plano(id: string): Promise<{ id: string; name: string; active: boolean; price_cents: number } | null> {
+      const { data, error } = await admin.from('plans').select('id, name, active, price_cents').eq('id', id).maybeSingle()
       falha('plano', error)
-      return data as { id: string; name: string; active: boolean } | null
+      return data as { id: string; name: string; active: boolean; price_cents: number } | null
     },
 
     // ── Clínicas ───────────────────────────────────────────
@@ -122,6 +145,17 @@ export function createClinicasRepo(admin: SupabaseClient) {
       falha('listarClinicas/profissionais', e2)
       const conta = new Map<string, number>()
       for (const p of (pr ?? []) as { clinic_id: string }[]) conta.set(p.clinic_id, (conta.get(p.clinic_id) ?? 0) + 1)
+      const { data: pg, error: e3 } = await admin
+        .from('subscription_payments')
+        .select('clinic_id, due_date')
+        .eq('status', 'PENDING')
+        .eq('deleted', false)
+      falha('listarClinicas/cobrancas', e3)
+      const proxima = new Map<string, string>()
+      for (const p of (pg ?? []) as { clinic_id: string; due_date: string }[]) {
+        const atual = proxima.get(p.clinic_id)
+        if (!atual || p.due_date < atual) proxima.set(p.clinic_id, p.due_date)
+      }
       return ((data ?? []) as unknown as ClinicaLinha[]).map((c) => ({
         id: c.id,
         nome: c.name,
@@ -133,12 +167,14 @@ export function createClinicasRepo(admin: SupabaseClient) {
         maxProfissionais: c.plans?.max_professionals ?? null,
         criadaEm: c.created_at,
         deleteAfter: c.delete_after,
+        proximaCobranca: proxima.get(c.id) ?? null,
       }))
     },
     async ficha(id: string, agora: Date) {
       const { data, error } = await admin
         .from('clinics')
-        .select('id, name, cnpj, phone, address, status, trial_ends_at, manual_suspension, cancelled_at, delete_after, created_at, plans(id, name)')
+        .select('id, name, cnpj, phone, address, status, trial_ends_at, manual_suspension, cancelled_at, delete_after, created_at, plans(id, name), ' +
+          'billing_document, billing_email, billing_method, asaas_subscription_id, cancel_at')
         .eq('id', id)
         .maybeSingle()
       falha('ficha', error)
@@ -148,6 +184,8 @@ export function createClinicasRepo(admin: SupabaseClient) {
         status: Situacao; trial_ends_at: string | null; manual_suspension: boolean
         cancelled_at: string | null; delete_after: string | null; created_at: string
         plans: { id: string; name: string } | null
+        billing_document: string | null; billing_email: string | null; billing_method: FormaPagamento | null
+        asaas_subscription_id: string | null; cancel_at: string | null
       }
       const { data: us, error: e2 } = await admin
         .from('clinic_users')
@@ -163,6 +201,27 @@ export function createClinicasRepo(admin: SupabaseClient) {
         .order('created_at', { ascending: false })
         .limit(50)
       falha('ficha/eventos', e3)
+      const { data: pg, error: e4 } = await admin
+        .from('subscription_payments')
+        .select('due_date, value_cents, status, invoice_url')
+        .eq('clinic_id', id)
+        .eq('deleted', false)
+        .order('due_date', { ascending: false })
+        .limit(FATURAS_NA_FICHA)
+      falha('ficha/cobrancas', e4)
+      const cobranca: CobrancaFicha = {
+        forma: c.billing_method ?? null,
+        emailCobranca: c.billing_email ?? null,
+        documentoFinal: finalDoDocumento(c.billing_document),
+        temAssinatura: !!c.asaas_subscription_id,
+        cancelaEm: c.cancel_at ?? null,
+        cobrancas: ((pg ?? []) as { due_date: string; value_cents: number; status: string; invoice_url: string | null }[]).map((p) => ({
+          vencimento: p.due_date,
+          valorCentavos: p.value_cents,
+          status: p.status,
+          link: linkSeguro(p.invoice_url),
+        })),
+      }
       const usuarios = await Promise.all(
         ((us ?? []) as unknown as { user_id: string; name: string | null; active: boolean; clinic_roles: { name: string } | null }[]).map(
           async (u) => {
@@ -188,6 +247,7 @@ export function createClinicasRepo(admin: SupabaseClient) {
           criadaEm: c.created_at,
         },
         usuarios,
+        cobranca,
         eventos: ((ev ?? []) as { created_at: string; tipo: string; quem_nome: string | null; detalhe: unknown }[]).map((e) => ({
           quando: e.created_at,
           tipo: e.tipo,
@@ -200,7 +260,7 @@ export function createClinicasRepo(admin: SupabaseClient) {
     async estado(id: string): Promise<EstadoClinica | null> {
       const { data, error } = await admin
         .from('clinics')
-        .select('id, status, trial_ends_at, plan_id, plans(name)')
+        .select('id, status, trial_ends_at, plan_id, manual_suspension, cancel_at, asaas_subscription_id, plans(name)')
         .eq('id', id)
         .maybeSingle()
       falha('estado', error)

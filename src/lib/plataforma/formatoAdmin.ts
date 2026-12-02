@@ -45,3 +45,34 @@ export function formatarData(s: string | null): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`
   return new Date(s).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
 }
+
+/** Botões do bloco Cobrança: "Gerar assinatura" só sem assinatura, fora de clínica cancelada ou com cancelamento agendado. */
+export function acoesCobranca(
+  c: { temAssinatura: boolean; cancelaEm: string | null },
+  situacao: Situacao,
+): { atualizar: boolean; gerar: boolean } {
+  return { atualizar: true, gerar: !c.temAssinatura && !c.cancelaEm && situacao !== 'cancelada' }
+}
+
+/**
+ * Botões dos blocos Situação e Teste, iguais às regras da API: "Estender teste" em teste ou na suspensa pela cobrança
+ * sem nenhum pagamento; "Reativar" some onde a situação segue a cobrança (assinatura e atrasada, ou suspensa sem
+ * suspensão manual).
+ */
+export function acoesSituacao(c: {
+  situacao: Situacao; manualSuspension: boolean; temAssinatura: boolean; temPaga: boolean
+}): { suspender: boolean; reativar: boolean; cancelar: boolean; estenderTeste: boolean } {
+  const suspensaPelaCobranca = c.situacao === 'suspensa' && !c.manualSuspension
+  const segueCobranca = c.temAssinatura && (c.situacao === 'atrasada' || suspensaPelaCobranca)
+  return {
+    suspender: c.situacao !== 'cancelada' && c.situacao !== 'suspensa',
+    reativar: c.situacao !== 'ativa' && c.situacao !== 'em_teste' && !segueCobranca,
+    cancelar: c.situacao !== 'cancelada',
+    estenderTeste: c.situacao === 'em_teste' || (suspensaPelaCobranca && !c.temPaga),
+  }
+}
+
+/** Vencimento sugerido para "Gerar assinatura": o fim do teste, nunca antes de hoje ('YYYY-MM-DD'). */
+export function vencimentoPadrao(trialEndsAt: string | null, hoje: string): string {
+  return trialEndsAt && trialEndsAt > hoje ? trialEndsAt : hoje
+}

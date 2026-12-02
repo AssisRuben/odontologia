@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useClinicStore } from '@/store/clinicStore'
 import { rotaPermitida } from '@/lib/acesso/tela'
-import { Building2, Users, UserCog, ShieldCheck, CreditCard, MessageSquare, Shield, FileText, Wallet, Sparkles, Bot, FlaskConical, ChevronRight } from 'lucide-react'
+import { Building2, Users, UserCog, ShieldCheck, CreditCard, MessageSquare, Shield, FileText, Wallet, Sparkles, Bot, FlaskConical, Receipt, ChevronRight } from 'lucide-react'
 
 const configCards = [
   {
@@ -33,6 +33,13 @@ const configCards = [
     description: 'O que cada cargo pode ver e alterar no sistema.',
     icon: ShieldCheck,
     color: '#0EA5E9',
+  },
+  {
+    id: 'plano',
+    title: 'Plano e cobrança',
+    description: 'Seu plano, a forma de pagamento, as faturas e o cancelamento.',
+    icon: Receipt,
+    color: '#173B47',
   },
   {
     id: 'taxas',

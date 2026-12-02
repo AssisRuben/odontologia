@@ -55,7 +55,8 @@ describe.each(['2026-11-29-cargos-usuarios.sql', 'schema.sql'])('%s', (file) => 
     expect(corpo).not.toContain('FROM professionals WHERE user_id = auth.uid()')
   })
 
-  it('handle_new_user não cria clínica para convidado (convite no user_metadata)', () => {
+  // schema.sql: desde a etapa 3 o gatilho não cria nada (ver cadastro-cobranca.test.ts).
+  if (file !== 'schema.sql') it('handle_new_user não cria clínica para convidado (convite no user_metadata)', () => {
     const corpo = funcao(sql, 'handle_new_user')
     const convite = corpo.indexOf("NEW.raw_user_meta_data->>'convite' = 'true'")
     expect(convite).toBeGreaterThan(-1)

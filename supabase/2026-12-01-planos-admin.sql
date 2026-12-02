@@ -18,6 +18,8 @@
 -- profissionais → GRANT por coluna de clinics → plano Fundadora (migração).
 -- Ordem: etapa 1 (2026-11-29-cargos-usuarios.sql) e depois este, uma vez cada, nessa ordem.
 -- Nunca rodar de novo o arquivo da etapa 1 depois deste. Este pode rodar mais de uma vez.
+-- Depois de rodar 2026-12-02-cadastro-cobranca.sql (etapa 3), nunca rodar este de novo:
+-- religaria o cadastro pelo gatilho e duplicaria clínicas.
 -- Como usar: Supabase Dashboard > SQL Editor > New query > cole este arquivo > Run.
 -- ============================================================
 

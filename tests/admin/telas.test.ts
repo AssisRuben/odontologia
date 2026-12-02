@@ -70,3 +70,67 @@ describe('telas do Admin usam os tokens de cor', () => {
     expect(comHex).toEqual([])
   })
 })
+
+import { acoesCobranca, vencimentoPadrao } from '@/lib/plataforma/formatoAdmin'
+describe('bloco Cobrança da ficha', () => {
+  it('"Gerar assinatura" só sem assinatura (e nunca em clínica cancelada ou cancelando)', () => {
+    expect(acoesCobranca({ temAssinatura: false, cancelaEm: null }, 'ativa')).toEqual({ atualizar: true, gerar: true })
+    expect(acoesCobranca({ temAssinatura: false, cancelaEm: null }, 'suspensa')).toEqual({ atualizar: true, gerar: true })
+    expect(acoesCobranca({ temAssinatura: true, cancelaEm: null }, 'ativa')).toEqual({ atualizar: true, gerar: false })
+    expect(acoesCobranca({ temAssinatura: false, cancelaEm: null }, 'cancelada')).toEqual({ atualizar: true, gerar: false })
+    expect(acoesCobranca({ temAssinatura: false, cancelaEm: '2026-12-20' }, 'ativa')).toEqual({ atualizar: true, gerar: false })
+  })
+  it('vencimento sugerido: fim do teste, nunca antes de hoje', () => {
+    expect(vencimentoPadrao('2026-12-10', '2026-12-01')).toBe('2026-12-10')
+    expect(vencimentoPadrao('2026-11-10', '2026-12-01')).toBe('2026-12-01')
+    expect(vencimentoPadrao(null, '2026-12-01')).toBe('2026-12-01')
+  })
+})
+
+import { acoesSituacao } from '@/lib/plataforma/formatoAdmin'
+describe('bloco Situação e Teste da ficha', () => {
+  const base = { manualSuspension: false, temAssinatura: true, temPaga: false }
+  it('"Estender teste": em teste, ou suspensa pela cobrança sem nenhum pagamento', () => {
+    expect(acoesSituacao({ ...base, situacao: 'em_teste' }).estenderTeste).toBe(true)
+    expect(acoesSituacao({ ...base, situacao: 'suspensa' }).estenderTeste).toBe(true)
+    expect(acoesSituacao({ ...base, situacao: 'suspensa', temAssinatura: false }).estenderTeste).toBe(true)
+    expect(acoesSituacao({ ...base, situacao: 'suspensa', temPaga: true }).estenderTeste).toBe(false)
+    expect(acoesSituacao({ ...base, situacao: 'suspensa', manualSuspension: true }).estenderTeste).toBe(false)
+    expect(acoesSituacao({ ...base, situacao: 'ativa' }).estenderTeste).toBe(false)
+    expect(acoesSituacao({ ...base, situacao: 'atrasada' }).estenderTeste).toBe(false)
+  })
+  it('"Reativar" some onde a API recusaria (a situação segue a cobrança)', () => {
+    expect(acoesSituacao({ ...base, situacao: 'suspensa' }).reativar).toBe(false)
+    expect(acoesSituacao({ ...base, situacao: 'atrasada' }).reativar).toBe(false)
+    expect(acoesSituacao({ ...base, situacao: 'suspensa', manualSuspension: true }).reativar).toBe(true)
+    expect(acoesSituacao({ ...base, situacao: 'suspensa', temAssinatura: false }).reativar).toBe(true)
+    expect(acoesSituacao({ ...base, situacao: 'cancelada' }).reativar).toBe(true)
+    expect(acoesSituacao({ ...base, situacao: 'ativa' }).reativar).toBe(false)
+    expect(acoesSituacao({ ...base, situacao: 'em_teste' }).reativar).toBe(false)
+  })
+  it('"Suspender" e "Cancelar" como antes', () => {
+    expect(acoesSituacao({ ...base, situacao: 'ativa' })).toMatchObject({ suspender: true, cancelar: true })
+    expect(acoesSituacao({ ...base, situacao: 'suspensa' })).toMatchObject({ suspender: false, cancelar: true })
+    expect(acoesSituacao({ ...base, situacao: 'cancelada' })).toMatchObject({ suspender: false, cancelar: false })
+  })
+  it('a ficha usa acoesSituacao e mostra o aviso da API', () => {
+    const t = readFileSync(join(process.cwd(), 'src/components/admin/FichaClinica.tsx'), 'utf8')
+    expect(t).toContain('acoesSituacao(')
+    expect(t).toContain('aviso')
+  })
+})
+
+describe('telas do Admin mostram a cobrança', () => {
+  const ler = (f: string) => readFileSync(join(process.cwd(), f), 'utf8')
+  it('ficha: bloco Cobrança com faturas e os dois botões; link em nova aba com noopener', () => {
+    const t = ler('src/components/admin/FichaClinica.tsx')
+    for (const s of ['titulo="Cobrança"', 'Abrir fatura', 'Atualizar do Asaas', 'Gerar assinatura', "acao: 'atualizar'", "acao: 'assinatura'", 'target="_blank"', 'noopener', 'rotuloStatusCobranca', 'documentoFinal']) {
+      expect(t).toContain(s)
+    }
+  })
+  it('lista: coluna Próxima cobrança', () => {
+    const t = ler('src/components/admin/ClinicasClient.tsx')
+    expect(t).toContain('Próxima cobrança')
+    expect(t).toContain('proximaCobranca')
+  })
+})

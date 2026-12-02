@@ -74,13 +74,44 @@ O que cada cargo pode ver também depende do **plano** da clínica e da situaç�
 
 **Mensalidade em atraso.** Só o **Dono** vê a faixa de aviso. O sistema continua funcionando normalmente.
 
-Em qualquer dessas situações, quem resolve é o suporte: fale com ele para escolher um plano, estender o teste ou reativar a conta.
+Para pagar a mensalidade, trocar a forma de pagamento ou cancelar, veja a seção "Plano e cobrança" logo abaixo. Para trocar de plano, estender o teste ou reativar uma conta suspensa pelo suporte, fale com ele.
 
 **Suporte na sua clínica.** Para ajudar, o suporte pode entrar na sua clínica por até 2 horas, com acesso de Dono. Cada entrada e saída fica registrada.
+
+## Plano e cobrança
+
+Em **Configurações > Plano e cobrança** o **Dono** vê o plano e a mensalidade, a situação da clínica, a fatura em aberto, o histórico de faturas e as opções de forma de pagamento e de cancelamento.
+
+**Como a cobrança funciona.** Ao criar a conta, a clínica ganha um **teste grátis** (cada CPF ou CNPJ tem direito a um só teste). A primeira fatura vence no último dia do teste e, depois, uma nova fatura é gerada todo mês, sempre pelo valor do plano.
+
+**Forma de pagamento.** Você escolhe no cadastro e pode trocar quando quiser, na mesma tela:
+
+- **Pix ou boleto:** a cada mês você recebe a fatura e paga pelo link dela.
+- **Cartão:** o sistema **nunca** pede nem guarda o número do seu cartão. Você paga a primeira fatura pelo link (uma página segura do Asaas, a empresa que processa o pagamento) e as faturas seguintes são cobradas sozinhas nesse mesmo cartão.
+
+**Fatura.** Quando há uma fatura em aberto, aparece o botão **Pagar agora** (também na faixa de aviso no alto da tela, só para o Dono). Ele abre a página de pagamento. Depois de pagar, a situação da clínica se atualiza sozinha em poucos minutos.
+
+**Se a mensalidade atrasar:**
+
+- Logo após o vencimento, a clínica fica **em atraso** e continua funcionando normalmente. O Dono vê a faixa "Há uma mensalidade em atraso" com o botão **Pagar agora**.
+- Se o atraso chegar a **10 dias**, a clínica fica **suspensa**: o sistema passa a ser só de leitura, mas você ainda consegue abrir a fatura e pagar.
+- Se o teste grátis terminar sem nenhum pagamento, a clínica também fica suspensa até a primeira fatura ser paga (ou até o suporte estender o teste).
+- Ao pagar, a clínica volta ao normal sozinha.
+
+**Cancelar.** Em **Cancelar assinatura** (o sistema pede uma confirmação):
+
+- Se você já pagou algum período, o acesso continua até o dia anterior ao próximo vencimento, e só depois a conta fica cancelada.
+- Se ainda está no teste grátis, o cancelamento vale na hora.
+- Os dados ficam guardados por **90 dias** depois do cancelamento e depois são apagados.
+- Não há novas cobranças depois que você cancela.
 
 ## Dúvidas comuns
 
 **O sistema está só para leitura e eu não consigo alterar nada.** Veja a faixa no alto da tela: ela diz se o teste terminou ou se a conta está suspensa ou cancelada. Fale com o suporte.
+
+**Criei a conta, mas não consigo entrar.** O cadastro só vale depois de clicar no link do e-mail de confirmação (olhe também o spam). Quem não confirma em 7 dias tem o cadastro apagado e precisa se cadastrar de novo.
+
+**Paguei a fatura e o sistema ainda mostra atraso.** A confirmação do pagamento pode levar alguns minutos (boleto, até 2 dias úteis). Se passar disso, fale com o suporte.
 
 **Um módulo some do menu, mas o cargo tem acesso.** Provavelmente ele não está incluído no plano da clínica. Fale com o suporte.
 

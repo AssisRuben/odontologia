@@ -1,10 +1,11 @@
 -- ============================================================
 -- ROTINAS AUTOMÁTICAS (pg_cron) DE UM AMBIENTE
--- Agenda as 4 rotinas do app num banco Supabase:
+-- Agenda as 5 rotinas do app num banco Supabase:
 --   whatsapp-messages   a cada 5 min   → <APP_URL>/api/cron/messages
 --   payments-reconcile  todo dia 9h UTC → <APP_URL>/api/cron/payments
 --   payments-creating   a cada 15 min  → <APP_URL>/api/cron/payments?scope=creating
 --   expenses-recurring  todo dia 9h UTC → gera as despesas recorrentes no próprio banco
+--   assinaturas         de hora em hora → <APP_URL>/api/cron/assinaturas
 --
 -- Como aplicar (uma vez em cada projeto: homologação e produção):
 --   1. Supabase Dashboard > Database > Extensions: ative pg_cron e pg_net.
@@ -31,7 +32,7 @@ BEGIN
     RAISE EXCEPTION 'Preencha v_app_url e v_secret antes de rodar.';
   END IF;
 
-  FOREACH v_job IN ARRAY ARRAY['whatsapp-messages', 'payments-reconcile', 'payments-creating', 'expenses-recurring'] LOOP
+  FOREACH v_job IN ARRAY ARRAY['whatsapp-messages', 'payments-reconcile', 'payments-creating', 'expenses-recurring', 'assinaturas'] LOOP
     PERFORM cron.unschedule(v_job) WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = v_job);
   END LOOP;
 
@@ -58,6 +59,13 @@ BEGIN
 
   PERFORM cron.schedule('expenses-recurring', '0 9 * * *',
     $sql$SELECT public.generate_recurring_expenses(id) FROM clinics$sql$);
+
+  PERFORM cron.schedule('assinaturas', '0 * * * *', format($sql$
+    SELECT net.http_post(
+      url := %L,
+      headers := jsonb_build_object('Authorization', %L),
+      timeout_milliseconds := 60000
+    )$sql$, v_app_url || '/api/cron/assinaturas', 'Bearer ' || v_secret));
 END
 $do$;
 

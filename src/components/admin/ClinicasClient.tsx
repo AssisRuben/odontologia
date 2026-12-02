@@ -71,13 +71,14 @@ export function ClinicasClient() {
               <th className="px-4 py-3 font-medium">Plano</th>
               <th className="px-4 py-3 font-medium">Situação</th>
               <th className="px-4 py-3 font-medium">Fim do teste</th>
+              <th className="px-4 py-3 font-medium">Próxima cobrança</th>
               <th className="px-4 py-3 font-medium">Dentistas</th>
               <th className="px-4 py-3 font-medium">Criada em</th>
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={6} className="px-4 py-6 text-tinta-3">Carregando…</td></tr>}
-            {!loading && visiveis.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-tinta-3">Nenhuma clínica encontrada.</td></tr>}
+            {loading && <tr><td colSpan={7} className="px-4 py-6 text-tinta-3">Carregando…</td></tr>}
+            {!loading && visiveis.length === 0 && <tr><td colSpan={7} className="px-4 py-6 text-tinta-3">Nenhuma clínica encontrada.</td></tr>}
             {visiveis.map((c) => (
               <tr key={c.id} className="border-b border-porcelana last:border-0 hover:bg-porcelana-2">
                 <td className="px-4 py-3">
@@ -86,6 +87,7 @@ export function ClinicasClient() {
                 <td className="px-4 py-3 text-tinta-2">{c.plano?.nome ?? '—'}</td>
                 <td className="px-4 py-3"><SeloSituacao situacao={c.situacao} bloqueada={c.bloqueada} /></td>
                 <td className="px-4 py-3 text-tinta-2">{formatarData(c.trialEndsAt)}</td>
+                <td className="px-4 py-3 text-tinta-2">{formatarData(c.proximaCobranca)}</td>
                 <td className="px-4 py-3 text-tinta-2">{c.profissionais} / {rotuloLimite(c.maxProfissionais)}</td>
                 <td className="px-4 py-3 text-tinta-2">{formatarData(c.criadaEm)}</td>
               </tr>
