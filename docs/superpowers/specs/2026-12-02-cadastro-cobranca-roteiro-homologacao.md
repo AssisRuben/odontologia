@@ -11,7 +11,9 @@ Para quem vai testar: siga na ordem. Marque cada item. Se algo não bater, pare 
 ## 0. Antes de começar
 
 - [ ] (Desenvolvedor) Na branch, rodar `npm test` e `npm run test:rls`: precisam terminar sem falhas.
-- [ ] Confirmar um backup recente do banco da homologação (Supabase > Database > Backups) e anotar a data.
+- [ ] Backup do banco da homologação. No plano Free o Supabase não guarda backups (Database > Backups fica vazio); fazer uma cópia com o Docker, usando a connection string do **Session pooler** (botão Connect do projeto), com a senha do banco:
+  `docker run --rm postgres:17 pg_dump "<connection string>" --no-owner --no-privileges -n public -f - > "$HOME\Documentsackup-homolog.sql"`
+  (erro de versão do servidor → trocar `postgres:17` pela versão indicada). Guardar o arquivo **fora** do repositório: ele tem dados e o repositório é público.
 - [ ] Confirmar que os SQLs das etapas 1 e 2 já foram rodados (`select count(*) from platform_admins;` e `select count(*) from clinic_users;` rodam sem erro).
 - [ ] SMTP próprio (Resend) já configurado no Supabase da homologação. É obrigatório: o e-mail embutido do Supabase permite pouquíssimos envios por hora e o cadastro depende de e-mail.
 - [ ] Ter o login de admin da etapa 2 para usar `/admin`.
