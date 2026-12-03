@@ -49,6 +49,8 @@ export interface AsaasAssinaturaClient {
   removerAssinatura(id: string): Promise<void>;
   /** Muda o vencimento de uma cobrança já gerada (o `nextDueDate` da assinatura não mexe nela). */
   atualizarVencimentoCobranca(paymentId: string, data: string): Promise<void>;
+  /** Muda o valor de uma cobrança já gerada (o valor da assinatura não mexe nela). */
+  atualizarValorCobranca(paymentId: string, valorCentavos: number): Promise<void>;
   cobrancasDaAssinatura(id: string): Promise<CobrancaAssinatura[]>;
 }
 
@@ -200,6 +202,10 @@ export function createAsaasAssinatura(opts: {
 
     async atualizarVencimentoCobranca(paymentId, data) {
       await chamar('PUT', `/payments/${encodeURIComponent(paymentId)}`, { dueDate: data });
+    },
+
+    async atualizarValorCobranca(paymentId, valorCentavos) {
+      await chamar('PUT', `/payments/${encodeURIComponent(paymentId)}`, { value: reais(valorCentavos) });
     },
 
     async cobrancasDaAssinatura(id) {
