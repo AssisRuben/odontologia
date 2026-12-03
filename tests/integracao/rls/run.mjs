@@ -30,6 +30,7 @@ export const SCHEMA_NOVO = ler(path.join(REPO, 'supabase/schema.sql'))
 export const MIGRACAO = ler(path.join(REPO, 'supabase/2026-11-29-cargos-usuarios.sql'))
 export const PLANOS = ler(path.join(REPO, 'supabase/2026-12-01-planos-admin.sql'))
 export const CADASTRO = ler(path.join(REPO, 'supabase/2026-12-02-cadastro-cobranca.sql'))
+export const EXCLUIR = ler(path.join(REPO, 'supabase/2026-12-03-excluir-paciente.sql'))
 // Colunas de clinics que o usuário pode alterar (lidas do código, sem importar TS).
 export const COLUNAS_EDITAVEIS = (() => {
   const txt = ler(path.join(REPO, 'src/lib/plataforma/clinica.ts'))
@@ -894,6 +895,58 @@ await cenario('Storage: policy extra de painel citando o bucket gera aviso e fic
   const av = await rodar(db, MIGRACAO)
   confere('aviso cita a policy extra', av.some((m) => m.includes('painel_antiga')), av)
   confere('policy extra não é apagada', (await valor(db, `SELECT count(*)::int FROM pg_policies WHERE policyname = 'painel_antiga'`)) === 1)
+})
+
+await cenario('Excluir paciente sem histórico (banco novo + arquivo 2x)', async () => {
+  const db = await novoBanco(SCHEMA_NOVO)
+  await rodar(db, EXCLUIR)
+  await rodar(db, EXCLUIR)
+  const donoA = await novoLoginEtapa3(db, 'exc-dono-a@exemplo.test', { name: 'Dono A', clinic_name: 'Clínica A' })
+  const donoB = await novoLoginEtapa3(db, 'exc-dono-b@exemplo.test', { name: 'Dono B', clinic_name: 'Clínica B' })
+  const clA = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [donoA])
+  const vinc = async (email, cargo, permissoes) => {
+    const uid = await convidar(db, email)
+    if (permissoes) await db.query(`INSERT INTO clinic_roles (clinic_id, name, permissions) VALUES ($1, $2, $3)`, [clA, cargo, JSON.stringify(permissoes)])
+    await db.query(`INSERT INTO clinic_users (clinic_id, user_id, role_id, name, active) SELECT $1, $2, id, $3, true FROM clinic_roles WHERE clinic_id = $1 AND name = $3`, [clA, uid, cargo])
+    return uid
+  }
+  const recep = await vinc('exc-recep@exemplo.test', 'Recepcionista')
+  const estoq = await vinc('exc-estoq@exemplo.test', 'Só estoque', { estoque: 'read' })
+  const prof = await valor(db, 'SELECT id FROM professionals WHERE clinic_id = $1 LIMIT 1', [clA])
+  const paciente = (nome) => valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, $2) RETURNING id`, [clA, nome])
+  const excluir = (uid, id) => como(db, uid, () => valor(db, 'SELECT public.excluir_paciente($1)', [id]))
+  const existe = async (id) => (await valor(db, 'SELECT count(*)::int FROM patients WHERE id = $1', [id])) === 1
+
+  const vazio = await paciente('Vazio')
+  const r1 = await excluir(recep, vazio)
+  confere('Recepcionista exclui paciente sem nada registrado', r1?.ok === true && !(await existe(vazio)), r1)
+
+  const comEvol = await paciente('Com evolução')
+  await db.query('INSERT INTO evolutions (clinic_id, patient_id) VALUES ($1, $2)', [clA, comEvol])
+  const r2 = await excluir(recep, comEvol)
+  confere('evolução (que a Recepcionista não vê) impede a exclusão', r2?.ok === false && r2.motivo === 'tem_historico' && JSON.stringify(r2.tabelas) === '["evolutions"]' && await existe(comEvol), r2)
+
+  const comConsulta = await paciente('Com consulta e pagamento')
+  await db.query(`INSERT INTO appointments (clinic_id, patient_id, professional_id, start_time, end_time) VALUES ($1, $2, $3, now(), now() + interval '1 hour')`, [clA, comConsulta, prof])
+  await db.query('INSERT INTO payments (clinic_id, patient_id, amount) VALUES ($1, $2, 100)', [clA, comConsulta])
+  const r3 = await excluir(donoA, comConsulta)
+  confere('consulta e pagamento listados em ordem', r3?.motivo === 'tem_historico' && JSON.stringify(r3.tabelas) === '["appointments","payments"]' && await existe(comConsulta), r3)
+
+  const comConversa = await paciente('Com conversa')
+  await db.query(`INSERT INTO conversations (clinic_id, phone, patient_id) VALUES ($1, '5500000000001', $2)`, [clA, comConversa])
+  const r4 = await excluir(donoA, comConversa)
+  confere('conversa de WhatsApp (ligação que não apaga em cascata) também impede', r4?.motivo === 'tem_historico' && JSON.stringify(r4.tabelas) === '["conversations"]', r4)
+
+  const outro = await paciente('Outro vazio')
+  const r5 = await excluir(estoq, outro)
+  confere('cargo sem escrita em Pacientes: sem_permissao', r5?.ok === false && r5.motivo === 'sem_permissao' && await existe(outro), r5)
+  const r6 = await excluir(donoB, outro)
+  confere('dono de outra clínica: nao_encontrado, nada apagado', r6?.ok === false && r6.motivo === 'nao_encontrado' && await existe(outro), r6)
+  const r7 = await excluir(donoA, '00000000-0000-0000-0000-000000000000')
+  confere('paciente inexistente: nao_encontrado', r7?.motivo === 'nao_encontrado', r7)
+  await db.exec('SET ROLE anon')
+  await esperaErro('anon não executa', db.query('SELECT public.excluir_paciente($1)', [outro]), 'permission denied')
+  await db.exec('RESET ROLE')
 })
 
 console.log(`\n${ok} ok, ${falhas} falha(s)${SCHEMA_ANTIGO === null ? ' (cenários do banco antigo pulados)' : ''}`)
