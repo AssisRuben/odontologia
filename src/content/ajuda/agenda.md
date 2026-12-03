@@ -17,6 +17,8 @@ A Agenda mostra as consultas da semana ou do dia, de segunda a sábado, das 7h �
 
 ![Agenda da semana](/ajuda/img/agenda-semana.png)
 
+A cor de fundo da consulta mostra o status, e a legenda acima da agenda diz o que cada cor significa. Para ficar fácil de distinguir mesmo em telas com cores fracas, **Agendado** (ainda sem confirmação) tem contorno tracejado, **Confirmado** é o único bloco escuro, e **Cancelado** aparece listrado e com o nome riscado. A faixa colorida à esquerda da consulta é a cor do profissional.
+
 Os ícones no canto da consulta mostram como ela está:
 
 | Ícone | Significa |
