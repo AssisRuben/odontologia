@@ -279,7 +279,8 @@ export async function atualizarDoAsaas(
 
 /**
  * Troca de plano: atualiza o valor da assinatura no Asaas (vale da próxima cobrança em diante) ANTES de o plano mudar
- * no banco; quem chama grava o `plan_id` só com `ok`. Sem assinatura, nada a fazer. Plano sem preço encerra a
+ * no banco; quem chama grava o `plan_id` só com `ok`. Sem nenhuma cobrança paga (em teste), as já geradas em aberto
+ * (PENDING ou OVERDUE) também passam ao valor novo no Asaas e depois no banco; erro no Asaas → 502 e nada gravado aqui. Sem assinatura, nada a fazer. Plano sem preço encerra a
  * assinatura (Asaas primeiro, 404 aceito), limpa o id e exclui as cobranças em aberto; a situação não muda.
  */
 export async function trocarValor(
@@ -305,10 +306,30 @@ export async function trocarValor(
     await deps.evento(clinicId, 'cobranca', quem, { acao: 'encerrada', motivo: 'plano_gratuito' });
     return { ok: true };
   }
+  const assinaturaId = c.assinaturaId;
+  let lidas: CobrancaAssinatura[];
+  const mudadas = new Set<string>();
   try {
-    await deps.asaas().atualizarAssinatura(c.assinaturaId, { valorCentavos: precoCentavos });
+    const asaas = deps.asaas();
+    await asaas.atualizarAssinatura(assinaturaId, { valorCentavos: precoCentavos });
+    lidas = semRebaixarPagas(await asaas.cobrancasDaAssinatura(assinaturaId), await deps.cobrancas(clinicId, assinaturaId));
+    // sem nenhuma paga (teste), a 1ª fatura já nasceu (o Asaas gera 40 dias antes): ela também vai ao preço novo
+    if (!lidas.some((x) => !x.excluida && STATUS_PAGOS.includes(x.status))) {
+      for (const x of lidas) {
+        if (x.excluida || !['PENDING', 'OVERDUE'].includes(x.status) || x.valorCentavos === precoCentavos) continue;
+        await asaas.atualizarValorCobranca(x.asaasId, precoCentavos);
+        mudadas.add(x.asaasId);
+      }
+    }
   } catch (e) {
     return erroAsaas(e);
+  }
+  if (mudadas.size) {
+    await deps.salvarCobrancas(
+      clinicId,
+      lidas.map((x) => (mudadas.has(x.asaasId) ? { ...x, valorCentavos: precoCentavos } : x)),
+      assinaturaId,
+    );
   }
   return { ok: true };
 }

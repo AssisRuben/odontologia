@@ -151,6 +151,14 @@ describe('assinatura', () => {
     expect(e?.detail).toBe('Cobrança já paga');
   });
 
+  it('atualizarValorCobranca usa PUT /payments/{id} só com value em reais', async () => {
+    const s = cliente([{ body: { id: 'pay_1' } }]);
+    await s.api.atualizarValorCobranca('pay_1', 19990);
+    expect(s.chamadas[0].url).toBe('https://api-sandbox.asaas.com/v3/payments/pay_1');
+    expect(s.chamadas[0].init.method).toBe('PUT');
+    expect(corpo(s.chamadas[0])).toEqual({ value: 199.9 });
+  });
+
   it('cobrancasDaAssinatura junta as páginas enquanto hasMore', async () => {
     const s = cliente([
       { body: { data: [pagamento], hasMore: true } },

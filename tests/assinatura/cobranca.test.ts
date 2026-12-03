@@ -22,6 +22,7 @@ function mkAsaas(over: Partial<AsaasAssinaturaClient> = {}): AsaasMock {
     atualizarAssinatura: vi.fn(async () => {}),
     removerAssinatura: vi.fn(async () => {}),
     atualizarVencimentoCobranca: vi.fn(async () => {}),
+    atualizarValorCobranca: vi.fn(async () => {}),
     cobrancasDaAssinatura: vi.fn(async (): Promise<CobrancaAssinatura[]> => []),
     ...over,
   } as AsaasMock;
@@ -504,6 +505,55 @@ describe('trocarValor / mudarVencimento / trocarForma', () => {
     const { deps, asaas } = mkDeps({ assinaturaId: 'sub_1' });
     expect(await trocarValor(deps, 'cli-1', 19900)).toEqual({ ok: true });
     expect(asaas.atualizarAssinatura).toHaveBeenCalledWith('sub_1', { valorCentavos: 19900 });
+  });
+
+  it('trocarValor sem cobrança paga: as faturas já geradas em aberto (pendente e vencida) passam ao valor novo', async () => {
+    const { deps, asaas, estado } = mkDeps({ assinaturaId: 'sub_1' }, {
+      cobrancasDaAssinatura: vi.fn(async () => [
+        cob({ asaasId: 'pay_1', status: 'PENDING', vencimento: '2026-12-10' }),
+        cob({ asaasId: 'pay_2', status: 'OVERDUE', vencimento: '2026-11-10' }),
+        cob({ asaasId: 'pay_x', status: 'PENDING', excluida: true }),
+        cob({ asaasId: 'pay_3', status: 'PENDING', valorCentavos: 19900, vencimento: '2027-01-10' }),
+      ]),
+    });
+    asaas.atualizarAssinatura.mockImplementation(async () => { estado.ordem.push('asaas.assinatura'); });
+    asaas.atualizarValorCobranca.mockImplementation(async () => { estado.ordem.push('asaas.cobranca'); });
+    deps.salvarCobrancas.mockImplementationOnce(async (_id, lista, assinaturaId) => {
+      estado.ordem.push('banco');
+      estado.cobrancas = lista.map((c) => ({ ...c, assinaturaId }));
+    });
+    expect(await trocarValor(deps, 'cli-1', 19900)).toEqual({ ok: true });
+    expect(asaas.atualizarAssinatura).toHaveBeenCalledWith('sub_1', { valorCentavos: 19900 });
+    expect(asaas.atualizarValorCobranca.mock.calls).toEqual([['pay_1', 19900], ['pay_2', 19900]]);
+    expect(estado.ordem).toEqual(['asaas.assinatura', 'asaas.cobranca', 'asaas.cobranca', 'banco']);
+    expect(estado.cobrancas.filter((c) => !c.excluida).map((c) => [c.asaasId, c.valorCentavos, c.status, c.vencimento])).toEqual([
+      ['pay_1', 19900, 'PENDING', '2026-12-10'],
+      ['pay_2', 19900, 'OVERDUE', '2026-11-10'],
+      ['pay_3', 19900, 'PENDING', '2027-01-10'],
+    ]);
+  });
+
+  it('trocarValor com cobrança paga: só a assinatura muda, as faturas geradas ficam com o valor delas', async () => {
+    const { deps, asaas } = mkDeps({ status: 'ativa', assinaturaId: 'sub_1' }, {
+      cobrancasDaAssinatura: vi.fn(async () => [
+        cob({ asaasId: 'pay_0', status: 'CONFIRMED', vencimento: '2026-11-10' }),
+        cob({ asaasId: 'pay_1', status: 'PENDING', vencimento: '2026-12-10' }),
+      ]),
+    });
+    expect(await trocarValor(deps, 'cli-1', 19900)).toEqual({ ok: true });
+    expect(asaas.atualizarAssinatura).toHaveBeenCalledWith('sub_1', { valorCentavos: 19900 });
+    expect(asaas.atualizarValorCobranca).not.toHaveBeenCalled();
+  });
+
+  it('trocarValor: erro do Asaas ao mudar uma fatura → 502 e banco intacto', async () => {
+    const { deps, estado } = mkDeps({ assinaturaId: 'sub_1' }, {
+      cobrancasDaAssinatura: vi.fn(async () => [cob({ asaasId: 'pay_1', status: 'PENDING' })]),
+      atualizarValorCobranca: vi.fn(async () => { throw new AsaasAssinaturaError('invalid_data', 'Valor inválido'); }),
+    });
+    estado.cobrancas = [{ ...cob({ asaasId: 'pay_1', status: 'PENDING' }), assinaturaId: 'sub_1' }];
+    expect(await trocarValor(deps, 'cli-1', 19900)).toEqual({ ok: false, status: 502, error: 'Asaas: Valor inválido' });
+    expect(deps.salvarCobrancas).not.toHaveBeenCalled();
+    expect(estado.cobrancas[0]).toMatchObject({ valorCentavos: 9900 });
   });
 
   it('trocarValor: preço que não é inteiro (NaN, fração) → 422 sem chamar o Asaas', async () => {
