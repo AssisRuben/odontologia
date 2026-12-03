@@ -219,6 +219,22 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .fc-dental .ev-pulso { animation: none; }
 }
+/* retângulo de 15 min sob o mouse, para marcar consulta */
+.fc-dental .ev-quarto {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  border: 1px solid rgba(23, 59, 71, 0.45);
+  border-radius: 6px;
+  background: rgba(23, 59, 71, 0.08);
+  color: #173B47;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .fc-dental .fc-timegrid-event-harness {
   padding-inline-end: 2px;
   box-sizing: border-box;

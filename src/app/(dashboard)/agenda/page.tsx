@@ -539,6 +539,7 @@ function AgendaConteudo() {
               indicators={indicators}
               onDateClick={(date, hour) => abrirNovaConsulta({ date, hour })}
               onEventClick={openPopover}
+              podeMarcar={editarAgenda}
             />
           </div>
         </div>
