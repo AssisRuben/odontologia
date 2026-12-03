@@ -2,7 +2,8 @@
 -- EXCLUIR PACIENTE SEM HISTÓRICO
 -- Acrescenta a função excluir_paciente, usada pelo botão "Excluir paciente" da
 -- janela Editar paciente (cadastro duplicado por engano). Só apaga paciente sem
--- nenhum registro ligado e só para quem escreve em Pacientes.
+-- nenhum registro ligado e só para quem escreve em Pacientes. Tira a permissão
+-- de apagar paciente direto na tabela (apagaria o histórico em cascata).
 -- Rode depois de supabase/2026-12-02-cadastro-cobranca.sql.
 --
 -- Como aplicar: Supabase Dashboard > SQL Editor > New query >
@@ -14,6 +15,7 @@
 -- Apaga o paciente só se nenhuma tabela tiver registro ligado a ele (lista lida do
 -- catálogo, então tabelas novas também contam). Ignora a RLS de quem chama: a
 -- recepcionista não vê evoluções, mas elas impedem a exclusão do mesmo jeito.
+-- Pacientes importados (import_links) também não são excluídos.
 -- Respostas: {ok:true} | {ok:false, motivo:'nao_encontrado'|'sem_permissao'}
 --          | {ok:false, motivo:'tem_historico', tabelas:[...]}.
 -- FOR UPDATE trava o paciente: uma consulta criada ao mesmo tempo espera e falha.
@@ -55,8 +57,15 @@ BEGIN
       v_tabelas := v_tabelas || v_fk.tabela::TEXT;
     END IF;
   END LOOP;
+  -- Importação (Codental): import_links aponta para o paciente sem FK; apagar quebraria a reimportação.
+  IF to_regclass('public.import_links') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM import_links WHERE clinic_id = v_clinic AND entity = 'paciente' AND target_id = p_id) THEN
+      v_tabelas := v_tabelas || 'import_links'::TEXT;
+    END IF;
+  END IF;
 
   IF cardinality(v_tabelas) > 0 THEN
+    SELECT array_agg(t ORDER BY t) INTO v_tabelas FROM unnest(v_tabelas) AS t;
     RETURN jsonb_build_object('ok', false, 'motivo', 'tem_historico', 'tabelas', to_jsonb(v_tabelas));
   END IF;
   DELETE FROM patients WHERE id = p_id;
@@ -65,3 +74,7 @@ END;
 $fn$;
 REVOKE ALL ON FUNCTION public.excluir_paciente(UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.excluir_paciente(uuid) TO authenticated;
+
+-- Apagar direto na tabela levaria consultas, evoluções e pagamentos em cascata.
+-- Daqui em diante, paciente só é apagado pela função acima.
+DROP POLICY IF EXISTS "patients_apagar" ON patients;
