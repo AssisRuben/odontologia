@@ -2,9 +2,10 @@
 -- EXCLUIR PACIENTE SEM HISTÓRICO
 -- Acrescenta a função excluir_paciente, usada pelo botão "Excluir paciente" da
 -- janela Editar paciente (cadastro duplicado por engano). Só apaga paciente sem
--- nenhum registro ligado e só para quem escreve em Pacientes. Tira a permissão
+-- nenhum registro ligado; com cargos, só para quem escreve em Pacientes. Tira a permissão
 -- de apagar paciente direto na tabela (apagaria o histórico em cascata).
--- Rode depois de supabase/2026-12-02-cadastro-cobranca.sql.
+-- Serve para banco com ou sem cargos (homologação e produção). Com as etapas de
+-- cargos (2026-11-29, 2026-12-01, 2026-12-02), rode este arquivo depois delas.
 --
 -- Como aplicar: Supabase Dashboard > SQL Editor > New query >
 -- cole este arquivo inteiro > Run. Pode rodar mais de uma vez.
@@ -27,6 +28,7 @@ SECURITY DEFINER SET search_path = public
 AS $fn$
 DECLARE
   v_clinic  UUID;
+  v_nivel   TEXT;
   v_fk      RECORD;
   v_existe  BOOLEAN;
   v_tabelas TEXT[] := ARRAY[]::TEXT[];
@@ -37,8 +39,13 @@ BEGIN
   IF v_clinic IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'motivo', 'nao_encontrado');
   END IF;
-  IF public.nivel_efetivo(v_clinic, 'pacientes') IS DISTINCT FROM 'write' THEN
-    RETURN jsonb_build_object('ok', false, 'motivo', 'sem_permissao');
+  -- Com cargos, só quem escreve em Pacientes. Sem cargos (produção antes dessa etapa),
+  -- basta ser da clínica. Chamada dinâmica para a função existir nos dois bancos.
+  IF to_regprocedure('public.nivel_efetivo(uuid,text)') IS NOT NULL THEN
+    EXECUTE 'SELECT public.nivel_efetivo($1, $2)' INTO v_nivel USING v_clinic, 'pacientes';
+    IF v_nivel IS DISTINCT FROM 'write' THEN
+      RETURN jsonb_build_object('ok', false, 'motivo', 'sem_permissao');
+    END IF;
   END IF;
 
   FOR v_fk IN
@@ -78,3 +85,21 @@ GRANT EXECUTE ON FUNCTION public.excluir_paciente(uuid) TO authenticated;
 -- Apagar direto na tabela levaria consultas, evoluções e pagamentos em cascata.
 -- Daqui em diante, paciente só é apagado pela função acima.
 DROP POLICY IF EXISTS "patients_apagar" ON patients;
+
+-- Banco sem cargos (policy única "clinic_member", que inclui apagar): troca por
+-- ler, cadastrar e alterar. A etapa de cargos apaga estas e cria as dela; por isso,
+-- quando ela for aplicada, rode este arquivo de novo logo depois.
+DO $pol$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'patients' AND policyname = 'clinic_member') THEN
+    DROP POLICY "clinic_member" ON patients;
+    CREATE POLICY "clinic_member_ler" ON patients FOR SELECT TO authenticated
+      USING (clinic_id IN (SELECT public.user_clinic_ids()));
+    CREATE POLICY "clinic_member_inserir" ON patients FOR INSERT TO authenticated
+      WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
+    CREATE POLICY "clinic_member_alterar" ON patients FOR UPDATE TO authenticated
+      USING (clinic_id IN (SELECT public.user_clinic_ids()))
+      WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
+  END IF;
+END
+$pol$;

@@ -27,7 +27,9 @@ describe.each([ARQUIVO, 'schema.sql'])('%s: excluir paciente', (file) => {
   it('trava o paciente, confere a permissão e olha todas as tabelas ligadas a ele', () => {
     const f = funcao(sql, 'excluir_paciente')
     expect(f).toContain('FOR UPDATE')
-    expect(f).toContain("nivel_efetivo(v_clinic, 'pacientes')")
+    // Com cargos, exige escrita em Pacientes; sem cargos (produção antes da etapa), basta ser da clínica.
+    expect(f).toContain("to_regprocedure('public.nivel_efetivo(uuid,text)')")
+    expect(f).toContain("USING v_clinic, 'pacientes'")
     expect(f).toContain("confrelid = 'public.patients'::regclass")
   })
 
@@ -47,6 +49,13 @@ it('o schema.sql não cria mais a permissão de apagar paciente direto', () => {
 
 it('o vínculo de importação também conta como histórico', () => {
   expect(funcao(read(ARQUIVO), 'excluir_paciente')).toContain("entity = 'paciente'")
+})
+
+it('banco sem cargos: troca a policy única de pacientes por ler/inserir/alterar (sem apagar)', () => {
+  const sql = read(ARQUIVO)
+  expect(sql).toContain(`policyname = 'clinic_member'`)
+  expect(sql).toContain('DROP POLICY "clinic_member" ON patients;')
+  expect(sql).not.toMatch(/CREATE POLICY "clinic_member_[a-z]+" ON patients FOR (DELETE|ALL)/)
 })
 
 it('a função é idêntica no arquivo novo e no schema.sql', () => {

@@ -916,6 +916,7 @@ SECURITY DEFINER SET search_path = public
 AS $fn$
 DECLARE
   v_clinic  UUID;
+  v_nivel   TEXT;
   v_fk      RECORD;
   v_existe  BOOLEAN;
   v_tabelas TEXT[] := ARRAY[]::TEXT[];
@@ -926,8 +927,13 @@ BEGIN
   IF v_clinic IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'motivo', 'nao_encontrado');
   END IF;
-  IF public.nivel_efetivo(v_clinic, 'pacientes') IS DISTINCT FROM 'write' THEN
-    RETURN jsonb_build_object('ok', false, 'motivo', 'sem_permissao');
+  -- Com cargos, só quem escreve em Pacientes. Sem cargos (produção antes dessa etapa),
+  -- basta ser da clínica. Chamada dinâmica para a função existir nos dois bancos.
+  IF to_regprocedure('public.nivel_efetivo(uuid,text)') IS NOT NULL THEN
+    EXECUTE 'SELECT public.nivel_efetivo($1, $2)' INTO v_nivel USING v_clinic, 'pacientes';
+    IF v_nivel IS DISTINCT FROM 'write' THEN
+      RETURN jsonb_build_object('ok', false, 'motivo', 'sem_permissao');
+    END IF;
   END IF;
 
   FOR v_fk IN
