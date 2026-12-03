@@ -12,6 +12,8 @@ O roteiro tem quatro partes:
 - **C:** conferências logo depois.
 - **D:** antes de divulgar o cadastro.
 
+> **Subir antes da conta Asaas de produção ficar pronta.** Pode. Pule A2, as três variáveis `ASSINATURA_ASAAS_*` de A3 (deixe-as sem criar), B9 e a parte D. Cargos, usuários, Admin e o plano Fundadora funcionam sem o Asaas. Enquanto não houver plano público com preço, `/cadastro` mostra "Cadastro indisponível no momento." e nenhuma clínica nova entra. **Não** troque nenhuma clínica para um plano com preço antes da conta: o Admin responde que não conseguiu falar com o Asaas e nada muda. Quando a conta for aprovada, faça A2, as variáveis de A3 (com redeploy), B9 e a parte D.
+
 ## A. Preparar (qualquer dia antes da janela)
 
 ### A1. Autorização
