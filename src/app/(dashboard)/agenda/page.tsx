@@ -1,8 +1,8 @@
 'use client'
 
-import { Suspense, useState, useEffect, useCallback, useMemo } from 'react'
+import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { ChevronLeft, ChevronRight, Plus, SlidersHorizontal, X, PanelRightClose, PanelRightOpen, MessageCircleOff } from 'lucide-react'
 import { format, addWeeks, subWeeks, addDays, subDays, addMonths, subMonths, startOfWeek, startOfDay } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -17,11 +17,28 @@ import { ModalNovaConsulta } from '@/components/agenda/ModalNovaConsulta'
 import { PopoverConsulta } from '@/components/agenda/PopoverConsulta'
 import { ModalEditarConsulta } from '@/components/agenda/ModalEditarConsulta'
 import { ModalEvolucao } from '@/components/agenda/ModalEvolucao'
+import { ModalSaida } from '@/components/atendimento/ModalSaida'
+import { AvisoDesfazer } from '@/components/atendimento/AvisoDesfazer'
 import { useWhatsAppStatus, formatNoticeTime } from '@/components/agenda/useWhatsAppStatus'
 import { aConfirmarHoje, aguardandoHoje } from '@/lib/agenda/aguardando'
+import { patchAoFinalizar, patchDaAcao, patchDesfazer, proximoPassoAoFinalizar, type AcaoFluxo } from '@/lib/agenda/fluxo'
 import { formatHora, todayYmd } from '@/lib/messaging/time'
 import type { Appointment, Professional, Patient, InsurancePlan } from '@/types'
 import { cn } from '@/lib/utils'
+
+type Retorno = { data: string; motivo: string; professionalId: string }
+
+/** "2026-12-10" → data local (para abrir a Nova consulta no dia do retorno). */
+function dataDoRetorno(ymd: string): Date {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+
+const TEXTO_DESFAZER: Partial<Record<AcaoFluxo, string>> = {
+  chegou: 'Paciente na sala de espera.',
+  finalizar: 'Atendimento finalizado.',
+  saida: 'Saída concluída.',
+}
 
 function dataInicial(raw: string | null): Date {
   const m = raw ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw) : null
@@ -110,9 +127,12 @@ export default function AgendaPage() {
 
 function AgendaConteudo() {
   const searchParams = useSearchParams()
+  const router = useRouter()
+  const pathname = usePathname()
   const { clinicId, loading: clinicLoading } = useClinicStore()
   const editarAgenda = usePode('agenda', 'write')
   const escreverProntuario = usePode('prontuario', 'write')
+  const verFinanceiro = usePode('financeiro', 'read')
   const cadastrarPaciente = usePode('pacientes', 'write')
   const [view, setView] = useState<'timeGridWeek' | 'timeGridDay'>('timeGridWeek')
 
@@ -156,7 +176,19 @@ function AgendaConteudo() {
 
   const [evolutionApt, setEvolutionApt] = useState<Appointment | null>(null)
 
+  // Fluxo do atendimento: pergunta da evolução, tela de saída, aviso com desfazer.
+  const [perguntaEvolucao, setPerguntaEvolucao] = useState<Appointment | null>(null)
+  // Consulta cujo Finalizar abriu a evolução; ref porque onSaved e onClose do modal podem vir no mesmo instante.
+  const evolucaoDoFinalizar = useRef<Appointment | null>(null)
+  const [saida, setSaida] = useState<{ apt: Appointment; retorno: Retorno | null } | null>(null)
+  const [aviso, setAviso] = useState<{ id: number; acao: AcaoFluxo; antes: Appointment } | null>(null)
+  const [erroFluxo, setErroFluxo] = useState('')
+
   const [reloadKey, setReloadKey] = useState(0)
+  const recarregar = useCallback(() => setReloadKey((k) => k + 1), [])
+  const mostrarDesfazer = useCallback((acao: AcaoFluxo, antes: Appointment) => {
+    setAviso({ id: Date.now(), acao, antes })
+  }, [])
   const [dismissedNoticeKey, setDismissedNoticeKey] = useState('')
   const [janela, setJanela] = useState<Janela>(() => janelaDe(currentDate))
   const [cargaConsultas, setCargaConsultas] = useState<{ chave: string; erro: boolean }>({ chave: '', erro: false })
@@ -164,6 +196,96 @@ function AgendaConteudo() {
   const openPopover = useCallback((apt: Appointment, rect: DOMRect) => {
     setPopover({ apt, rect })
   }, [])
+
+  async function gravarConsulta(id: string, patch: Partial<Appointment>): Promise<boolean> {
+    setErroFluxo('')
+    const { error } = await createClient().from('appointments').update(patch).eq('id', id)
+    if (error) {
+      console.error('[agenda] erro ao gravar passo do atendimento:', error)
+      setErroFluxo('Não foi possível mudar a situação da consulta. Tente de novo.')
+      return false
+    }
+    return true
+  }
+
+  // Iniciar: em atendimento e vai para o prontuário. Sem aviso de desfazer: a agenda sai da tela na hora.
+  async function iniciar(apt: Appointment) {
+    if (!(await gravarConsulta(apt.id, patchDaAcao('iniciar', new Date())))) return
+    if (apt.patient_id) router.push(`/pacientes/${apt.patient_id}`)
+    else recarregar()
+  }
+
+  // Depois da pergunta da evolução (respondida ou pulada): saída para quem vê o Financeiro; senão a recepção faz depois.
+  function continuarFinalizar(apt: Appointment, retorno: Retorno | null) {
+    if (proximoPassoAoFinalizar({ temEvolucao: true, podeProntuario: escreverProntuario, podeFinanceiro: verFinanceiro }) === 'abrir_saida') {
+      setSaida({ apt, retorno })
+    } else if (retorno) {
+      abrirNovaConsulta({ date: dataDoRetorno(retorno.data), patientId: apt.patient_id, professionalId: retorno.professionalId, notes: `Retorno: ${retorno.motivo}` })
+    }
+    recarregar()
+  }
+
+  async function finalizar(apt: Appointment) {
+    const patch = patchAoFinalizar(apt, new Date())
+    if (patch) {
+      if (!(await gravarConsulta(apt.id, patch))) return
+      mostrarDesfazer('finalizar', apt)
+    }
+    const finalizada = { ...apt, ...patch }
+    let temEvolucao = true
+    if (escreverProntuario && clinicId) {
+      const { count, error } = await createClient()
+        .from('evolutions')
+        .select('id', { count: 'exact', head: true })
+        .eq('clinic_id', clinicId)
+        .eq('appointment_id', apt.id)
+      // Na dúvida não pergunta: nenhum passo é obrigatório.
+      temEvolucao = !!error || (count ?? 0) > 0
+    }
+    const passo = proximoPassoAoFinalizar({ temEvolucao, podeProntuario: escreverProntuario, podeFinanceiro: verFinanceiro })
+    if (passo === 'perguntar_evolucao') setPerguntaEvolucao(finalizada)
+    else if (passo === 'abrir_saida') setSaida({ apt: finalizada, retorno: null })
+    recarregar()
+  }
+
+  async function desfazer(a: { acao: AcaoFluxo; antes: Appointment }) {
+    setAviso(null)
+    if (a.acao === 'finalizar') {
+      // Volta para antes de finalizar: o resto do fluxo deixa de fazer sentido.
+      setPerguntaEvolucao(null)
+      setSaida(null)
+      evolucaoDoFinalizar.current = null
+    }
+    if (await gravarConsulta(a.antes.id, patchDesfazer(a.acao, a.antes))) recarregar()
+  }
+
+  // ?finalizar=<id> (vindo do prontuário): roda o Finalizar uma vez e tira o parâmetro da URL.
+  const finalizarId = searchParams.get('finalizar')
+  const finalizarFeito = useRef<string | null>(null)
+  useEffect(() => {
+    if (!finalizarId || !clinicId || clinicLoading || finalizarFeito.current === finalizarId) return
+    finalizarFeito.current = finalizarId
+    const resto = new URLSearchParams(searchParams.toString())
+    resto.delete('finalizar')
+    const qs = resto.toString()
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+    if (!editarAgenda) return
+    void (async () => {
+      const { data, error } = await createClient()
+        .from('appointments')
+        .select(SELECT_CONSULTA)
+        .eq('clinic_id', clinicId)
+        .eq('id', finalizarId)
+        .maybeSingle()
+      if (error || !data) {
+        setErroFluxo('Não foi possível abrir a consulta para finalizar.')
+        return
+      }
+      await finalizar(data as Appointment)
+    })()
+    // finalizar muda a cada render; o ref garante uma execução por id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finalizarId, clinicId, clinicLoading, editarAgenda])
 
   // Navegou além da folga: centraliza a janela na data atual (ajuste durante o render).
   const inicioVisivel = startOfWeek(currentDate)
@@ -520,6 +642,15 @@ function AgendaConteudo() {
           </div>
         )}
 
+        {erroFluxo && (
+          <div role="alert" className="mx-3 md:mx-6 mb-3 rounded-xl bg-red-50 ring-1 ring-red-200 px-3 py-2 flex items-center justify-between gap-2 text-sm text-red-700">
+            <span>{erroFluxo}</span>
+            <button onClick={() => setErroFluxo('')} title="Dispensar aviso" className="p-1 rounded-md hover:bg-red-100 shrink-0">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         {erroConsultas && (
           <div role="alert" className="mx-3 md:mx-6 mb-3 rounded-xl bg-red-50 ring-1 ring-red-200 px-3 py-2 flex items-center justify-between gap-2 text-sm text-red-700">
             <span>Não foi possível carregar as consultas deste período.</span>
@@ -584,6 +715,18 @@ function AgendaConteudo() {
         />
       )}
 
+      {saida && clinicId && (
+        <ModalSaida
+          appointment={saida.apt}
+          clinicId={clinicId}
+          retornoSugerido={saida.retorno}
+          fuso={clinicTz}
+          onClose={() => { setSaida(null); recarregar() }}
+          onConcluida={() => { mostrarDesfazer('saida', saida.apt); setSaida(null); recarregar() }}
+          onAgendarRetorno={(o) => abrirNovaConsulta(o)}
+        />
+      )}
+
       {clinicId && (
         <ModalNovaConsulta
           open={modalOpen}
@@ -610,7 +753,10 @@ function AgendaConteudo() {
           onClose={() => setPopover(null)}
           onEdit={(apt) => { setPopover(null); setEditingApt(apt) }}
           onAddEvolucao={() => { setPopover(null); setEvolutionApt(popover.apt) }}
-          onStatusChanged={() => setReloadKey(k => k + 1)}
+          onStatusChanged={(feito) => { if (feito) mostrarDesfazer(feito.acao, feito.antes); recarregar() }}
+          onIniciar={(apt) => void iniciar(apt)}
+          onFinalizar={(apt) => void finalizar(apt)}
+          onSaida={(apt) => setSaida({ apt, retorno: null })}
           whatsapp={indicators.get(popover.apt.id)}
         />
       )}
@@ -631,20 +777,64 @@ function AgendaConteudo() {
           appointment={evolutionApt}
           professionals={professionals}
           clinicId={clinicId}
-          onClose={() => setEvolutionApt(null)}
+          onClose={() => {
+            setEvolutionApt(null)
+            // Fechou sem salvar durante o Finalizar: segue o fluxo sem retorno.
+            const doFinalizar = evolucaoDoFinalizar.current
+            evolucaoDoFinalizar.current = null
+            if (doFinalizar) continuarFinalizar(doFinalizar, null)
+          }}
           onSaved={(retorno) => {
             const apt = evolutionApt
             setEvolutionApt(null)
-            if (retorno) {
-              const [y, m, d] = retorno.data.split('-').map(Number)
+            const doFinalizar = evolucaoDoFinalizar.current
+            evolucaoDoFinalizar.current = null
+            if (doFinalizar) {
+              // No Finalizar o retorno vai para a tela de saída (ou para a Nova consulta, se a saída não abrir).
+              continuarFinalizar(doFinalizar, retorno)
+            } else if (retorno) {
               abrirNovaConsulta({
-                date: new Date(y, m - 1, d),
+                date: dataDoRetorno(retorno.data),
                 patientId: apt.patient_id,
                 professionalId: retorno.professionalId,
                 notes: `Retorno: ${retorno.motivo}`,
               })
             }
           }}
+        />
+      )}
+
+      {perguntaEvolucao && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="pergunta-evolucao" className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl space-y-4">
+            <p id="pergunta-evolucao" className="text-sm text-tinta">Registrar evolução agora?</p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => { const apt = perguntaEvolucao; setPerguntaEvolucao(null); continuarFinalizar(apt, null) }}
+                className="px-4 py-2 rounded-lg border border-linha text-sm text-tinta hover:bg-porcelana-2"
+              >
+                Pular
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => { evolucaoDoFinalizar.current = perguntaEvolucao; setEvolutionApt(perguntaEvolucao); setPerguntaEvolucao(null) }}
+                className="px-4 py-2 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro"
+              >
+                Registrar evolução
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {aviso && TEXTO_DESFAZER[aviso.acao] && (
+        <AvisoDesfazer
+          key={aviso.id}
+          texto={TEXTO_DESFAZER[aviso.acao]!}
+          onDesfazer={() => void desfazer(aviso)}
+          onFim={() => setAviso(null)}
         />
       )}
     </div>

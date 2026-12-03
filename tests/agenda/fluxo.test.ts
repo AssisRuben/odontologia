@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   acoesDaConsulta, naSaida, rotuloEtapa, patchDaAcao, patchDesfazer, minutosDesde, corEspera,
+  patchAoFinalizar, proximoPassoAoFinalizar,
 } from '@/lib/agenda/fluxo'
 import type { Appointment } from '@/types'
 
@@ -79,5 +80,29 @@ describe('minutosDesde / corEspera', () => {
     expect(corEspera(16)).toBe('atencao')
     expect(corEspera(30)).toBe('atencao')
     expect(corEspera(31)).toBe('alerta')
+  })
+})
+
+describe('patchAoFinalizar', () => {
+  it('sem finished_at: conclui e carimba', () => {
+    expect(patchAoFinalizar({ status: 'in_progress', finished_at: null }, agora))
+      .toEqual({ status: 'completed', finished_at: agora.toISOString() })
+  })
+  it('já finalizada antes: não carimba de novo', () => {
+    expect(patchAoFinalizar({ status: 'completed', finished_at: f }, agora)).toBeNull()
+    expect(patchAoFinalizar({ status: 'in_progress', finished_at: f }, agora)).toEqual({ status: 'completed' })
+  })
+})
+
+describe('proximoPassoAoFinalizar', () => {
+  it('pergunta a evolução só para quem escreve no prontuário e se ainda não há evolução', () => {
+    expect(proximoPassoAoFinalizar({ temEvolucao: false, podeProntuario: true, podeFinanceiro: true })).toBe('perguntar_evolucao')
+    expect(proximoPassoAoFinalizar({ temEvolucao: false, podeProntuario: true, podeFinanceiro: false })).toBe('perguntar_evolucao')
+  })
+  it('depois (ou sem pergunta): abre a saída para quem vê o Financeiro, senão só recarrega', () => {
+    expect(proximoPassoAoFinalizar({ temEvolucao: true, podeProntuario: true, podeFinanceiro: true })).toBe('abrir_saida')
+    expect(proximoPassoAoFinalizar({ temEvolucao: false, podeProntuario: false, podeFinanceiro: true })).toBe('abrir_saida')
+    expect(proximoPassoAoFinalizar({ temEvolucao: true, podeProntuario: true, podeFinanceiro: false })).toBe('recarregar')
+    expect(proximoPassoAoFinalizar({ temEvolucao: false, podeProntuario: false, podeFinanceiro: false })).toBe('recarregar')
   })
 })

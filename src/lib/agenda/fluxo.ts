@@ -58,3 +58,20 @@ export function corEspera(min: number | null): 'neutro' | 'atencao' | 'alerta' {
   if (min == null || min <= 15) return 'neutro'
   return min <= 30 ? 'atencao' : 'alerta'
 }
+
+/** O que gravar ao Finalizar: se já tem finished_at (finalizada antes), não carimba de novo; null = nada a gravar. */
+export function patchAoFinalizar(
+  apt: Pick<Appointment, 'status' | 'finished_at'>,
+  agora: Date,
+): Partial<Pick<Appointment, 'status' | 'finished_at'>> | null {
+  if (!apt.finished_at) return patchDaAcao('finalizar', agora)
+  return apt.status === 'completed' ? null : { status: 'completed' }
+}
+
+export type PassoAoFinalizar = 'perguntar_evolucao' | 'abrir_saida' | 'recarregar'
+
+/** Depois de finalizar: pergunta a evolução (se cabe), depois abre a saída para quem vê o Financeiro. Chamar de novo com temEvolucao=true após a pergunta. */
+export function proximoPassoAoFinalizar(o: { temEvolucao: boolean; podeProntuario: boolean; podeFinanceiro: boolean }): PassoAoFinalizar {
+  if (o.podeProntuario && !o.temEvolucao) return 'perguntar_evolucao'
+  return o.podeFinanceiro ? 'abrir_saida' : 'recarregar'
+}
