@@ -13,7 +13,7 @@ import type { Appointment } from '@/types'
 import { APPOINTMENT_STATUS_SOFT } from '@/types'
 import { nomeExibicao } from '@/lib/agenda/nome'
 import { faixaAgenda } from '@/lib/agenda/faixa'
-import { quartoNaLinha } from '@/lib/agenda/quartos'
+import { quartoNaLinha, recortarFaixa } from '@/lib/agenda/quartos'
 import type { WhatsAppIndicator } from './useWhatsAppStatus'
 
 interface CalendarioAgendaProps {
@@ -75,19 +75,32 @@ export function CalendarioAgenda({
     const esconder = () => ret.remove()
     const mover = (e: MouseEvent) => {
       if ((e.target as HTMLElement).closest('.fc-event')) return esconder()
-      // Dia e linha pela posição do mouse (por cima da grade ficam as linhas, não as colunas).
+      // Só dentro da área rolável da grade (fora dela, linhas escondidas sob o cabeçalho
+      // ainda "existem" na posição e o retângulo apareceria por cima dos dias).
+      const rolagem = el.querySelector('.fc-timegrid-body')?.closest<HTMLElement>('.fc-scroller')
+      if (!rolagem) return esconder()
+      const visivel = rolagem.getBoundingClientRect()
       const dentro = (r: DOMRect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom
+      if (!dentro(visivel, e.clientX, e.clientY)) return esconder()
+      // Dia e linha pela posição do mouse (por cima da grade ficam as linhas, não as colunas).
       const coluna = Array.from(el.querySelectorAll<HTMLElement>('td.fc-timegrid-col.fc-day')).find((td) =>
         dentro(td.getBoundingClientRect(), e.clientX, e.clientY))
       const linha = Array.from(el.querySelectorAll<HTMLElement>('td.fc-timegrid-slot-lane[data-time]')).find((td) =>
         dentro(td.getBoundingClientRect(), e.clientX, e.clientY))
       if (!coluna || !linha?.dataset.time) return esconder()
+      const lr = linha.getBoundingClientRect()
+      const q = quartoNaLinha(e.clientY, { top: lr.top, height: lr.height, inicio: linha.dataset.time })
+      // Não cobre consulta: some se o quarto encosta numa consulta desse dia (ex.: mouse na margem ao lado).
+      const ocupado = Array.from(coluna.querySelectorAll<HTMLElement>('.fc-timegrid-event')).some((ev) => {
+        const r = ev.getBoundingClientRect()
+        return r.top < q.top + q.height && r.bottom > q.top
+      })
+      const faixa = ocupado ? null : recortarFaixa(q, visivel)
+      if (!faixa) return esconder()
       const base = el.getBoundingClientRect()
       const col = coluna.getBoundingClientRect()
-      const lr = linha.getBoundingClientRect()
-      const q = quartoNaLinha(e.clientY - base.top, { top: lr.top - base.top, height: lr.height, inicio: linha.dataset.time })
-      ret.style.top = `${q.top}px`
-      ret.style.height = `${q.height}px`
+      ret.style.top = `${faixa.top - base.top}px`
+      ret.style.height = `${faixa.height}px`
       ret.style.left = `${col.left - base.left + 1}px`
       ret.style.width = `${col.width - 4}px`
       ret.textContent = q.hora

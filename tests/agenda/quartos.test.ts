@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { quartoNaLinha, quartosDaHora } from '@/lib/agenda/quartos'
+import { quartoNaLinha, quartosDaHora, recortarFaixa } from '@/lib/agenda/quartos'
 
 describe('quartoNaLinha', () => {
   const linha8 = { top: 0, height: 48, inicio: '08:00:00' }
@@ -29,5 +29,23 @@ describe('quartosDaHora', () => {
 
   it('funciona na última hora do dia', () => {
     expect(quartosDaHora('23:45')).toEqual(['23:00', '23:15', '23:30', '23:45'])
+  })
+})
+
+describe('recortarFaixa', () => {
+  it('faixa toda visível fica igual', () => {
+    expect(recortarFaixa({ top: 100, height: 24 }, { top: 50, bottom: 400 })).toEqual({ top: 100, height: 24 })
+  })
+
+  it('faixa meio escondida em cima é cortada na borda da área visível', () => {
+    expect(recortarFaixa({ top: 40, height: 24 }, { top: 50, bottom: 400 })).toEqual({ top: 50, height: 14 })
+  })
+
+  it('faixa meio escondida embaixo é cortada', () => {
+    expect(recortarFaixa({ top: 390, height: 24 }, { top: 50, bottom: 400 })).toEqual({ top: 390, height: 10 })
+  })
+
+  it('faixa toda fora da área visível some', () => {
+    expect(recortarFaixa({ top: 10, height: 24 }, { top: 50, bottom: 400 })).toBeNull()
   })
 })

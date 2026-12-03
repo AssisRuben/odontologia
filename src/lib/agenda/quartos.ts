@@ -22,3 +22,13 @@ export function quartosDaHora(hora: string): string[] {
   const h = Number(hora.split(':')[0])
   return [0, 15, 30, 45].map((m) => hhmm(h * 60 + m))
 }
+
+/** Corta a faixa (topo/altura) para caber na área visível; `null` se ficar toda fora. */
+export function recortarFaixa(
+  faixa: { top: number; height: number },
+  area: { top: number; bottom: number },
+): { top: number; height: number } | null {
+  const top = Math.max(faixa.top, area.top)
+  const bottom = Math.min(faixa.top + faixa.height, area.bottom)
+  return bottom > top ? { top, height: bottom - top } : null
+}
