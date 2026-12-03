@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { ChevronLeft, CheckCircle2, Plus, Trash2 } from 'lucide-react'
 import { MAX_TIPOS } from '@/lib/agente/agendamento/config'
+import { usePode } from '@/lib/acesso/tela'
 import type { TipoConsulta, RegrasAgendamento } from '@/lib/agente/agendamento/config'
 
 type Hours = Record<string, [string, string] | undefined>
@@ -61,6 +62,7 @@ const cardCls = 'bg-white rounded-xl border border-linha p-5 space-y-4'
 const linkCls = 'text-petroleo hover:underline'
 
 export default function AgenteConfigPage() {
+  const podeEditar = usePode('agente_ia', 'write')
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -242,6 +244,7 @@ export default function AgenteConfigPage() {
       ) : view !== null && (
         <div className="space-y-4">
           <form onSubmit={handleSave} className="space-y-4">
+            <fieldset disabled={!podeEditar} className="space-y-4 min-w-0">
             <div className={cardCls}>
               <div className="flex items-start justify-between gap-4">
                 <div>
@@ -411,12 +414,20 @@ export default function AgenteConfigPage() {
               </div>
             </div>
 
+            </fieldset>
+
+            {!podeEditar && (
+              <p className="text-xs text-tinta-3">Seu cargo só vê as configurações do agente; não altera nem testa.</p>
+            )}
+
             {error && <p role="alert" className={errCls}>{error}</p>}
 
             <div className="flex items-center gap-3">
-              <button type="submit" disabled={busy} className={primaryBtn}>
-                {busy ? 'Salvando...' : 'Salvar'}
-              </button>
+              {podeEditar && (
+                <button type="submit" disabled={busy} className={primaryBtn}>
+                  {busy ? 'Salvando...' : 'Salvar'}
+                </button>
+              )}
               {saved && (
                 <span className="flex items-center gap-1.5 text-sm text-[#10B981] font-medium">
                   <CheckCircle2 className="w-4 h-4" /> Salvo
@@ -425,6 +436,7 @@ export default function AgenteConfigPage() {
             </div>
           </form>
 
+          {podeEditar && (
           <form onSubmit={handleTest} className={cardCls}>
             <div>
               <p className="text-sm font-semibold text-tinta">Testar</p>
@@ -457,6 +469,7 @@ export default function AgenteConfigPage() {
               </div>
             )}
           </form>
+          )}
         </div>
       )}
     </div>

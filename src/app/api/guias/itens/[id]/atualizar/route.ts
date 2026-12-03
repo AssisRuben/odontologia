@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 /** Recopia código, nome, dentes e valor a partir do tratamento e da tabela do convênio. */
 export async function POST(_req: NextRequest, ctx: RouteContext<'/api/guias/itens/[id]/atualizar'>) {
   const { id } = await ctx.params
-  return withClinic('guias item atualizar POST', async ({ clinicId, admin }) => {
+  return withClinic('guias item atualizar POST', { modulo: 'convenios', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 422, body: { error: 'Identificador inválido' } }
     const repo = createConveniosRepo(admin)
     const item = await repo.item(clinicId, id)

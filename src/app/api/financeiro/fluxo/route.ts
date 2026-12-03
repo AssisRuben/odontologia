@@ -9,7 +9,7 @@ import { ERROS_FLUXO } from '@/lib/fluxo/rotas'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  return withClinic('fluxo', async ({ clinicId, admin }) => {
+  return withClinic('fluxo', { modulo: 'financeiro', nivel: 'read' }, async ({ clinicId, admin }) => {
     const repo = createFluxoRepo(admin)
     const hoje = todayYmd(new Date(), 'America/Sao_Paulo')
     const h = parseISO(hoje)

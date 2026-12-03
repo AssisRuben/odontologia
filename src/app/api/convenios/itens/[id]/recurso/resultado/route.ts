@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest, ctx: RouteContext<'/api/convenios/itens/[id]/recurso/resultado'>) {
   const { id } = await ctx.params
-  return withClinic('convenios itens recurso resultado POST', async ({ clinicId, admin }) => {
+  return withClinic('convenios itens recurso resultado POST', { modulo: 'convenios', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 422, body: { error: 'Identificador inválido' } }
     const body = await req.json().catch(() => null)
     const repo = createConveniosRepo(admin)

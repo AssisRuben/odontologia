@@ -1,5 +1,9 @@
+'use client'
+
 import Link from 'next/link'
-import { Building2, Users, CreditCard, MessageSquare, Shield, FileText, Wallet, Sparkles, Bot, FlaskConical, ChevronRight } from 'lucide-react'
+import { useClinicStore } from '@/store/clinicStore'
+import { rotaPermitida } from '@/lib/acesso/tela'
+import { Building2, Users, UserCog, ShieldCheck, CreditCard, MessageSquare, Shield, FileText, Wallet, Sparkles, Bot, FlaskConical, Receipt, ChevronRight } from 'lucide-react'
 
 const configCards = [
   {
@@ -15,6 +19,27 @@ const configCards = [
     description: 'Cadastre e gerencie os profissionais da clínica.',
     icon: Users,
     color: '#10B981',
+  },
+  {
+    id: 'usuarios',
+    title: 'Usuários',
+    description: 'Convide a equipe e defina o cargo de cada pessoa.',
+    icon: UserCog,
+    color: '#173B47',
+  },
+  {
+    id: 'cargos',
+    title: 'Cargos',
+    description: 'O que cada cargo pode ver e alterar no sistema.',
+    icon: ShieldCheck,
+    color: '#0EA5E9',
+  },
+  {
+    id: 'plano',
+    title: 'Plano e cobrança',
+    description: 'Seu plano, a forma de pagamento, as faturas e o cancelamento.',
+    icon: Receipt,
+    color: '#173B47',
   },
   {
     id: 'taxas',
@@ -75,11 +100,17 @@ const configCards = [
 ]
 
 export default function ConfiguracoesPage() {
+  const { permissoes, isOwner } = useClinicStore()
+  // Cada cartão aparece só para quem abre a página dele.
+  const cards = permissoes === null
+    ? []
+    : configCards.filter((c) => rotaPermitida(`/configuracoes/${c.id}`, permissoes, isOwner))
+
   return (
     <div className="p-6 max-w-5xl">
       <h1 className="text-2xl sm:text-[26px] font-semibold text-tinta leading-tight mb-6">Configurações</h1>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {configCards.map((card) => (
+        {cards.map((card) => (
           <Link
             key={card.id}
             href={`/configuracoes/${card.id}`}

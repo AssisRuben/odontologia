@@ -9,7 +9,7 @@ import { ERROS_ESTOQUE } from '@/lib/estoque/rotas'
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
-  return withClinic('estoque GET', async ({ clinicId, admin }) => {
+  return withClinic('estoque GET', { modulo: 'estoque', nivel: 'read' }, async ({ clinicId, admin }) => {
     const inativos = new URL(req.url).searchParams.get('inativos') === '1'
     const hoje = todayYmd(new Date(), 'America/Sao_Paulo')
     const itens = await createEstoqueRepo(admin).listar(clinicId, { inativos })
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  return withClinic('estoque POST', async ({ clinicId, userId, admin }) => {
+  return withClinic('estoque POST', { modulo: 'estoque', nivel: 'write' }, async ({ clinicId, userId, admin }) => {
     const v = parseProduto(await req.json().catch(() => null), true)
     if (!v.ok) return { status: 422, body: { error: v.error } }
     try {

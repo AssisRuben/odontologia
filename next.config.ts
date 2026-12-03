@@ -29,11 +29,15 @@ const nextConfig: NextConfig = {
     proxyClientMaxBodySize: '26mb',
   },
 
-  // Página e API públicas do orçamento: nunca em cache nem indexadas
+  // Página e API públicas do orçamento e o cadastro: nunca em cache nem indexados.
+  // /api/public/planos fica de fora do no-store: a rota manda o próprio Cache-Control (5 min) —
+  // o Next só copia os cabeçalhos da rota que a config não definiu.
   async headers() {
     return [
       { source: '/orcamento/:path*', headers: publicHeaders },
-      { source: '/api/public/:path*', headers: publicHeaders },
+      { source: '/api/public/orcamento/:path*', headers: publicHeaders },
+      { source: '/api/public/cadastro', headers: publicHeaders },
+      { source: '/api/public/planos', headers: [{ key: 'X-Robots-Tag', value: 'noindex' }] },
     ]
   },
 };

@@ -8,13 +8,13 @@ import { ERROS_LABORATORIO } from '@/lib/protese/rotas'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  return withClinic('laboratorios GET', async ({ clinicId, admin }) => {
+  return withClinic('laboratorios GET', { modulo: 'protese', nivel: 'read' }, async ({ clinicId, admin }) => {
     return { status: 200, body: { itens: await createProteseRepo(admin).laboratorios(clinicId) } }
   })
 }
 
 export async function POST(req: NextRequest) {
-  return withClinic('laboratorios POST', async ({ clinicId, admin }) => {
+  return withClinic('laboratorios POST', { modulo: 'protese', nivel: 'write' }, async ({ clinicId, admin }) => {
     const v = parseLaboratorio(await req.json().catch(() => null))
     if (!v.ok) return { status: 422, body: { error: v.error } }
     try {

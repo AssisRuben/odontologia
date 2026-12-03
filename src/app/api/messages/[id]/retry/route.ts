@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { getCurrentClinic } from '@/lib/auth/currentClinic'
+import { exigirAcesso } from '@/lib/acesso/rota'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 export const dynamic = 'force-dynamic'
@@ -9,12 +9,13 @@ export const dynamic = 'force-dynamic'
 export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   let current
   try {
-    current = await getCurrentClinic()
+    const guard = await exigirAcesso({ modulo: 'mensagens', nivel: 'write' })
+    if (!guard.ok) return guard.response
+    current = guard.acesso
   } catch (e) {
     console.error('[messages/retry] falha ao identificar a clínica:', (e as Error).message)
     return NextResponse.json({ error: 'Erro interno. Tente novamente.' }, { status: 500 })
   }
-  if (!current) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 })
 
   const { id } = await ctx.params
   const admin = createAdminClient()

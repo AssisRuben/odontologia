@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fakeAdmin, type Query } from '../fakeSupabase'
+import { acessoFalso } from '../acessoFalso'
+import { CARGOS_PRONTOS } from '@/lib/acesso/cargosProntos'
 
 const CLINIC = '00000000-0000-4000-8000-0000000000c1'
 const PROF = '11111111-1111-4111-8111-111111111111'
@@ -7,9 +9,10 @@ const PAC = '22222222-2222-4222-8222-222222222222'
 
 let resolver: (q: Query, i: number) => unknown = () => ({ data: null, error: null })
 let queriesVistas: Query[] = []
+let acessoAtual: () => ReturnType<typeof acessoFalso> = () => acessoFalso({ clinicId: CLINIC })
 
 vi.mock('@/lib/auth/currentClinic', () => ({
-  getCurrentClinic: async () => ({ clinicId: CLINIC, userId: 'u1' }),
+  getAcesso: async () => acessoAtual(),
 }))
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () =>
@@ -49,6 +52,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-11-08T15:00:00Z'))
   queriesVistas = []
+  acessoAtual = () => acessoFalso({ clinicId: CLINIC })
   cenario()
 })
 afterEach(() => vi.useRealTimers())
@@ -115,6 +119,34 @@ describe('GET /api/indicadores', () => {
     for (const q of queriesVistas) {
       expect(q.calls.some((c) => c[0] === 'eq' && c[1] === 'clinic_id' && c[2] === CLINIC)).toBe(true)
     }
+  })
+
+  it('sem leitura de financeiro o corpo não traz o bloco financeiro', async () => {
+    const dentista = CARGOS_PRONTOS.find((c) => c.nome === 'Dentista')!.permissoes
+    acessoAtual = () =>
+      acessoFalso({ clinicId: CLINIC, isOwner: false, permissoes: { ...dentista, relatorios: 'read' } })
+    const r = await GET(get('?mes=2026-10'))
+    expect(r.status).toBe(200)
+    const b = await r.json()
+    expect(b).not.toHaveProperty('financeiro')
+    expect(b.cartoes).not.toHaveProperty('recebido')
+    expect(b.cartoes).not.toHaveProperty('ticket')
+    expect(b.cartoes).toHaveProperty('comparecimento')
+    expect(b.tendencia).toHaveLength(6)
+    for (const t of b.tendencia) {
+      expect(t).not.toHaveProperty('recebidoCentavos')
+      expect(t).not.toHaveProperty('ticketCentavos')
+      expect(t).toHaveProperty('comparecimento')
+    }
+  })
+
+  it('com financeiro o bloco financeiro vem no corpo', async () => {
+    const b = await (await GET(get('?mes=2026-10'))).json()
+    expect(b).toHaveProperty('financeiro')
+    expect(b.cartoes.recebido.valor).toBe(20000)
+    expect(b.cartoes).toHaveProperty('ticket')
+    expect(b.tendencia[0]).toHaveProperty('recebidoCentavos')
+    expect(b.tendencia[0]).toHaveProperty('ticketCentavos')
   })
 
   it('limites da janela de 6 meses', async () => {

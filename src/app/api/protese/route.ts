@@ -9,7 +9,7 @@ import { ERROS_PROTESE } from '@/lib/protese/rotas'
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
-  return withClinic('protese GET', async ({ clinicId, admin }) => {
+  return withClinic('protese GET', { modulo: 'protese', nivel: 'read' }, async ({ clinicId, admin }) => {
     const sp = new URL(req.url).searchParams
     const paciente = sp.get('paciente')
     if (paciente !== null && !isUuid(paciente)) return { status: 422, body: { error: 'Paciente inválido' } }
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  return withClinic('protese POST', async ({ clinicId, userId, admin }) => {
+  return withClinic('protese POST', { modulo: 'protese', nivel: 'write' }, async ({ clinicId, userId, admin }) => {
     const v = parseProtese(await req.json().catch(() => null))
     if (!v.ok) return { status: 422, body: { error: v.error } }
     try {

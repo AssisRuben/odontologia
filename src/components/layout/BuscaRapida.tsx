@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Search, X, Phone, Loader2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useClinicStore } from '@/store/clinicStore'
+import { usePode } from '@/lib/acesso/tela'
 import { filtroBuscaPaciente } from '@/lib/busca/pacientes'
 import { cn } from '@/lib/utils'
 
@@ -16,12 +17,14 @@ type Resultado = {
   insurance_plan: { name: string } | null
 }
 
-/** Lupa da barra do topo: busca pacientes pelo nome, telefone ou CPF e abre a ficha. */
+/** Lupa da barra do topo: busca pacientes pelo nome, telefone ou CPF e abre a ficha. Só para quem vê pacientes. */
 export function BuscaRapida({ className, variante = 'icone' }: { className?: string; variante?: 'icone' | 'campo' }) {
   const [open, setOpen] = useState(false)
+  const podePacientes = usePode('pacientes', 'read')
 
   // Ctrl+K / Cmd+K abre de qualquer tela.
   useEffect(() => {
+    if (!podePacientes) return
     function onKey(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
@@ -30,7 +33,9 @@ export function BuscaRapida({ className, variante = 'icone' }: { className?: str
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [podePacientes])
+
+  if (!podePacientes) return null
 
   return (
     <>

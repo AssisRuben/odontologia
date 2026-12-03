@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
-  return withClinic('conversa GET', async ({ clinicId, admin }) => {
+  return withClinic('conversa GET', { modulo: 'mensagens', nivel: 'read' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 422, body: INVALID_ID }
     const { data, error } = await admin
       .from('conversations')

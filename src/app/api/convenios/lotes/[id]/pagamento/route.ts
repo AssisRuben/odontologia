@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest, ctx: RouteContext<'/api/convenios/lotes/[id]/pagamento'>) {
   const { id } = await ctx.params
-  return withClinic('convenios lotes pagamento POST', async ({ clinicId, admin }) => {
+  return withClinic('convenios lotes pagamento POST', { modulo: 'convenios', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 422, body: { error: 'Identificador inválido' } }
     const body = await req.json().catch(() => null)
     const repo = createConveniosRepo(admin)
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<'/api/convenios/l
 
 export async function DELETE(_req: NextRequest, ctx: RouteContext<'/api/convenios/lotes/[id]/pagamento'>) {
   const { id } = await ctx.params
-  return withClinic('convenios lotes pagamento DELETE', async ({ clinicId, admin }) => {
+  return withClinic('convenios lotes pagamento DELETE', { modulo: 'convenios', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 422, body: { error: 'Identificador inválido' } }
     try {
       await createConveniosRepo(admin).desfazerPagamento(clinicId, id)

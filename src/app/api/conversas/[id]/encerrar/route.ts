@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
 
 export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
-  return withClinic('conversa encerrar', async ({ clinicId, admin }) => {
+  return withClinic('conversa encerrar', { modulo: 'mensagens', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 422, body: INVALID_ID }
     const { data, error } = await admin
       .from('conversations')

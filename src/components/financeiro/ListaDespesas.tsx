@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import { ChevronLeft, ChevronRight, Paperclip, Plus, Repeat } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useClinicStore } from '@/store/clinicStore'
@@ -20,6 +21,7 @@ function ddmmyyyy(iso: string | null | undefined): string {
 
 export default function ListaDespesas() {
   const { clinicId } = useClinicStore()
+  const podeEscrever = usePode('financeiro', 'write')
   const [month, setMonth] = useState(() => todayLocal().slice(0, 7))
   const [items, setItems] = useState<Expense[]>([])
   const [urls, setUrls] = useState<Record<string, string>>({})
@@ -178,10 +180,12 @@ export default function ListaDespesas() {
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
-        <button onClick={() => setModal({})}
-          className="flex items-center gap-1.5 h-10 px-4 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro">
-          <Plus className="w-4 h-4" /> Nova despesa
-        </button>
+        {podeEscrever && (
+          <button onClick={() => setModal({})}
+            className="flex items-center gap-1.5 h-10 px-4 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro">
+            <Plus className="w-4 h-4" /> Nova despesa
+          </button>
+        )}
       </div>
 
       {error && <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
@@ -237,22 +241,28 @@ export default function ListaDespesas() {
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-petroleo">
-                    {!paid && (
+                    {!paid && podeEscrever && (
                       <button disabled={busy} onClick={() => { setPayDate(todayLocal()); setPayingId(e.id) }}
                         className="hover:underline disabled:opacity-50">Marcar como paga</button>
                     )}
-                    <button disabled={busy} onClick={() => setModal({ expense: e })} className="hover:underline disabled:opacity-50">Editar</button>
-                    <button disabled={busy} onClick={() => { attachTarget.current = e; fileInput.current?.click() }}
-                      className="hover:underline disabled:opacity-50">
-                      {e.receipt_path ? 'Trocar comprovante' : 'Anexar comprovante'}
-                    </button>
+                    {podeEscrever && (
+                      <>
+                        <button disabled={busy} onClick={() => setModal({ expense: e })} className="hover:underline disabled:opacity-50">Editar</button>
+                        <button disabled={busy} onClick={() => { attachTarget.current = e; fileInput.current?.click() }}
+                          className="hover:underline disabled:opacity-50">
+                          {e.receipt_path ? 'Trocar comprovante' : 'Anexar comprovante'}
+                        </button>
+                      </>
+                    )}
                     {link && (
                       <a href={link} target="_blank" rel="noopener noreferrer" className="hover:underline">Ver comprovante</a>
                     )}
-                    {e.recurrence_id && (
+                    {e.recurrence_id && podeEscrever && (
                       <button disabled={busy} onClick={() => encerrar(e)} className="hover:underline disabled:opacity-50">Encerrar recorrência</button>
                     )}
-                    <button disabled={busy} onClick={() => remove(e)} className="text-[#EF4444] hover:underline disabled:opacity-50">Excluir</button>
+                    {podeEscrever && (
+                      <button disabled={busy} onClick={() => remove(e)} className="text-[#EF4444] hover:underline disabled:opacity-50">Excluir</button>
+                    )}
                   </div>
                 )}
               </div>

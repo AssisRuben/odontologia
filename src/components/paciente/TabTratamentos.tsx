@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { Plus, X, ChevronDown, Pencil } from 'lucide-react'
@@ -79,6 +80,7 @@ interface TabTratamentosProps {
 }
 
 export function TabTratamentos({ patientId, clinicId, onTreatmentSaved }: TabTratamentosProps) {
+  const podeEscrever = usePode(['prontuario', 'orcamentos'], 'write')
   const [treatments, setTreatments]       = useState<Treatment[]>([])
   const [professionals, setProfessionals] = useState<Professional[]>([])
   const [insurancePlans, setInsurancePlans] = useState<InsurancePlan[]>([])
@@ -204,13 +206,15 @@ export function TabTratamentos({ patientId, clinicId, onTreatmentSaved }: TabTra
       <div className="bg-white rounded-xl border border-linha overflow-hidden">
         <div className="px-5 py-4 border-b border-linha flex items-center justify-between">
           <h3 className="text-sm font-semibold text-tinta">Tratamentos</h3>
-          <button
-            onClick={() => setModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-petroleo text-white text-xs font-medium hover:bg-petroleo-escuro transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Tratamento
-          </button>
+          {podeEscrever && (
+            <button
+              onClick={() => setModalOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-petroleo text-white text-xs font-medium hover:bg-petroleo-escuro transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Tratamento
+            </button>
+          )}
         </div>
 
         {loading ? (

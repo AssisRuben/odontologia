@@ -5,11 +5,13 @@ import Link from 'next/link'
 import { ChevronLeft, Plus, Trash2, Shield, ChevronDown } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useClinicStore } from '@/store/clinicStore'
+import { usePode } from '@/lib/acesso/tela'
 import type { InsurancePlan } from '@/types'
 import { PainelOperadora } from '@/components/convenios/PainelOperadora'
 
 export default function ConveniosPage() {
   const { clinicId } = useClinicStore()
+  const podeEditar = usePode('convenios', 'write')
   const [plans, setPlans] = useState<InsurancePlan[]>([])
   const [loading, setLoading] = useState(true)
   const [newName, setNewName] = useState('')
@@ -72,6 +74,7 @@ export default function ConveniosPage() {
       </div>
 
       {/* Formulário de adição */}
+      {podeEditar && (
       <form onSubmit={handleAdd} className="flex gap-2 mb-5">
         <input
           value={newName}
@@ -84,6 +87,7 @@ export default function ConveniosPage() {
           <Plus className="w-4 h-4" /> Adicionar
         </button>
       </form>
+      )}
       {error && <p className="text-sm text-red-600 mb-4">{error}</p>}
 
       {loading ? (
@@ -94,7 +98,7 @@ export default function ConveniosPage() {
         <div className="bg-white rounded-xl border border-linha divide-y divide-porcelana">
           {plans.length === 0 ? (
             <div className="py-12 text-center text-sm text-tinta-3">
-              Nenhum convênio cadastrado. Adicione o primeiro acima.
+              {podeEditar ? 'Nenhum convênio cadastrado. Adicione o primeiro acima.' : 'Nenhum convênio cadastrado.'}
             </div>
           ) : (
             plans.map(plan => (
@@ -112,10 +116,13 @@ export default function ConveniosPage() {
                     )}
                     <ChevronDown className={`w-4 h-4 text-tinta-4 transition-transform ${openId === plan.id ? 'rotate-180' : ''}`} />
                   </button>
-                  <button onClick={() => handleDelete(plan.id, plan.name)} disabled={deletingId === plan.id}
-                    className="p-1.5 rounded-lg text-tinta-4 hover:bg-red-50 hover:text-red-500 transition-colors disabled:opacity-40">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {podeEditar && (
+                    <button onClick={() => handleDelete(plan.id, plan.name)} disabled={deletingId === plan.id}
+                      aria-label={`Excluir o convênio ${plan.name}`}
+                      className="p-1.5 rounded-lg text-tinta-4 hover:bg-red-50 hover:text-red-500 transition-colors disabled:opacity-40">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
                 {openId === plan.id && (
                   <PainelOperadora plan={plan}

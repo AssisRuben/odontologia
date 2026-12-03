@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import Link from 'next/link'
 import { ChevronLeft, CheckCircle2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -37,6 +38,9 @@ function validateConfig(start: string, end: string, limit: string): string | nul
 
 export default function MensagensConfigPage() {
   const { clinicId } = useClinicStore()
+  // Conectar/desconectar é do módulo Mensagens; o horário e o limite ficam na clínica (Configurações).
+  const podeConectar = usePode('mensagens', 'write')
+  const podeSalvarEnvio = usePode('configuracoes', 'write')
 
   // Conexão
   const [status, setStatus] = useState<ConnStatus>('disconnected')
@@ -253,7 +257,7 @@ export default function MensagensConfigPage() {
                     </button>
                   </div>
                 </div>
-              ) : (
+              ) : podeConectar && (
                 <button type="button" onClick={() => setConfirmDisconnect(true)}
                   className="h-9 px-4 rounded-lg border border-red-200 text-red-600 text-sm font-medium hover:bg-red-50">
                   Desconectar
@@ -274,18 +278,22 @@ export default function MensagensConfigPage() {
                 Abra o WhatsApp no celular da clínica → Aparelhos conectados → Conectar aparelho
               </p>
               <p className="text-xs text-tinta-3">Aguardando leitura do QR Code. Ele é renovado automaticamente.</p>
-              <button type="button" onClick={handleDisconnect} disabled={connBusy}
-                className="h-9 px-4 rounded-lg border border-linha text-sm text-tinta-2 hover:bg-porcelana disabled:opacity-50">
-                {connBusy ? 'Cancelando...' : 'Cancelar'}
-              </button>
+              {podeConectar && (
+                <button type="button" onClick={handleDisconnect} disabled={connBusy}
+                  className="h-9 px-4 rounded-lg border border-linha text-sm text-tinta-2 hover:bg-porcelana disabled:opacity-50">
+                  {connBusy ? 'Cancelando...' : 'Cancelar'}
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
               <p className="text-sm text-tinta-3">Desconectado. Conecte o WhatsApp da clínica para enviar mensagens automáticas.</p>
-              <button type="button" onClick={handleConnect} disabled={connBusy}
-                className="h-10 px-5 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro transition-colors disabled:opacity-50">
-                {connBusy ? 'Gerando QR Code...' : 'Conectar WhatsApp'}
-              </button>
+              {podeConectar && (
+                <button type="button" onClick={handleConnect} disabled={connBusy}
+                  className="h-10 px-5 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro transition-colors disabled:opacity-50">
+                  {connBusy ? 'Gerando QR Code...' : 'Conectar WhatsApp'}
+                </button>
+              )}
             </div>
           )}
 
@@ -299,7 +307,7 @@ export default function MensagensConfigPage() {
           </div>
         ) : (
           <form onSubmit={handleSave} className="space-y-4">
-            <div className="bg-white rounded-xl border border-linha p-5 space-y-4">
+            <fieldset disabled={!podeSalvarEnvio} className="bg-white rounded-xl border border-linha p-5 space-y-4">
               <p className="text-sm font-semibold text-tinta">Horário de envio</p>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -317,7 +325,10 @@ export default function MensagensConfigPage() {
                   onChange={e => setDailyLimit(e.target.value)} className={inputCls} />
                 <p className="text-xs text-tinta-3 mt-1">Máximo de mensagens enviadas por dia (1 a 1000).</p>
               </div>
-            </div>
+              {!podeSalvarEnvio && (
+                <p className="text-xs text-tinta-3">Só quem edita as Configurações da clínica muda o horário e o limite.</p>
+              )}
+            </fieldset>
 
             {cfgError && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{cfgError}</p>}
 
@@ -327,10 +338,12 @@ export default function MensagensConfigPage() {
                   <CheckCircle2 className="w-4 h-4" /> Configurações salvas
                 </span>
               )}
-              <button type="submit" disabled={saving || cfgLoadFailed}
-                className="ml-auto h-10 px-6 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro transition-colors disabled:opacity-50">
-                {saving ? 'Salvando...' : 'Salvar configurações'}
-              </button>
+              {podeSalvarEnvio && (
+                <button type="submit" disabled={saving || cfgLoadFailed}
+                  className="ml-auto h-10 px-6 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro transition-colors disabled:opacity-50">
+                  {saving ? 'Salvando...' : 'Salvar configurações'}
+                </button>
+              )}
             </div>
           </form>
         )}

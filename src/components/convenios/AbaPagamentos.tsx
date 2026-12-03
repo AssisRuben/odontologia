@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import { formatCurrency } from '@/lib/utils'
 import { todayYmd } from '@/lib/messaging/time'
 import { diasEntre } from '@/lib/convenios/periodo'
@@ -27,6 +28,7 @@ const BTN_PRIMARIO = 'px-3 py-1.5 text-sm rounded-lg bg-petroleo text-white hove
 const CARD = 'bg-white rounded-xl border border-linha divide-y divide-porcelana'
 
 export function AbaPagamentos() {
+  const podeEscrever = usePode('convenios', 'write')
   const [dados, setDados] = useState<Pagamentos | null>(null)
   const [erro, setErro] = useState('')
   const [aviso, setAviso] = useState('')
@@ -172,9 +174,11 @@ export function AbaPagamentos() {
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="text-sm font-medium text-tinta">{formatCurrency(l.total)}</span>
-                  <button type="button" onClick={() => abrirPagamento(l)} disabled={ocupado === l.id} className={BTN_PRIMARIO}>
-                    Registrar pagamento
-                  </button>
+                  {podeEscrever && (
+                    <button type="button" onClick={() => abrirPagamento(l)} disabled={ocupado === l.id} className={BTN_PRIMARIO}>
+                      Registrar pagamento
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -222,7 +226,7 @@ export function AbaPagamentos() {
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm font-medium text-[#DC2626]">{formatCurrency(g.glosa_value)}</span>
-                    {g.appeal_status === 'nenhum' && (
+                    {podeEscrever && g.appeal_status === 'nenhum' && (
                       <>
                         <button
                           type="button"
@@ -237,12 +241,12 @@ export function AbaPagamentos() {
                         </button>
                       </>
                     )}
-                    {g.appeal_status === 'em_recurso' && (
+                    {podeEscrever && g.appeal_status === 'em_recurso' && (
                       <button type="button" onClick={() => setRecurso({ acao: 'resultado', glosa: g })} className={BTN}>
                         Resultado
                       </button>
                     )}
-                    {g.appeal_status === 'aceito' && (
+                    {podeEscrever && g.appeal_status === 'aceito' && (
                       <button type="button" onClick={() => setRecurso({ acao: 'recebimento', glosa: g })} className={BTN}>
                         Registrar recebimento
                       </button>
@@ -274,14 +278,16 @@ export function AbaPagamentos() {
                     {formatCurrency(l.totais.pago)} · glosado {formatCurrency(l.totais.glosado)}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => desfazer(l.id, l.plan_name, l.period_end, l.tem_recurso)}
-                  disabled={ocupado === l.id}
-                  className="text-sm text-[#DC2626] hover:underline disabled:opacity-50"
-                >
-                  Desfazer pagamento
-                </button>
+                {podeEscrever && (
+                  <button
+                    type="button"
+                    onClick={() => desfazer(l.id, l.plan_name, l.period_end, l.tem_recurso)}
+                    disabled={ocupado === l.id}
+                    className="text-sm text-[#DC2626] hover:underline disabled:opacity-50"
+                  >
+                    Desfazer pagamento
+                  </button>
+                )}
               </div>
             ))}
           </div>

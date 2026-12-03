@@ -1,15 +1,16 @@
 import type { NextRequest } from 'next/server'
 import { withClinic } from '@/lib/ia/rotas'
+import { pode } from '@/lib/acesso/permissoes'
 import { isUuid } from '@/lib/ia/uuid'
 import { mesValido } from '@/lib/comissoes/periodo'
-import { montarPainel } from '@/lib/indicadores/painel'
+import { montarPainel, semDinheiro } from '@/lib/indicadores/painel'
 import { mesesJanela } from '@/lib/indicadores/periodo'
 import { entradaPainel } from '@/lib/indicadores/repo'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
-  return withClinic('indicadores GET', async ({ clinicId, admin }) => {
+  return withClinic('indicadores GET', { modulo: 'relatorios', nivel: 'read' }, async ({ clinicId, admin, acesso }) => {
     const params = new URL(req.url).searchParams
     const mes = params.get('mes')
     if (!mesValido(mes)) return { status: 422, body: { error: 'Mês inválido' } }
@@ -29,6 +30,8 @@ export async function GET(req: NextRequest) {
 
     const agora = new Date()
     const entrada = await entradaPainel(admin, clinicId, mesesJanela(mes), dentista, agora)
-    return { status: 200, body: montarPainel(entrada, mes, agora, dentista) }
+    const painel = montarPainel(entrada, mes, agora, dentista)
+    // Sem financeiro: nenhum valor em dinheiro sai na resposta.
+    return { status: 200, body: pode(acesso.permissoes, 'financeiro', 'read') ? painel : semDinheiro(painel) }
   })
 }

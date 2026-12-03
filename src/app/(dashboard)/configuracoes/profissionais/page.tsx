@@ -10,6 +10,8 @@ import { normalizeWorkingHours } from '@/lib/agente/agendamento/config'
 import { validarComissaoProfissional } from '@/lib/comissoes/validar'
 import { mesDe, rotuloMes } from '@/lib/comissoes/periodo'
 import { todayYmd } from '@/lib/messaging/time'
+import { usePode } from '@/lib/acesso/tela'
+import { mensagemLimiteDentistas } from '@/lib/plataforma/limite'
 
 type Periodos = [string, string][]
 type Semana = Record<string, Periodos>
@@ -60,6 +62,7 @@ const pctTexto = (n: number | null | undefined) => (n === null || n === undefine
 
 export default function ProfissionaisPage() {
   const { clinicId } = useClinicStore()
+  const podeEditar = usePode('configuracoes', 'write')
   const [professionals, setProfessionals] = useState<Professional[]>([])
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
@@ -168,7 +171,11 @@ export default function ProfissionaisPage() {
         cro: form.cro || null, specialty: form.specialty || null, color: form.color,
         ...camposComissao,
       }).select('*').single()
-      if (err || !novo) { setError(`Erro: ${err?.message ?? 'não foi possível criar'}`); setSaving(false); return }
+      if (err || !novo) {
+        setError(err ? (mensagemLimiteDentistas(err) ?? `Erro: ${err.message}`) : 'Erro: não foi possível criar')
+        setSaving(false)
+        return
+      }
       profId = (novo as Professional).id
       setEditing(novo as Professional)
       load()
@@ -225,12 +232,14 @@ export default function ProfissionaisPage() {
           </Link>
           <h1 className="text-2xl sm:text-[26px] font-semibold text-tinta leading-tight">Gestão de profissionais</h1>
         </div>
-        <button
-          onClick={openNew}
-          className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors"
-        >
-          <Plus className="w-4 h-4" /> Novo profissional
-        </button>
+        {podeEditar && (
+          <button
+            onClick={openNew}
+            className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors"
+          >
+            <Plus className="w-4 h-4" /> Novo profissional
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -264,7 +273,7 @@ export default function ProfissionaisPage() {
                     </p>
                   )}
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                {podeEditar && <div className="flex items-center gap-2 shrink-0">
                   <button onClick={() => openEdit(p)}
                     className="p-1.5 rounded-lg text-tinta-3 hover:bg-porcelana hover:text-tinta-2 transition-colors">
                     <Pencil className="w-4 h-4" />
@@ -273,7 +282,7 @@ export default function ProfissionaisPage() {
                     className="p-1.5 rounded-lg text-tinta-3 hover:bg-red-50 hover:text-red-500 transition-colors disabled:opacity-40">
                     <Trash2 className="w-4 h-4" />
                   </button>
-                </div>
+                </div>}
               </div>
             ))
           )}
@@ -281,7 +290,7 @@ export default function ProfissionaisPage() {
       )}
 
       {/* Modal form */}
-      {showForm && (
+      {showForm && podeEditar && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
           <div className="absolute inset-0 bg-black/50" onClick={closeForm} />
           <div className="relative bg-white rounded-xl shadow-xl w-full max-w-xl mx-4 max-h-[90vh] overflow-y-auto">
