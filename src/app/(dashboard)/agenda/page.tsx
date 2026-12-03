@@ -388,6 +388,15 @@ function AgendaConteudo() {
               <p className="text-sm text-tinta-3 truncate">{subtitulo}</p>
             </div>
 
+            <button
+              onClick={() => abrirNovaConsulta({ date: new Date() })}
+              className="flex items-center gap-1.5 h-10 px-3 md:px-4 bg-petroleo text-white rounded-[10px] text-sm font-semibold hover:bg-petroleo-escuro transition-colors shrink-0"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2.4} />
+              <span className="hidden sm:inline">Nova consulta</span>
+              <span className="sm:hidden">Nova</span>
+            </button>
+
             {/* Celular: abre o painel (sala de espera, confirmar, profissionais, calendário) */}
             <button
               onClick={() => setSidebarOpen(true)}
@@ -417,15 +426,6 @@ function AgendaConteudo() {
               {sidebarCollapsed && waitingToday.length + aConfirmar.length > 0 && (
                 <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-gengiva ring-2 ring-white" />
               )}
-            </button>
-
-            <button
-              onClick={() => abrirNovaConsulta({ date: new Date() })}
-              className="flex items-center gap-1.5 h-10 px-3 md:px-4 bg-petroleo text-white rounded-[10px] text-sm font-semibold hover:bg-petroleo-escuro transition-colors shrink-0"
-            >
-              <Plus className="w-4 h-4" strokeWidth={2.4} />
-              <span className="hidden sm:inline">Nova consulta</span>
-              <span className="sm:hidden">Nova</span>
             </button>
           </div>
 
