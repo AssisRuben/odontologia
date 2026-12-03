@@ -6,6 +6,8 @@ import { createClient } from '@/lib/supabase/client'
 import type { Patient, InsurancePlan } from '@/types'
 import { normalizeCpf } from '@/lib/payments/cpf'
 import { validarCarteirinha } from '@/lib/convenios/cadastro'
+import { usePode } from '@/lib/acesso/tela'
+import { mensagemExclusao, type RespostaExclusao } from '@/lib/pacientes/exclusao'
 
 interface Props {
   open: boolean
@@ -17,6 +19,8 @@ interface Props {
   inicial?: { name?: string; phone?: string }
   onClose: () => void
   onSaved: (updated: Patient) => void
+  /** Com ela, quem escreve em Pacientes vê "Excluir paciente" (só exclui paciente sem histórico). */
+  onExcluido?: () => void
 }
 
 const GENDER_OPTIONS = [
@@ -27,8 +31,9 @@ const GENDER_OPTIONS = [
 ]
 
 /** Editar paciente ou, com `patient` null, cadastrar um novo com os mesmos campos. */
-export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose, onSaved }: Props) {
+export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose, onSaved, onExcluido }: Props) {
   const novo = !patient
+  const podeExcluir = usePode('pacientes', 'write') && !novo && !!onExcluido
   const clinica = patient?.clinic_id ?? clinicId ?? ''
   const [name, setName]           = useState('')
   const [cpf, setCpf]             = useState('')
@@ -53,6 +58,9 @@ export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose,
   const [saving, setSaving]       = useState(false)
   const [saved, setSaved]         = useState(false)
   const [error, setError]         = useState('')
+  const [confirmando, setConfirmando] = useState(false)
+  const [excluindo, setExcluindo]     = useState(false)
+  const [erroExcluir, setErroExcluir] = useState('')
 
   useEffect(() => {
     if (!open) return
@@ -77,6 +85,8 @@ export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose,
     setPayerCpf(patient?.payer_cpf || '')
     setSaved(false)
     setError('')
+    setConfirmando(false)
+    setErroExcluir('')
 
     const supabase = createClient()
     supabase.from('insurance_plans').select('*').eq('clinic_id', clinica).order('name')
@@ -84,6 +94,18 @@ export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose,
   }, [open, patient]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!open) return null
+
+  async function excluir() {
+    if (!patient) return
+    setExcluindo(true)
+    setErroExcluir('')
+    const { data, error: err } = await createClient().rpc('excluir_paciente', { p_id: patient.id })
+    setExcluindo(false)
+    if (err || !data) { setErroExcluir('Não foi possível excluir agora. Tente de novo.'); return }
+    const msg = mensagemExclusao(data as RespostaExclusao)
+    if (msg) { setErroExcluir(msg); setConfirmando(false); return }
+    onExcluido?.()
+  }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
@@ -304,6 +326,30 @@ export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose,
               {saving ? 'Salvando...' : novo ? 'Cadastrar' : 'Salvar alterações'}
             </button>
           </div>
+
+          {podeExcluir && (
+            <div className="border-t border-linha pt-3">
+              {confirmando ? (
+                <div className="flex flex-wrap items-center gap-3 rounded-lg bg-red-50 border border-red-200 px-3 py-2">
+                  <p className="flex-1 min-w-[12rem] text-sm text-red-700">Excluir {patient?.name}? Isso não pode ser desfeito.</p>
+                  <button type="button" onClick={() => setConfirmando(false)} disabled={excluindo}
+                    className="h-9 px-3 rounded-lg border border-linha bg-white text-sm font-medium text-tinta-3 hover:bg-porcelana">
+                    Cancelar
+                  </button>
+                  <button type="button" onClick={excluir} disabled={excluindo}
+                    className="h-9 px-3 rounded-lg bg-red-600 text-white text-sm font-medium hover:bg-red-700 disabled:opacity-50">
+                    {excluindo ? 'Excluindo...' : 'Excluir'}
+                  </button>
+                </div>
+              ) : (
+                <button type="button" onClick={() => { setConfirmando(true); setErroExcluir('') }}
+                  className="text-sm font-medium text-red-600 hover:text-red-700 hover:underline">
+                  Excluir paciente
+                </button>
+              )}
+              {erroExcluir && <p role="alert" className="mt-2 text-sm text-red-600">{erroExcluir}</p>}
+            </div>
+          )}
         </form>
       </div>
     </div>

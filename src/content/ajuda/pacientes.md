@@ -36,6 +36,12 @@ Na ficha, clique em **Editar**. A janela tem:
 
 Clique em **Salvar alterações**.
 
+## Excluir um cadastro repetido
+
+Se o mesmo paciente foi cadastrado duas vezes, abra a ficha do cadastro que sobrou, clique em **Editar** e, no fim da janela, em **Excluir paciente**. Confirme em **Excluir**.
+
+Só dá para excluir um paciente que ainda não tem nada registrado: nenhuma consulta, evolução, anamnese, orçamento, pagamento, documento, guia, prótese ou conversa de WhatsApp. Se tiver, o sistema diz o que impede e o cadastro fica como está, porque o prontuário precisa ser guardado. Nesse caso, use o cadastro que tem o histórico. A opção aparece para quem pode alterar pacientes.
+
 ## Visão geral da ficha
 
 A primeira aba, **Visão Geral**, mostra as informações de contato, as **Observações clínicas**, o **Odontograma**, as últimas evoluções e o total pago. No alto da ficha, **Enviar WhatsApp** manda uma mensagem ao paciente: texto livre ou um modelo pronto (lembrete, retorno, cobrança, link de pagamento).
