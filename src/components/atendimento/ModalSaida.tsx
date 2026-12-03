@@ -72,6 +72,11 @@ export function ModalSaida({
       const d = await carregarSaida(supabase, appointment, hojeYmd, { financeiro: verFinanceiro })
       setDados(d)
       setErroCarga('')
+      // Único caminho: a marcação inicial é recalculada a cada (re)carga.
+      setMarcados(new Set(
+        procedimentosParaCobrar(d.tratamentosHoje, d.temOrcamentoAprovado, totalJaCobradoCents(d.ligados) > 0)
+          .filter(p => p.marcado).map(p => p.id),
+      ))
       const ids = [...d.parcelas, ...d.ligados].map(p => p.id)
       if (ids.length > 0) {
         const { data } = await supabase.from('fiscal_invoices').select('*').in('payment_id', ids)
@@ -86,19 +91,9 @@ export function ModalSaida({
     }
   }, [appointment, hojeYmd, verFinanceiro])
 
-  // Carga inicial: marca os procedimentos a cobrar conforme o orçamento e o que já foi cobrado.
   useEffect(() => {
-    let vivo = true
-    ;(async () => {
-      const d = await carregar()
-      if (!vivo || !d) return
-      const jaCobrado = totalJaCobradoCents(d.ligados) > 0
-      setMarcados(new Set(
-        procedimentosParaCobrar(d.tratamentosHoje, d.temOrcamentoAprovado, jaCobrado)
-          .filter(p => p.marcado).map(p => p.id),
-      ))
-    })()
-    return () => { vivo = false }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void carregar()
   }, [carregar])
 
   async function concluir() {
@@ -308,7 +303,7 @@ export function ModalSaida({
           initialAmountCents={cobranca.cents}
           initialDescription={cobranca.descricao}
           onClose={() => setCobranca(null)}
-          onCreated={async () => { setCobranca(null); setCobrouAgora(true); setMarcados(new Set()); await carregar() }}
+          onCreated={async () => { setCobranca(null); setCobrouAgora(true); await carregar() }}
         />
       )}
     </div>
