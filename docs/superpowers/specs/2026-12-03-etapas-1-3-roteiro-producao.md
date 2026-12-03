@@ -72,7 +72,8 @@ O plano Free não guarda backups no painel. Faça uma cópia com o Docker:
 
 - [ ] No Supabase da produção, botão **Connect** > **Session pooler**: copiar a connection string e trocar `[YOUR-PASSWORD]` pela senha do banco.
 - [ ] No PowerShell:
-  `docker run --rm postgres:17 pg_dump "<connection string>" --no-owner --no-privileges -n public -n auth -f - > "$HOME\Documents\backup-producao-AAAA-MM-DD.sql"`
+  `docker run --rm -v "$HOME\Documents:/backup" postgres:17 pg_dump "<connection string>" --no-owner --no-privileges -n public -n auth -f /backup/backup-producao-AAAA-MM-DD.sql`
+  O próprio pg_dump grava o arquivo. Não use `>` no PowerShell, que grava em UTF-16.
   - Erro de versão do servidor: troque `postgres:17` pela versão que a mensagem indicar.
   - Erro de permissão no schema `auth`: rode sem `-n auth` e avise o desenvolvedor.
 - [ ] Conferir que o arquivo **não está vazio** (tem vários MB) e guardar **fora** do repositório: ele tem dados reais.
@@ -83,7 +84,7 @@ O plano Free não guarda backups no painel. Faça uma cópia com o Docker:
 - [ ] Ler os avisos (NOTICE). Se houver policies de storage com outros nomes, anote: são só avisadas, não apagadas.
 - [ ] Rodar o mesmo arquivo uma segunda vez: deve terminar sem erro.
 - [ ] `select count(*) from clinic_users;` deve dar o mesmo número de logins anotado em A5.
-- [ ] A consulta de policies de storage de A5 deve dar o mesmo resultado de antes.
+- [ ] Na consulta de policies de storage de A5, as policies dos buckets `anneOdonto` e `expense-receipts` aparecem com os nomes novos (`_ler`, `_inserir`, `_apagar`) no lugar de `_select`, `_insert` e `_delete`. As outras continuam iguais.
 - [ ] **Não** fazer o teste de apagar o único Dono, que era só da homologação.
 
 ### B3. SQL da etapa 2: planos, Admin e situações
