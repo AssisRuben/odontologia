@@ -132,6 +132,11 @@ export interface Appointment {
   status: AppointmentStatus
   /** Quem cancelou (só em consulta cancelada; vazio nos cancelamentos antigos). */
   cancelled_by?: CanceladoPor | null
+  /** Horários do fluxo de atendimento (carimbados pelo banco / pelas ações da agenda). */
+  arrived_at?: string | null
+  started_at?: string | null
+  finished_at?: string | null
+  checked_out_at?: string | null
   procedure?: string
   notes?: string
   color?: string

@@ -6,6 +6,7 @@
 --   payments-creating   a cada 15 min  → <APP_URL>/api/cron/payments?scope=creating
 --   expenses-recurring  todo dia 9h UTC → gera as despesas recorrentes no próprio banco
 --   assinaturas         de hora em hora → <APP_URL>/api/cron/assinaturas
+--   fechar-dia          de hora em hora (minuto 20) → public.fechar_dia_atendimentos()
 --
 -- Como aplicar (uma vez em cada projeto: homologação e produção):
 --   1. Supabase Dashboard > Database > Extensions: ative pg_cron e pg_net.
@@ -32,7 +33,7 @@ BEGIN
     RAISE EXCEPTION 'Preencha v_app_url e v_secret antes de rodar.';
   END IF;
 
-  FOREACH v_job IN ARRAY ARRAY['whatsapp-messages', 'payments-reconcile', 'payments-creating', 'expenses-recurring', 'assinaturas'] LOOP
+  FOREACH v_job IN ARRAY ARRAY['whatsapp-messages', 'payments-reconcile', 'payments-creating', 'expenses-recurring', 'assinaturas', 'fechar-dia'] LOOP
     PERFORM cron.unschedule(v_job) WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = v_job);
   END LOOP;
 
@@ -66,6 +67,9 @@ BEGIN
       headers := jsonb_build_object('Authorization', %L),
       timeout_milliseconds := 60000
     )$sql$, v_app_url || '/api/cron/assinaturas', 'Bearer ' || v_secret));
+
+  -- Fecha o dia de quem ligou a opção (falta / concluída). Roda de hora em hora para pegar a meia-noite de qualquer fuso.
+  PERFORM cron.schedule('fechar-dia', '20 * * * *', $sql$SELECT public.fechar_dia_atendimentos()$sql$);
 END
 $do$;
 
