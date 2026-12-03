@@ -6,10 +6,10 @@ A ficha do paciente reúne tudo sobre ele: dados de contato, convênio, anamnese
 
 1. No menu, clique em **Pacientes**.
 2. Clique em **Cadastrar paciente** (no celular, **Novo**).
-3. Preencha **Nome** (obrigatório) e, se tiver, **CPF**, **Telefone**, **E-mail**, **Nascimento** e **Sexo**.
+3. Preencha **Nome completo** (obrigatório) e o que tiver: dados pessoais (CPF, nascimento, gênero, convênio e carteirinha), contato (telefone, WhatsApp, e-mail), endereço e responsável financeiro. São os mesmos campos de **Editar paciente**, então dá para completar depois.
 4. Clique em **Cadastrar**.
 
-Para achar um paciente, digite nome, telefone ou CPF na busca da lista, ou use **Buscar paciente** no alto de qualquer tela (veja [Acesso ao sistema](#acesso)).
+Para achar um paciente, digite nome, telefone ou CPF na busca da lista, ou use **Buscar paciente** no alto de qualquer tela (veja [Acesso ao sistema](#acesso)). Não precisa acertar os acentos: "joao" acha "João".
 
 ![Lista de pacientes](/ajuda/img/pacientes-lista.png)
 
@@ -35,6 +35,12 @@ Na ficha, clique em **Editar**. A janela tem:
 - **Responsável pelo pagamento (opcional)**: nome e CPF de quem paga, se não for o paciente (ex.: pais de uma criança).
 
 Clique em **Salvar alterações**.
+
+## Excluir um cadastro repetido
+
+Se o mesmo paciente foi cadastrado duas vezes, abra a ficha do cadastro que sobrou, clique em **Editar** e, no fim da janela, em **Excluir paciente**. Confirme em **Excluir**.
+
+Só dá para excluir um paciente que ainda não tem nada registrado: nenhuma consulta, evolução, anamnese, orçamento, pagamento, documento, guia, prótese ou conversa de WhatsApp. Se tiver, o sistema diz o que impede e o cadastro fica como está, porque o prontuário precisa ser guardado. Nesse caso, use o cadastro que tem o histórico.
 
 ## Visão geral da ficha
 

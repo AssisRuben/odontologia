@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { filtroBuscaPaciente } from '@/lib/busca/pacientes'
+import { padraoSemAcento } from '@/lib/busca/texto'
 
 describe('filtroBuscaPaciente', () => {
-  it('busca por nome, telefone e CPF', () => {
-    expect(filtroBuscaPaciente('Ana')).toBe('name.ilike.%Ana%,phone.ilike.%Ana%,whatsapp.ilike.%Ana%,cpf.ilike.%Ana%')
+  it('busca pelo nome sem diferenciar acento, e por telefone e CPF', () => {
+    expect(filtroBuscaPaciente('Ana')).toBe(`name.imatch.${padraoSemAcento('Ana')},phone.ilike.%Ana%,whatsapp.ilike.%Ana%,cpf.ilike.%Ana%`)
+  })
+
+  it('"Andre" acha "André"', () => {
+    const nome = filtroBuscaPaciente('Andre')!.split(',')[0].replace('name.imatch.', '')
+    expect(new RegExp(nome, 'i').test('André Dias Nascimento')).toBe(true)
   })
 
   it('tira caracteres que quebram o filtro', () => {
-    expect(filtroBuscaPaciente('  a,(b)%*  ')).toBe('name.ilike.%ab%,phone.ilike.%ab%,whatsapp.ilike.%ab%,cpf.ilike.%ab%')
+    expect(filtroBuscaPaciente('  a,(b)%*  ')).toBe(`name.imatch.${padraoSemAcento('ab')},phone.ilike.%ab%,whatsapp.ilike.%ab%,cpf.ilike.%ab%`)
   })
 
   it('com só dígitos, também procura sem a máscara do telefone/CPF', () => {
