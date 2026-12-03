@@ -25,8 +25,17 @@ export function rotuloDuracao(min: number): string {
   return m ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`
 }
 
-/** Durações oferecidas no campo, incluindo a atual quando ela não é uma das padrão. */
-export function opcoesDuracao(atual: number): number[] {
-  if (atual <= 0 || DURACOES.includes(atual)) return DURACOES
-  return [...DURACOES, atual].sort((a, b) => a - b)
+/**
+ * Durações oferecidas no campo, incluindo a atual quando ela não é uma das padrão.
+ * `maximo` (minutos até a meia-noite) tira as que passariam do dia; a atual sempre fica.
+ */
+export function opcoesDuracao(atual: number, maximo = Infinity): number[] {
+  const lista = DURACOES.filter((d) => d <= maximo)
+  if (atual <= 0 || lista.includes(atual)) return lista
+  return [...lista, atual].sort((a, b) => a - b)
+}
+
+/** Minutos de `inicio` ('HH:MM') até a meia-noite. */
+export function minutosAteMeiaNoite(inicio: string): number {
+  return Math.max(0, 24 * 60 - emMinutos(inicio))
 }

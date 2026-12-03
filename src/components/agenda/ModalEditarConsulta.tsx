@@ -6,7 +6,7 @@ import { X, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { ClockPicker } from './ClockPicker'
 import { CampoDuracao } from './CampoDuracao'
-import { somarMinutos, minutosEntre } from '@/lib/agenda/duracao'
+import { somarMinutos, minutosEntre, minutosAteMeiaNoite } from '@/lib/agenda/duracao'
 import type { Appointment, Professional } from '@/types'
 import { lerSituacao, opcoesSituacao, valorDaSituacao, type ValorSituacao } from '@/lib/agenda/situacao'
 
@@ -190,6 +190,7 @@ export function ModalEditarConsulta({
             </div>
             <CampoDuracao
               minutos={minutosEntre(startTime, endTime)}
+              maximo={minutosAteMeiaNoite(startTime)}
               onChange={(d) => {
                 setDuracaoEscolhida(d)
                 setEndTime(somarMinutos(startTime, d))
