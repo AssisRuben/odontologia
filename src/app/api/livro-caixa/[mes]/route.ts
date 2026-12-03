@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getCurrentClinic } from '@/lib/auth/currentClinic'
+import { exigirAcesso } from '@/lib/acesso/rota'
 import { createClient } from '@/lib/supabase/server'
 import { parseMonth } from '@/lib/livro-caixa/mes'
 import { buildLedger } from '@/lib/livro-caixa/apuracao'
@@ -14,8 +14,9 @@ export async function GET(_req: Request, ctx: RouteContext<'/api/livro-caixa/[me
   if (!parseMonth(mes)) return NextResponse.json({ error: 'Mês inválido' }, { status: 400 })
 
   try {
-    const current = await getCurrentClinic()
-    if (!current) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 })
+    const guard = await exigirAcesso({ modulo: 'financeiro', nivel: 'read' })
+    if (!guard.ok) return guard.response
+    const current = guard.acesso
     const supabase = await createClient()
     const input = await loadLedgerInput(supabase, current.clinicId, mes)
     return NextResponse.json(buildLedger(input))

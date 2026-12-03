@@ -4,6 +4,7 @@ import { normalizeMessagingConfig } from './config'
 import { fetchAll, loadPlanInput } from './cycleData'
 import { createSupabaseQueueRepo } from './repo'
 import { planMessages, staleReason } from './schedule'
+import { clinicaBloqueada, modulosDoPlanoEmbutido, type Situacao } from '@/lib/plataforma/situacao'
 import { processQueue, type ProcessResult } from './sender'
 import type { MessageKind, MessageSetting, MessagingConfig } from './types'
 
@@ -137,19 +138,31 @@ interface Prepared {
   cfg: MessagingConfig
   planned: number
   cancelled: number
+  /** Clínica bloqueada pela situação: nada é planejado nem enviado. */
+  blocked?: boolean
+  /** Mensagens fora do plano da clínica: nada é planejado nem enviado. */
+  foraDoPlano?: boolean
 }
 
 /** Fase 1 (barata): planeja a fila da clínica e cancela itens que deixaram de fazer sentido. */
 async function prepareClinic(admin: SupabaseClient, conn: Conn, now: Date): Promise<Prepared> {
   const clinicId = conn.clinic_id
   const [clinicRes, settingsRes] = await Promise.all([
-    admin.from('clinics').select('name, messaging_config').eq('id', clinicId).single(),
+    admin.from('clinics').select('name, messaging_config, status, trial_ends_at, plans(modules)').eq('id', clinicId).single(),
     admin.from('message_settings').select('type, enabled, template, config').eq('clinic_id', clinicId),
   ])
   check(clinicRes.error)
   check(settingsRes.error)
-  const clinic = clinicRes.data as { name: string; messaging_config: unknown }
+  const clinic = clinicRes.data as {
+    name: string; messaging_config: unknown; status: Situacao; trial_ends_at: string | null; plans: unknown
+  }
   const cfg = normalizeMessagingConfig(clinic.messaging_config)
+  if (clinicaBloqueada({ status: clinic.status, trialEndsAt: clinic.trial_ends_at }, now)) {
+    return { cfg, planned: 0, cancelled: 0, blocked: true }
+  }
+  if (!modulosDoPlanoEmbutido(clinic.plans).includes('mensagens')) {
+    return { cfg, planned: 0, cancelled: 0, foraDoPlano: true }
+  }
   const settings = (settingsRes.data ?? []) as MessageSetting[]
 
   const input = await loadPlanInput(admin, {
@@ -210,7 +223,7 @@ function errorMessage(err: unknown): string {
 
 export interface CycleSteps<C extends { clinic_id: string }, P extends { planned: number; cancelled: number }> {
   prepare(conn: C): Promise<P>
-  send(conn: C, prepared: P): Promise<Pick<ProcessResult, 'sent' | 'failed' | 'skippedReason'>>
+  send(conn: C, prepared: P): Promise<Pick<ProcessResult, 'sent' | 'failed'> & { skippedReason?: string }>
 }
 
 /**
@@ -278,6 +291,11 @@ export async function runCycle(
 
   return runClinicsFairly((data ?? []) as Conn[], {
     prepare: (conn) => prepareClinic(admin, conn, now),
-    send: (conn, prepared) => sendClinic(admin, provider, conn, prepared.cfg, deadline),
+    send: (conn, prepared) =>
+      prepared.blocked
+        ? Promise.resolve({ sent: 0, failed: 0, skippedReason: 'blocked' })
+        : prepared.foraDoPlano
+        ? Promise.resolve({ sent: 0, failed: 0, skippedReason: 'fora_do_plano' })
+        : sendClinic(admin, provider, conn, prepared.cfg, deadline),
   }, deadline)
 }

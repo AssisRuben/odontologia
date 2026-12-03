@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import Link from 'next/link'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { ResumoDentista } from '@/lib/comissoes/calculo'
@@ -24,6 +25,7 @@ const tdR = 'px-4 py-3 text-sm text-tinta-2 text-right whitespace-nowrap'
 const linkBtn = 'text-xs font-medium text-petroleo hover:underline disabled:opacity-50 whitespace-nowrap'
 
 export default function AbaComissoes() {
+  const podeEscrever = usePode('financeiro', 'write')
   const [mes, setMes] = useState(() => mesAnterior(mesDe(todayYmd(new Date(), 'America/Sao_Paulo'))))
   const [dados, setDados] = useState<Resposta | null>(null)
   const [erro, setErro] = useState('')
@@ -164,18 +166,18 @@ export default function AbaComissoes() {
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-x-3 gap-y-1">
                         <button className={linkBtn} onClick={() => setExtratoDe(d)}>Ver extrato</button>
-                        {d.situacao === 'aberto' && dados.encerrado && d.totalCentavos > 0 && (
+                        {podeEscrever && d.situacao === 'aberto' && dados.encerrado && d.totalCentavos > 0 && (
                           <button className={linkBtn} disabled={!!busyId} onClick={() => fecharMes(d)}>
                             {busy ? 'Fechando...' : 'Fechar mês'}
                           </button>
                         )}
-                        {d.situacao === 'fechado' && (
+                        {podeEscrever && d.situacao === 'fechado' && (
                           <>
                             <button className={linkBtn} disabled={!!busyId} onClick={() => setPagarDe(d)}>Marcar como pago</button>
                             <button className={linkBtn} disabled={!!busyId} onClick={() => reabrir(d)}>Reabrir</button>
                           </>
                         )}
-                        {d.situacao === 'pago' && (
+                        {podeEscrever && d.situacao === 'pago' && (
                           <button className={linkBtn} disabled={!!busyId} onClick={() => desfazerPagamento(d)}>Desfazer pagamento</button>
                         )}
                       </div>

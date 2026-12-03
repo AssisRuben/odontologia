@@ -8,13 +8,13 @@ import { ERROS_KITS } from '@/lib/kits/rotas'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  return withClinic('kits listar', async ({ clinicId, admin }) => {
+  return withClinic('kits listar', { modulo: 'estoque', nivel: 'read' }, async ({ clinicId, admin }) => {
     return { status: 200, body: { kits: await createKitsRepo(admin).listar(clinicId) } }
   })
 }
 
 export async function POST(req: NextRequest) {
-  return withClinic('kits criar', async ({ clinicId, admin }) => {
+  return withClinic('kits criar', { modulo: 'estoque', nivel: 'write' }, async ({ clinicId, admin }) => {
     const v = parseKit(await req.json().catch(() => null), 'criar')
     if (!v.ok) return { status: 422, body: { error: v.error } }
     try {

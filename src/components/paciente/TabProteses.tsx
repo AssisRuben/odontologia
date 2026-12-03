@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import { Plus } from 'lucide-react'
 import type { Prosthetic } from '@/types'
 import { CartaoProtese } from '@/components/protese/CartaoProtese'
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export function TabProteses({ patient }: Props) {
+  const podeEscrever = usePode('protese', 'write')
   const [items, setItems] = useState<Prosthetic[]>([])
   const [hojeYmd, setHojeYmd] = useState('')
   const [loading, setLoading] = useState(true)
@@ -66,10 +68,12 @@ export function TabProteses({ patient }: Props) {
 
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-sm font-semibold text-tinta">Próteses</h3>
-        <button onClick={() => setModal({})}
-          className="flex items-center gap-1.5 px-3 h-8 bg-petroleo text-white text-xs font-medium rounded-lg hover:bg-petroleo-escuro transition-colors">
-          <Plus className="w-3.5 h-3.5" /> Nova prótese
-        </button>
+        {podeEscrever && (
+          <button onClick={() => setModal({})}
+            className="flex items-center gap-1.5 px-3 h-8 bg-petroleo text-white text-xs font-medium rounded-lg hover:bg-petroleo-escuro transition-colors">
+            <Plus className="w-3.5 h-3.5" /> Nova prótese
+          </button>
+        )}
       </div>
 
       {loading ? (

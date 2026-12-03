@@ -9,7 +9,7 @@ import { ERROS_FLUXO } from '@/lib/fluxo/rotas'
 export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest) {
-  return withClinic('fluxo saldo', async ({ clinicId, userId, admin }) => {
+  return withClinic('fluxo saldo', { modulo: 'financeiro', nivel: 'write' }, async ({ clinicId, userId, admin }) => {
     const hoje = todayYmd(new Date(), 'America/Sao_Paulo')
     const v = parseSaldo(await req.json().catch(() => null), hoje)
     if (!v.ok) return { status: 422, body: { error: v.error } }

@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 /** "Não recorrer": a glosa sem recurso vira definitiva (negado, com a data de hoje). */
 export async function POST(_req: NextRequest, ctx: RouteContext<'/api/convenios/itens/[id]/recurso/nao-recorrer'>) {
   const { id } = await ctx.params
-  return withClinic('convenios itens nao-recorrer POST', async ({ clinicId, admin }) => {
+  return withClinic('convenios itens nao-recorrer POST', { modulo: 'convenios', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 422, body: { error: 'Identificador inválido' } }
     const repo = createConveniosRepo(admin)
     const item = await repo.itemRecurso(clinicId, id)

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import { Plus } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { formatCurrency } from '@/lib/utils'
@@ -55,6 +56,7 @@ export function SecaoGuias({
   patientId, patientPlanId, insuranceCard, insuranceCardValidUntil, guides, lotesPagos, treatments, procById,
   plans, professionals, onChanged,
 }: Props) {
+  const podeEscrever = usePode('convenios', 'write')
   const [criando, setCriando] = useState(false)
   const [respondendo, setRespondendo] = useState<InsuranceGuide | null>(null)
   const [cancelando, setCancelando] = useState<string | null>(null)
@@ -124,14 +126,16 @@ export function SecaoGuias({
     <div className="bg-white rounded-xl border border-linha overflow-hidden mt-4">
       <div className="px-5 py-4 border-b border-linha flex items-center justify-between">
         <h3 className="text-sm font-semibold text-tinta">Guias</h3>
-        <button
-          onClick={() => setCriando(true)}
-          disabled={plans.length === 0}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-petroleo text-white text-xs font-medium hover:bg-petroleo-escuro transition-colors disabled:opacity-50"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Criar guia
-        </button>
+        {podeEscrever && (
+          <button
+            onClick={() => setCriando(true)}
+            disabled={plans.length === 0}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-petroleo text-white text-xs font-medium hover:bg-petroleo-escuro transition-colors disabled:opacity-50"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Criar guia
+          </button>
+        )}
       </div>
 
       {error && <div className="mx-5 mt-4 p-3 rounded-lg bg-red-50 text-red-600 text-sm">{error}</div>}

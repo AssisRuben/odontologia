@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
-  return withClinic('protese mover POST', async ({ clinicId, userId, admin }) => {
+  return withClinic('protese mover POST', { modulo: 'protese', nivel: 'write' }, async ({ clinicId, userId, admin }) => {
     if (!isUuid(id)) return { status: 404, body: { error: 'Trabalho não encontrado' } }
     const v = parseMover(await req.json().catch(() => null))
     if (!v.ok) return { status: 422, body: { error: v.error } }

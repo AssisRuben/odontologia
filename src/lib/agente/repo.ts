@@ -4,6 +4,7 @@ import { WA_AI_OPTIONS } from '@/lib/ia/modelos'
 import { createAiDeps, recordUsage } from '@/lib/ia/repo'
 import { normalizeMessagingConfig } from '@/lib/messaging/config'
 import { sendNow } from '@/lib/messaging/sendNow'
+import { modulosDoPlanoEmbutido, type Situacao } from '@/lib/plataforma/situacao'
 import type { AgentConversation, AgentDeps } from './agente'
 import { normalizeAgentConfig } from './config'
 import { HISTORY_LIMIT, MAX_NEXT_APPOINTMENTS } from './conversa'
@@ -44,7 +45,7 @@ export function createAgentDeps(admin: SupabaseClient): AgentDeps {
 
     async loadClinic(clinicId) {
       const [clinicRes, insRes, connRes] = await Promise.all([
-        admin.from('clinics').select('name, address, phone, messaging_config, agent_config').eq('id', clinicId).single(),
+        admin.from('clinics').select('name, address, phone, messaging_config, agent_config, status, trial_ends_at, plans(modules)').eq('id', clinicId).single(),
         admin.from('insurance_plans').select('name').eq('clinic_id', clinicId).order('name'),
         admin.from('whatsapp_connections').select('status').eq('clinic_id', clinicId).maybeSingle(),
       ])
@@ -54,6 +55,7 @@ export function createAgentDeps(admin: SupabaseClient): AgentDeps {
       const c = clinicRes.data as {
         name: string; address: string | null; phone: string | null
         messaging_config: unknown; agent_config: unknown
+        status: Situacao; trial_ends_at: string | null; plans: unknown
       }
       return {
         name: c.name,
@@ -62,6 +64,8 @@ export function createAgentDeps(admin: SupabaseClient): AgentDeps {
         insurances: ((insRes.data ?? []) as { name: string }[]).map((i) => i.name),
         config: normalizeAgentConfig(c.agent_config),
         timezone: normalizeMessagingConfig(c.messaging_config).timezone,
+        situacao: { status: c.status, trialEndsAt: c.trial_ends_at ?? null },
+        modulos: modulosDoPlanoEmbutido(c.plans),
         whatsappConnected: (connRes.data as { status: string } | null)?.status === 'connected',
       }
     },

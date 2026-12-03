@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import type { Patient, InsurancePlan } from '@/types'
 import { normalizeCpf } from '@/lib/payments/cpf'
 import { validarCarteirinha } from '@/lib/convenios/cadastro'
+import { usePode } from '@/lib/acesso/tela'
 import { mensagemExclusao, type RespostaExclusao } from '@/lib/pacientes/exclusao'
 
 interface Props {
@@ -18,7 +19,7 @@ interface Props {
   inicial?: { name?: string; phone?: string }
   onClose: () => void
   onSaved: (updated: Patient) => void
-  /** Com ela, aparece "Excluir paciente" (só exclui paciente sem histórico). */
+  /** Com ela, quem escreve em Pacientes vê "Excluir paciente" (só exclui paciente sem histórico). */
   onExcluido?: () => void
 }
 
@@ -32,8 +33,7 @@ const GENDER_OPTIONS = [
 /** Editar paciente ou, com `patient` null, cadastrar um novo com os mesmos campos. */
 export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose, onSaved, onExcluido }: Props) {
   const novo = !patient
-  // Sem cargos na produção: todos veem; o banco só exclui paciente sem histórico.
-  const podeExcluir = !novo && !!onExcluido
+  const podeExcluir = usePode('pacientes', 'write') && !novo && !!onExcluido
   const clinica = patient?.clinic_id ?? clinicId ?? ''
   const [name, setName]           = useState('')
   const [cpf, setCpf]             = useState('')

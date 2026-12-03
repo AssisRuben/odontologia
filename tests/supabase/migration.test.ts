@@ -200,7 +200,12 @@ describe.each(['2026-11-05-funil-orcamentos.sql', 'schema.sql'])('%s funil-orcam
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS budget_signatures')
     expect(sql).toContain("CHECK (provider IN ('app','reception'))")
     expect(sql).toContain('ALTER TABLE budget_signatures ENABLE ROW LEVEL SECURITY;')
-    expect(sql).toMatch(/CREATE POLICY "clinic_member_select" ON budget_signatures FOR SELECT/)
+    // schema.sql já traz a policy por módulo (2026-11-29-cargos-usuarios.sql).
+    expect(sql).toMatch(
+      file === 'schema.sql'
+        ? /CREATE POLICY "budget_signatures_ler" ON budget_signatures FOR SELECT/
+        : /CREATE POLICY "clinic_member_select" ON budget_signatures FOR SELECT/,
+    )
     expect(sql).not.toMatch(/CREATE POLICY[^;]*ON budget_signatures FOR (INSERT|UPDATE|DELETE|ALL)/)
   })
 

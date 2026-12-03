@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
   const body = await req.json().catch(() => null)
-  return withClinic('profissional agenda PUT', async ({ clinicId, admin }) => {
+  return withClinic('profissional agenda PUT', { modulo: 'configuracoes', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 422, body: { error: 'Identificador inválido' } }
     const v = validarAgenda(body)
     if (!v.ok) return { status: 422, body: { error: v.error } }

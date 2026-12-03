@@ -10,6 +10,7 @@ import {
 import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
 import { useClinicStore } from '@/store/clinicStore'
+import { rotaPermitida, usePode } from '@/lib/acesso/tela'
 import { contarAprovadosNaoVistos } from '@/lib/orcamentos/aprovadosNaoVistos'
 import type { Pendencia } from '@/lib/convenios/pendencias'
 import { BuscaRapida } from './BuscaRapida'
@@ -42,7 +43,12 @@ const secondaryLinks   = navLinks.filter((l) => !bottomNavLinks.includes(l))
 export function Navbar() {
   const pathname = usePathname()
   const [mobileOpen, setMobileOpen] = useState(false)
-  const { clinicId, clinicName } = useClinicStore()
+  const { clinicId, clinicName, permissoes, isOwner } = useClinicStore()
+  // Só os itens que o cargo abre (nada até o acesso carregar).
+  const permitido = (l: NavLink) => permissoes !== null && rotaPermitida(l.href, permissoes, isOwner)
+  const podeOrcamentos = usePode('orcamentos', 'read')
+  const podeMensagens = usePode('mensagens', 'read')
+  const podeConvenios = usePode('convenios', 'read')
   const [approvedBadge, setApprovedBadge] = useState(0)
   const [pendingChats, setPendingChats] = useState(0)
   const [convenioCount, setConvenioCount] = useState(0)
@@ -50,9 +56,9 @@ export function Navbar() {
 
   // Orçamentos aprovados nos últimos 30 dias que a recepção ainda não viu.
   const refreshBadge = useCallback(async () => {
-    if (!clinicId) return
+    if (!clinicId || !podeOrcamentos) return
     setApprovedBadge(await contarAprovadosNaoVistos(createClient(), clinicId))
-  }, [clinicId])
+  }, [clinicId, podeOrcamentos])
 
   useEffect(() => { refreshBadge() }, [refreshBadge, pathname])
   useEffect(() => {
@@ -62,14 +68,14 @@ export function Navbar() {
 
   // Conversas do WhatsApp aguardando a recepção.
   const refreshChats = useCallback(async () => {
-    if (!clinicId) return
+    if (!clinicId || !podeMensagens) return
     try {
       const res = await fetch('/api/conversas/pendentes', { cache: 'no-store' })
       if (!res.ok) return
       const json = await res.json()
       setPendingChats(typeof json.total === 'number' ? json.total : 0)
     } catch { /* mantém o valor anterior */ }
-  }, [clinicId])
+  }, [clinicId, podeMensagens])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -81,7 +87,7 @@ export function Navbar() {
 
   // Pendências de convênio (tratamentos sem faturar e lotes com prazo curto).
   const refreshConvenios = useCallback(async () => {
-    if (!clinicId) return
+    if (!clinicId || !podeConvenios) return
     try {
       const res = await fetch('/api/convenios/pendencias', { cache: 'no-store' })
       if (!res.ok) return
@@ -89,7 +95,7 @@ export function Navbar() {
       setConvenioCount(typeof json.contador === 'number' ? json.contador : 0)
       setConvenioItens(Array.isArray(json.itens) ? json.itens : [])
     } catch { /* mantém o valor anterior */ }
-  }, [clinicId])
+  }, [clinicId, podeConvenios])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -148,11 +154,11 @@ export function Navbar() {
         </Link>
 
         <nav className="flex-1 overflow-y-auto overflow-x-hidden -mx-1 px-1">
-          {sidebarPrincipal.map((link) => (
+          {sidebarPrincipal.filter(permitido).map((link) => (
             <SidebarLink key={link.href} link={link} active={isActive(link.href)} badge={badgeFor(link.href)} recolhido={recolhido} dica={dica} />
           ))}
           <hr className="border-0 border-t border-white/10 my-3 mx-2" />
-          {sidebarApoio.map((link) => (
+          {sidebarApoio.filter(permitido).map((link) => (
             <SidebarLink key={link.href} link={link} active={isActive(link.href)} badge={badgeFor(link.href)} recolhido={recolhido} dica={dica} />
           ))}
         </nav>
@@ -229,7 +235,7 @@ export function Navbar() {
           />
           <div className="fixed bottom-16 left-0 right-0 z-30 bg-white rounded-t-2xl border-t border-linha shadow-xl md:hidden">
             <nav className="p-3 grid grid-cols-2 gap-1">
-              {secondaryLinks.map((link) => (
+              {secondaryLinks.filter(permitido).map((link) => (
                 <Link
                   key={link.href}
                   href={link.href}
@@ -257,7 +263,7 @@ export function Navbar() {
 
       {/* ── Barra de baixo — celular ────────────────────────────────────── */}
       <nav className="fixed bottom-0 left-0 right-0 z-40 h-16 bg-white border-t border-linha flex md:hidden">
-        {bottomNavLinks.map((link) => {
+        {bottomNavLinks.filter(permitido).map((link) => {
           const active = isActive(link.href)
           const badge = badgeFor(link.href)
           return (

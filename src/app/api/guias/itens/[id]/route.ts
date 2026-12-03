@@ -10,7 +10,7 @@ const EM_LOTE = { status: 409, body: { error: 'Item em lote não pode ser altera
 export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/guias/itens/[id]'>) {
   const { id } = await ctx.params
   const body = await req.json().catch(() => null)
-  return withClinic('guias item PATCH', async ({ clinicId, admin }) => {
+  return withClinic('guias item PATCH', { modulo: 'convenios', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 422, body: { error: 'Identificador inválido' } }
     const p = parseExecutado(body)
     if (!p.ok) return { status: 422, body: { error: p.error } }

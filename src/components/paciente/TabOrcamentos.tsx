@@ -14,6 +14,7 @@ import { ModalDecisao } from '@/components/orcamentos/ModalDecisao'
 import { STAGE_LABEL } from '@/lib/orcamentos/etapas'
 import { actionsFor, eventLabel, totalDoOrcamento } from '@/lib/orcamentos/aba'
 import type { Budget, BudgetEvent, BudgetItem, BudgetStatus } from '@/types'
+import { usePode } from '@/lib/acesso/tela'
 
 interface Props {
   patientId: string
@@ -45,6 +46,10 @@ const SENT_EDIT_NOTICE = 'Ao alterar um orçamento enviado, o link atual deixa d
 const btn = 'px-3 h-7 rounded-lg text-xs font-medium transition-colors disabled:opacity-50'
 
 export function TabOrcamentos({ patientId, clinicId, patient }: Props) {
+  // Sem Financeiro, o banco não devolve os pagamentos: some o "cobrado", em vez de mostrar zero.
+  const verFinanceiro = usePode('financeiro', 'read')
+  const cobrar = usePode('financeiro', 'write')
+  const podeEscrever = usePode('orcamentos', 'write')
   const [budgets, setBudgets]   = useState<Budget[]>([])
   const [events, setEvents]     = useState<Record<string, BudgetEvent[]>>({})
   const [profs, setProfs]       = useState<Prof[]>([])
@@ -210,10 +215,12 @@ export function TabOrcamentos({ patientId, clinicId, patient }: Props) {
     <div>
       <div className="flex items-center justify-between mb-4">
         <p className="text-sm text-tinta-3">{budgets.length} orçamento(s)</p>
-        <button onClick={() => setShowModal(true)}
-          className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors">
-          <Plus className="w-4 h-4" /> Novo orçamento
-        </button>
+        {podeEscrever && (
+          <button onClick={() => setShowModal(true)}
+            className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors">
+            <Plus className="w-4 h-4" /> Novo orçamento
+          </button>
+        )}
       </div>
 
       {budgets.length === 0 ? (
@@ -258,12 +265,12 @@ export function TabOrcamentos({ patientId, clinicId, patient }: Props) {
                       </span>
                     </div>
                     <p className="text-xs text-tinta-3">{items.length} procedimento(s)</p>
-                    {won && (
+                    {verFinanceiro && won && (
                       <p className="text-xs text-tinta-3 mt-0.5">
                         Cobrado {formatCurrency(charged[b.id] ?? 0)} de {formatCurrency(total)}
                       </p>
                     )}
-                    {linhaHistorico && <p className="text-xs text-tinta-3 mt-0.5">{linhaHistorico}</p>}
+                    {verFinanceiro && linhaHistorico && <p className="text-xs text-tinta-3 mt-0.5">{linhaHistorico}</p>}
                   </div>
                   <p className="text-base font-bold text-tinta shrink-0">{formatCurrency(total)}</p>
                 </button>
@@ -371,10 +378,10 @@ export function TabOrcamentos({ patientId, clinicId, patient }: Props) {
                       {act.receipt && (
                         <button onClick={() => openReceipt(b)} className={`${btn} bg-porcelana text-tinta-2 hover:bg-linha`}>Comprovante</button>
                       )}
-                      {patient && act.charge && (
+                      {patient && act.charge && cobrar && (
                         <button onClick={() => openCharge(b, remaining)} className={`${btn} bg-[#FFFBEB] text-[#B45309] hover:bg-[#FEF3C7]`}>Gerar cobrança</button>
                       )}
-                      {patient && won && !act.charge && (
+                      {patient && won && !act.charge && verFinanceiro && (
                         <span className="px-3 h-7 inline-flex items-center text-xs text-tinta-3">Cobrado integralmente</span>
                       )}
                       {act.complete && (

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import { AlertCircle } from 'lucide-react'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -22,6 +23,7 @@ const mesAno = (mes: string) => {
 }
 
 export default function FluxoCaixa({ onVerPainel }: { onVerPainel: () => void }) {
+  const podeEscrever = usePode('financeiro', 'write')
   const [fluxo, setFluxo] = useState<FluxoResp | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -111,10 +113,12 @@ export default function FluxoCaixa({ onVerPainel }: { onVerPainel: () => void })
             ? <>Saldo informado: <span className={`font-semibold ${neg(fluxo.saldoInformado.valorCentavos)}`}>{brl(fluxo.saldoInformado.valorCentavos)}</span> em {dma(fluxo.saldoInformado.data)}</>
             : 'Informe o saldo da conta da clínica para o fluxo partir do valor real. Sem ele, o fluxo parte de R$ 0,00.'}
         </p>
-        <button onClick={() => setModal(true)}
-          className="h-9 px-4 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro">
-          Informar saldo
-        </button>
+        {podeEscrever && (
+          <button onClick={() => setModal(true)}
+            className="h-9 px-4 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro">
+            Informar saldo
+          </button>
+        )}
       </div>
 
       <GraficoFluxo meses={fluxo.meses} />

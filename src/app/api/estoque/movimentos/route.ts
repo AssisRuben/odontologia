@@ -15,7 +15,7 @@ function menosDias(ymd: string, dias: number): string {
 }
 
 export async function GET(req: NextRequest) {
-  return withClinic('estoque movimentos', async ({ clinicId, admin }) => {
+  return withClinic('estoque movimentos', { modulo: 'estoque', nivel: 'read' }, async ({ clinicId, admin }) => {
     const sp = new URL(req.url).searchParams
     const hoje = todayYmd(new Date(), 'America/Sao_Paulo')
     const de = sp.get('de') || menosDias(hoje, 30)

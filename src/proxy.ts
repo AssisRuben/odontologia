@@ -1,16 +1,15 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { ehPaginaAuth } from '@/lib/auth/paginasAuth'
+import { rotaSemLogin } from '@/lib/auth/rotaSemLogin'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { decidirAdmin } from '@/lib/plataforma/rotaAdmin'
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
-  // Página e API públicas do paciente (link do orçamento): sem sessão, sem redirecionamento
-  if (pathname.startsWith('/orcamento/') || pathname.startsWith('/api/public/')) {
-    return NextResponse.next({ request })
-  }
-
-  // Cron e webhooks se autenticam sozinhos (segredo/token); não passam pelo login
-  if (pathname.startsWith('/api/cron/') || pathname.startsWith('/api/webhooks/')) {
+  // Páginas/APIs públicas (orçamento do paciente, definir senha), cron e webhooks: sem login e sem redirecionar
+  if (rotaSemLogin(pathname)) {
     return NextResponse.next({ request })
   }
 
@@ -37,8 +36,7 @@ export async function proxy(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser()
 
-  const publicPaths = ['/login', '/register']
-  const isPublicPath = publicPaths.some((p) => pathname.startsWith(p))
+  const isPublicPath = ehPaginaAuth(pathname)
 
   if (!user && pathname.startsWith('/api/')) {
     return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
@@ -50,6 +48,14 @@ export async function proxy(request: NextRequest) {
 
   if (user && isPublicPath) {
     return NextResponse.redirect(new URL('/agenda', request.url))
+  }
+
+  // Só as páginas /admin consultam platform_admins; /api/admin é protegida por withPlatformAdmin.
+  if (user && (pathname === '/admin' || pathname.startsWith('/admin/'))) {
+    const { data, error } = await createAdminClient()
+      .from('platform_admins').select('user_id').eq('user_id', user.id).maybeSingle()
+    const decisao = decidirAdmin(pathname, !error && !!data)
+    if (decisao !== 'seguir') return NextResponse.redirect(new URL(decisao.redirect, request.url))
   }
 
   return supabaseResponse

@@ -40,7 +40,7 @@ Clique em **Salvar alterações**.
 
 Se o mesmo paciente foi cadastrado duas vezes, abra a ficha do cadastro que sobrou, clique em **Editar** e, no fim da janela, em **Excluir paciente**. Confirme em **Excluir**.
 
-Só dá para excluir um paciente que ainda não tem nada registrado: nenhuma consulta, evolução, anamnese, orçamento, pagamento, documento, guia, prótese ou conversa de WhatsApp. Se tiver, o sistema diz o que impede e o cadastro fica como está, porque o prontuário precisa ser guardado. Nesse caso, use o cadastro que tem o histórico.
+Só dá para excluir um paciente que ainda não tem nada registrado: nenhuma consulta, evolução, anamnese, orçamento, pagamento, documento, guia, prótese ou conversa de WhatsApp. Se tiver, o sistema diz o que impede e o cadastro fica como está, porque o prontuário precisa ser guardado. Nesse caso, use o cadastro que tem o histórico. A opção aparece para quem pode alterar pacientes.
 
 ## Visão geral da ficha
 

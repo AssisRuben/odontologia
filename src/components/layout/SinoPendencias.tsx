@@ -6,6 +6,7 @@ import { Bell, MessageSquare, ClipboardList, ShieldCheck, Cake, ChevronRight } f
 import { createClient } from '@/lib/supabase/client'
 import { lerTudo } from '@/lib/supabase/lerTudo'
 import { useClinicStore } from '@/store/clinicStore'
+import { usePode } from '@/lib/acesso/tela'
 import { aniversariantesDoDia } from '@/lib/avisos/aniversariantes'
 import { todayYmd } from '@/lib/messaging/time'
 import type { Pendencia } from '@/lib/convenios/pendencias'
@@ -25,8 +26,10 @@ type Props = {
  */
 export function SinoPendencias({ conversas, orcamentosAprovados, convenios }: Props) {
   const { clinicId } = useClinicStore()
+  const podePacientes = usePode('pacientes', 'read')
   const [open, setOpen] = useState(false)
-  const [aniversariantes, setAniversariantes] = useState<{ id: string; name: string }[] | null>(null)
+  const [aniversariosLidos, setAniversariosLidos] = useState<{ id: string; name: string }[] | null>(null)
+  const aniversariantes = podePacientes ? aniversariosLidos : []
   const ref = useRef<HTMLDivElement>(null)
 
   const total = conversas + orcamentosAprovados + convenios.contador
@@ -41,9 +44,9 @@ export function SinoPendencias({ conversas, orcamentosAprovados, convenios }: Pr
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
   }, [open])
 
-  // Aniversariantes: carrega ao abrir o sino.
+  // Aniversariantes: carrega ao abrir o sino (só para quem vê pacientes).
   useEffect(() => {
-    if (!open || !clinicId) return
+    if (!open || !clinicId || !podePacientes) return
     let cancelado = false
     const supabase = createClient()
     lerTudo<{ id: string; name: string; birthdate: string | null }>((de, ate) =>
@@ -60,10 +63,10 @@ export function SinoPendencias({ conversas, orcamentosAprovados, convenios }: Pr
       .then((lista) => {
         if (cancelado) return
         const hoje = todayYmd(new Date(), 'America/Sao_Paulo')
-        setAniversariantes(aniversariantesDoDia(lista, hoje))
+        setAniversariosLidos(aniversariantesDoDia(lista, hoje))
       })
     return () => { cancelado = true }
-  }, [open, clinicId])
+  }, [open, clinicId, podePacientes])
 
   const nada = total === 0 && aniversariantes !== null && aniversariantes.length === 0
 

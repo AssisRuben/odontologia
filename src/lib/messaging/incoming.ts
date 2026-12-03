@@ -24,6 +24,8 @@ import { upsertConversation } from '@/lib/agente/repo'
 import { getAiForClinic } from '@/lib/ia/conexao'
 import { TRANSCRIBE_MODEL, WA_AI_OPTIONS } from '@/lib/ia/modelos'
 import { createAiDeps, recordUsage } from '@/lib/ia/repo'
+import type { Modulo } from '@/lib/acesso/modulos'
+import { clinicaBloqueada, modulosDoPlanoEmbutido, type Situacao } from '@/lib/plataforma/situacao'
 import type { MessagingConfig } from './types'
 import { startOfClinicDay } from './window'
 
@@ -38,7 +40,14 @@ export interface IncomingOutcome {
 }
 
 export interface IncomingDeps {
-  findClinicByInstance(instance: string): Promise<{ clinicId: string; token: string; cfg: MessagingConfig } | null>
+  findClinicByInstance(instance: string): Promise<{
+    clinicId: string
+    token: string
+    cfg: MessagingConfig
+    situacao: { status: Situacao; trialEndsAt: string | null }
+    /** Módulos do plano da clínica (sem plano = todos). */
+    modulos: Modulo[]
+  } | null>
   findPatientByPhone(clinicId: string, phone: string): Promise<string | null>
   /** Mais de um paciente cadastrado usa este telefone (família)? Então não dá para saber quem escreve. */
   phoneShared(clinicId: string, phone: string): Promise<boolean>
@@ -95,7 +104,11 @@ export async function handleIncoming(event: WebhookEvent, deps: IncomingDeps, no
   if (!clinic) return done('ignored')
   const { clinicId, cfg } = clinic
 
-  if (event.kind === 'outgoing') return handleOutgoing(event, clinicId, deps, now)
+  // Módulo fora do plano: o agente conta como desligado e não há resposta automática.
+  const agenteNoPlano = clinic.modulos.includes('agente_ia')
+  const mensagensNoPlano = clinic.modulos.includes('mensagens')
+
+  if (event.kind === 'outgoing') return handleOutgoing(event, clinicId, agenteNoPlano, deps, now)
 
   if (await deps.incomingExists(clinicId, event.providerMessageId)) return done('ignored')
 
@@ -104,7 +117,10 @@ export async function handleIncoming(event: WebhookEvent, deps: IncomingDeps, no
   const shared = patientId ? await deps.phoneShared(clinicId, phone) : false
   // Número de família: o paciente "encontrado" é um palpite, então a conversa não é vinculada a ninguém.
   const linkedPatientId = shared ? null : patientId
-  const agentOn = await deps.agentEnabled(clinicId)
+  const agentOn = agenteNoPlano && (await deps.agentEnabled(clinicId))
+  // Clínica bloqueada (situação): a mensagem continua sendo gravada, mas não há resposta automática nem agente.
+  const bloqueada = clinicaBloqueada(clinic.situacao, now)
+  const agentRuns = agentOn && !bloqueada
 
   // Privacidade (LGPD): o número da clínica também recebe conversas que não são de pacientes.
   // Com o agente desligado, só guarda mensagens de pacientes cadastrados ou de quem recebeu uma
@@ -121,7 +137,7 @@ export async function handleIncoming(event: WebhookEvent, deps: IncomingDeps, no
   let transcribed = false
   if (event.audio) {
     text = TEXT_AUDIO
-    if (agentOn) {
+    if (agentRuns) {
       if (event.audio.seconds > MAX_WA_AUDIO_SECONDS) {
         text = TEXT_AUDIO_UNTRANSCRIBED
       } else {
@@ -158,13 +174,13 @@ export async function handleIncoming(event: WebhookEvent, deps: IncomingDeps, no
       await deps.setHandler(conversationId, 'human', REASON_SHARED_PHONE)
       return { result: 'stored', agent: null }
     }
-    return { result: 'stored', agent: agentOn ? { conversationId, messageId } : null }
+    return { result: 'stored', agent: agentRuns ? { conversationId, messageId } : null }
   }
 
   const reply = parseReply(text)
   if (!reply) return toAgent()
   // R7: com o agente ligado e uma lista de horários vigente, "1"/"2" escolhe a opção — vai para o agente.
-  if (agentOn && (await deps.hasActiveOffers(clinicId, conversationId, now))) return toAgent()
+  if (agentRuns && (await deps.hasActiveOffers(clinicId, conversationId, now))) return toAgent()
 
   confirmations ??= await deps.recentConfirmations(clinicId, phone, since)
   // Família com mais de uma consulta em aberto: "1"/"2" não diz qual. Quem decide é a recepção.
@@ -193,6 +209,7 @@ export async function handleIncoming(event: WebhookEvent, deps: IncomingDeps, no
       hora: formatHora(start, cfg.timezone),
     })
   }
+  if (bloqueada || !mensagensNoPlano) return done(action)
   // A resposta automática não pode desfazer a mudança de status nem derrubar o webhook.
   try {
     await deps.sendAutoReply({ clinicId, patientId: linkedPatientId, phone, body, appointmentId: target.appointment_id })
@@ -205,6 +222,7 @@ export async function handleIncoming(event: WebhookEvent, deps: IncomingDeps, no
 async function handleOutgoing(
   event: Extract<WebhookEvent, { kind: 'outgoing' }>,
   clinicId: string,
+  agenteNoPlano: boolean,
   deps: IncomingDeps,
   now: Date,
 ): Promise<IncomingOutcome> {
@@ -212,7 +230,7 @@ async function handleOutgoing(
   const phone = normalizePhone(event.to) ?? event.to
   const patientId = await deps.findPatientByPhone(clinicId, phone)
   // Mesma regra de privacidade: sem agente, conversas da clínica com quem não é paciente não são guardadas.
-  if (!patientId && !(await deps.agentEnabled(clinicId))) return ignored
+  if (!patientId && !(agenteNoPlano && (await deps.agentEnabled(clinicId)))) return ignored
 
   const since = new Date(now.getTime() - OUTGOING_KNOWN_WINDOW_MS)
   if (await deps.outgoingKnown(clinicId, event.providerMessageId, phone, event.text, since)) return ignored
@@ -289,11 +307,17 @@ export function createSupabaseIncomingDeps(admin: SupabaseClient = createAdminCl
       if (!conn) return null
       const { data: clinic, error: cErr } = await admin
         .from('clinics')
-        .select('messaging_config')
+        .select('messaging_config, status, trial_ends_at, plans(modules)')
         .eq('id', conn.clinic_id)
         .single()
       check(cErr)
-      return { clinicId: conn.clinic_id, token: conn.token, cfg: normalizeMessagingConfig(clinic!.messaging_config) }
+      return {
+        clinicId: conn.clinic_id,
+        token: conn.token,
+        cfg: normalizeMessagingConfig(clinic!.messaging_config),
+        situacao: { status: clinic!.status as Situacao, trialEndsAt: (clinic!.trial_ends_at as string | null) ?? null },
+        modulos: modulosDoPlanoEmbutido(clinic!.plans),
+      }
     },
 
     async phoneShared(clinicId, phone) {

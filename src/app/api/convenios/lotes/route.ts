@@ -6,7 +6,7 @@ import { montarLotes } from '@/lib/convenios/montagem'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  return withClinic('convenios lotes GET', async ({ clinicId, admin }) => {
+  return withClinic('convenios lotes GET', { modulo: 'convenios', nivel: 'read' }, async ({ clinicId, admin }) => {
     const repo = createConveniosRepo(admin)
     await montarLotes(clinicId, repo)
     const lotes = (await repo.lotesComItens(clinicId)).sort((a, b) => a.due_date.localeCompare(b.due_date))
