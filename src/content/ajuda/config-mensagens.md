@@ -11,7 +11,7 @@ Use o celular da clínica, com o WhatsApp que os pacientes já conhecem.
 3. No celular, abra o WhatsApp, vá em **Aparelhos conectados** → **Conectar um aparelho** e aponte a câmera para o QR Code.
 4. Quando a conexão terminar, a tela mostra o WhatsApp como conectado.
 
-Se o WhatsApp estiver desconectado, aparece um aviso no alto de todas as telas.
+Se o WhatsApp cair, aparece uma faixa vermelha "WhatsApp desconectado" no rodapé de todas as telas, com o link **Reconectar**. O **X** da faixa esconde o aviso até você fechar a aba do sistema no navegador.
 
 ![Configurações de mensagens](/ajuda/img/config-mensagens-conexao.png)
 

@@ -11,6 +11,8 @@ import { usePode } from '@/lib/acesso/tela'
 import { getInitials, formatPhone } from '@/lib/utils'
 import { aniversariantesDoMes, estadoDaLista, retornosPendentes } from '@/lib/pacientes/listas'
 import type { Patient } from '@/types'
+import { FormCadastroPaciente } from '@/components/paciente/FormCadastroPaciente'
+import { contemTexto } from '@/lib/busca/texto'
 
 const AVATAR_COLORS = ['#3B82F6','#10B981','#F59E0B','#EF4444','#8B5CF6','#06B6D4','#84CC16','#F97316','#EC4899','#6366F1']
 function getAvatarColor(name: string) {
@@ -101,7 +103,7 @@ export default function PacientesPage() {
     : activeTab === 'retornos' ? retornos.map((r) => r.paciente)
     : patients
   const filtered = !q ? base : base.filter((p) =>
-    p.name.toLowerCase().includes(q) || p.phone?.includes(q) || p.cpf?.includes(q))
+    contemTexto(p.name, q) || p.phone?.includes(q) || p.cpf?.includes(q))
   const aniversarianteIds = new Set(aniversariantes.map((p) => p.id))
   const carregandoLista = loading || (activeTab === 'retornos' && !consultas && !erroConsultas)
   const estadoLista = estadoDaLista({
@@ -248,86 +250,6 @@ export default function PacientesPage() {
           onSaved={() => { setShowForm(false); loadPatients(clinicId) }}
         />
       )}
-    </div>
-  )
-}
-
-function FormCadastroPaciente({ clinicId, onClose, onSaved }: { clinicId: string; onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState('')
-  const [phone, setPhone] = useState('')
-  const [email, setEmail] = useState('')
-  const [cpf, setCpf] = useState('')
-  const [birthdate, setBirthdate] = useState('')
-  const [gender, setGender] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    setLoading(true)
-    const supabase = createClient()
-    const { error: err } = await supabase.from('patients').insert({ clinic_id: clinicId, name, phone, email, cpf, birthdate: birthdate || null, gender })
-    if (err) { setError('Erro ao salvar paciente.'); setLoading(false); return }
-    onSaved()
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div className="relative bg-white rounded-xl shadow-xl w-full max-w-md mx-4 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between p-5 border-b border-linha">
-          <h2 className="text-lg font-semibold">Cadastrar paciente</h2>
-          <button onClick={onClose} className="text-tinta-3 hover:text-tinta">✕</button>
-        </div>
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-tinta mb-1">Nome *</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Nome completo"
-              className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-tinta mb-1">Telefone</label>
-              <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(00) 00000-0000"
-                className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-tinta mb-1">CPF</label>
-              <input value={cpf} onChange={(e) => setCpf(e.target.value)} placeholder="000.000.000-00"
-                className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo" />
-            </div>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-tinta mb-1">E-mail</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="paciente@email.com"
-              className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-tinta mb-1">Nascimento</label>
-              <input type="date" value={birthdate} onChange={(e) => setBirthdate(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-tinta mb-1">Sexo</label>
-              <select value={gender} onChange={(e) => setGender(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo bg-white">
-                <option value="">Selecione</option>
-                <option value="M">Masculino</option>
-                <option value="F">Feminino</option>
-                <option value="O">Outro</option>
-              </select>
-            </div>
-          </div>
-          {error && <div className="p-3 rounded-lg bg-red-50 text-red-600 text-sm">{error}</div>}
-          <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose} className="flex-1 h-10 rounded-lg border border-linha text-sm text-tinta-3 hover:bg-porcelana">Cancelar</button>
-            <button type="submit" disabled={loading} className="flex-1 h-10 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro disabled:opacity-50">
-              {loading ? 'Salvando...' : 'Cadastrar'}
-            </button>
-          </div>
-        </form>
-      </div>
     </div>
   )
 }
