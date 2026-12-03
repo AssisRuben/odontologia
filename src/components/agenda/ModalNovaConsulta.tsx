@@ -1,11 +1,15 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { format } from 'date-fns'
-import { X, CheckCircle2, Phone } from 'lucide-react'
+import { X, CheckCircle2, Phone, UserPlus } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { ClockPicker } from './ClockPicker'
 import { quartosDaHora } from '@/lib/agenda/quartos'
+import { somarMinutos, minutosEntre, minutosAteMeiaNoite } from '@/lib/agenda/duracao'
+import { contemTexto } from '@/lib/busca/texto'
+import { CampoDuracao } from './CampoDuracao'
+import { FormCadastroPaciente } from '@/components/paciente/FormCadastroPaciente'
 import type { Patient, Professional, InsurancePlan } from '@/types'
 import { formatPhone } from '@/lib/utils'
 
@@ -32,6 +36,10 @@ interface ModalNovaConsultaProps {
   professionals: Professional[]
   patients: Patient[]
   insurancePlans: InsurancePlan[]
+  /** Mostra o atalho e o link para cadastrar paciente novo (quem pode alterar pacientes). */
+  podeCadastrarPaciente?: boolean
+  /** Avisa quem abriu a janela que um paciente foi cadastrado aqui (para entrar na lista). */
+  onPacienteCriado?: (p: Patient) => void
 }
 
 const statusOptions = [
@@ -41,9 +49,7 @@ const statusOptions = [
 ]
 
 function calcEndTime(start: string): string {
-  const [h, m] = start.split(':').map(Number)
-  const total = h * 60 + m + 30
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+  return somarMinutos(start, 30)
 }
 
 export function ModalNovaConsulta({
@@ -59,6 +65,8 @@ export function ModalNovaConsulta({
   professionals,
   patients,
   insurancePlans,
+  podeCadastrarPaciente = false,
+  onPacienteCriado,
 }: ModalNovaConsultaProps) {
   const [patientSearch, setPatientSearch] = useState('')
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null)
@@ -75,6 +83,15 @@ export function ModalNovaConsulta({
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
   const [activePicker, setActivePicker] = useState<'start' | 'end' | null>(null)
+  // Duração escolhida pela dentista: mudar o início mantém essa duração (sem escolha, fim = início + 30).
+  const [duracaoEscolhida, setDuracaoEscolhida] = useState<number | null>(null)
+  // Paciente novo: caixa rápida (nome + telefone) e janela de cadastro completo.
+  const [rapido, setRapido] = useState<{ nome: string; telefone: string } | null>(null)
+  const [salvandoRapido, setSalvandoRapido] = useState(false)
+  const [erroRapido, setErroRapido] = useState('')
+  const [cadastroCompleto, setCadastroCompleto] = useState(false)
+  const campoPaciente = useRef<HTMLInputElement>(null)
+  const focoAutomatico = useRef(false)
 
   // Reseta o formulário sempre que o modal abre
   useEffect(() => {
@@ -96,13 +113,59 @@ export function ModalNovaConsulta({
       setError('')
       setSuccess(false)
       setActivePicker(null)
+      setDuracaoEscolhida(null)
+      setRapido(null)
+      setSalvandoRapido(false)
+      setErroRapido('')
+      setCadastroCompleto(false)
+      // Cursor no Paciente, só no computador (no celular o teclado cobriria a janela)
+      // e sem abrir a lista: ela abre ao digitar ou clicar.
+      if (!initialPatientId && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+        requestAnimationFrame(() => {
+          focoAutomatico.current = true
+          campoPaciente.current?.focus()
+          focoAutomatico.current = false
+        })
+      }
     }
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!open) return null
 
+  function escolherPacienteNovo(p: Patient) {
+    setSelectedPatient(p)
+    setInsurancePlanId(p.insurance_plan_id || '')
+    setPatientSearch('')
+    setShowPatientList(false)
+    setRapido(null)
+    setErroRapido('')
+    setCadastroCompleto(false)
+    onPacienteCriado?.(p)
+  }
+
+  async function cadastrarRapido() {
+    if (!rapido) return
+    const nome = rapido.nome.trim()
+    if (!nome) { setErroRapido('Informe o nome do paciente.'); return }
+    setSalvandoRapido(true)
+    setErroRapido('')
+    const { data, error: err } = await createClient().from('patients')
+      .insert({ clinic_id: clinicId, name: nome, phone: rapido.telefone.trim() })
+      .select().single()
+    setSalvandoRapido(false)
+    if (err || !data) { setErroRapido('Não foi possível cadastrar o paciente. Tente de novo.'); return }
+    escolherPacienteNovo(data as Patient)
+  }
+
+  const mostrarAtalhoNovo = podeCadastrarPaciente && !initialPatientId && patientSearch.trim().length >= 2
+
+  function mudarInicio(v: string) {
+    setStartTime(v)
+    setEndTime(duracaoEscolhida ? somarMinutos(v, duracaoEscolhida) : calcEndTime(v))
+  }
+
   const filteredPatients = patients.filter((p) =>
-    p.name.toLowerCase().includes(patientSearch.toLowerCase())
+    contemTexto(p.name, patientSearch)
   )
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -184,15 +247,24 @@ export function ModalNovaConsulta({
           </button>
         </div>
 
+        {cadastroCompleto && (
+          <FormCadastroPaciente
+            clinicId={clinicId}
+            inicial={{ name: rapido?.nome ?? patientSearch.trim(), phone: rapido?.telefone }}
+            onClose={() => setCadastroCompleto(false)}
+            onSaved={escolherPacienteNovo}
+          />
+        )}
+
         {activePicker && (
           <ClockPicker
             value={activePicker === 'start' ? startTime : endTime}
             onChange={(v) => {
               if (activePicker === 'start') {
-                setStartTime(v)
-                setEndTime(calcEndTime(v))
+                mudarInicio(v)
               } else {
                 setEndTime(v)
+                setDuracaoEscolhida(null)
               }
             }}
             onClose={() => setActivePicker(null)}
@@ -202,20 +274,39 @@ export function ModalNovaConsulta({
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           {/* Paciente */}
           <div className="relative">
-            <label className="block text-sm font-medium text-tinta mb-1">Paciente *</label>
+            <div className="flex items-baseline justify-between mb-1">
+              <label htmlFor="campo-paciente" className="block text-sm font-medium text-tinta">Paciente *</label>
+              {podeCadastrarPaciente && !initialPatientId && !selectedPatient && (
+                <button
+                  type="button"
+                  onClick={() => setCadastroCompleto(true)}
+                  className="text-xs font-medium text-petroleo hover:underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-petroleo rounded"
+                >
+                  Cadastrar paciente
+                </button>
+              )}
+            </div>
             <input
+              id="campo-paciente"
+              ref={campoPaciente}
               type="text"
               value={selectedPatient ? selectedPatient.name : patientSearch}
               onChange={(e) => {
                 setPatientSearch(e.target.value)
                 setSelectedPatient(null)
                 setShowPatientList(true)
+                setRapido(null)
+                setErroRapido('')
               }}
-              onFocus={() => setShowPatientList(true)}
+              onFocus={() => {
+                if (focoAutomatico.current) { focoAutomatico.current = false; return }
+                setShowPatientList(true)
+              }}
+              onClick={() => setShowPatientList(true)}
               placeholder="Buscar paciente..."
               className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo"
             />
-            {showPatientList && !selectedPatient && filteredPatients.length > 0 && (
+            {showPatientList && !selectedPatient && (filteredPatients.length > 0 || mostrarAtalhoNovo) && (
               <div className="absolute z-10 w-full mt-1 bg-white border border-linha rounded-lg shadow-lg max-h-64 overflow-y-auto">
                 {filteredPatients.slice(0, 8).map((p) => {
                   // Como na busca rápida do topo: nome e, embaixo, telefone e convênio.
@@ -242,6 +333,65 @@ export function ModalNovaConsulta({
                   </button>
                   )
                 })}
+                {mostrarAtalhoNovo && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRapido({ nome: patientSearch.trim(), telefone: '' })
+                      setErroRapido('')
+                      setShowPatientList(false)
+                    }}
+                    className="w-full flex items-center gap-2 text-left px-3 py-2.5 border-t border-linha text-sm font-medium text-petroleo hover:bg-porcelana focus-visible:bg-porcelana focus-visible:outline-none"
+                  >
+                    <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Cadastrar &ldquo;{patientSearch.trim()}&rdquo; como paciente novo</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Paciente novo, rápido: só nome e telefone; o resto fica para o prontuário */}
+            {rapido && !selectedPatient && (
+              <div className="mt-2 p-3 rounded-lg border border-petroleo/30 bg-porcelana space-y-2">
+                <p className="text-xs text-tinta-2">Paciente novo. O restante do cadastro pode ser completado depois, no prontuário.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    aria-label="Nome do paciente novo"
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); cadastrarRapido() } }}
+                    value={rapido.nome}
+                    onChange={(e) => setRapido({ ...rapido, nome: e.target.value })}
+                    placeholder="Nome completo"
+                    className="w-full h-10 px-3 rounded-lg border border-linha text-sm bg-white focus:outline-none focus:ring-2 focus:ring-petroleo"
+                  />
+                  <input
+                    aria-label="Telefone do paciente novo"
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); cadastrarRapido() } }}
+                    type="tel"
+                    inputMode="tel"
+                    value={rapido.telefone}
+                    onChange={(e) => setRapido({ ...rapido, telefone: e.target.value })}
+                    placeholder="Telefone (00) 00000-0000"
+                    className="w-full h-10 px-3 rounded-lg border border-linha text-sm bg-white focus:outline-none focus:ring-2 focus:ring-petroleo"
+                  />
+                </div>
+                {erroRapido && <p role="alert" className="text-xs text-red-600">{erroRapido}</p>}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={cadastrarRapido}
+                    disabled={salvandoRapido}
+                    className="h-9 px-4 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro disabled:opacity-50"
+                  >
+                    {salvandoRapido ? 'Cadastrando...' : 'Cadastrar'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setRapido(null); setErroRapido('') }}
+                    className="h-9 px-4 rounded-lg border border-linha text-sm text-tinta-2 hover:bg-white"
+                  >
+                    Cancelar
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -276,7 +426,7 @@ export function ModalNovaConsulta({
           </div>
 
           {/* Data e horários */}
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))] gap-3">
             <div>
               <label className="block text-sm font-medium text-tinta mb-1">Data</label>
               <input
@@ -297,6 +447,14 @@ export function ModalNovaConsulta({
                 {startTime}
               </button>
             </div>
+            <CampoDuracao
+              minutos={minutosEntre(startTime, endTime)}
+              maximo={minutosAteMeiaNoite(startTime)}
+              onChange={(d) => {
+                setDuracaoEscolhida(d)
+                setEndTime(somarMinutos(startTime, d))
+              }}
+            />
             <div>
               <label className="block text-sm font-medium text-tinta mb-1">Fim</label>
               <button
@@ -316,10 +474,7 @@ export function ModalNovaConsulta({
                 key={q}
                 type="button"
                 aria-pressed={q === startTime}
-                onClick={() => {
-                  setStartTime(q)
-                  setEndTime(calcEndTime(q))
-                }}
+                onClick={() => mudarInicio(q)}
                 className={`h-9 rounded-lg border text-sm tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-petroleo ${
                   q === startTime
                     ? 'bg-petroleo border-petroleo text-white font-semibold'

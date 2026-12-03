@@ -141,6 +141,19 @@ body {
   color: #1B2A33;
   font-variant-numeric: tabular-nums;
 }
+/* nome curto do dia ("seg") só na semana do celular, empilhado sobre o número */
+.fc-dental .fc-dia-curto { display: none; }
+@media (max-width: 767px) {
+  .fc-dental .fc-timeGridWeek-view .fc-dia {
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+    line-height: 1.15;
+  }
+  .fc-dental .fc-timeGridWeek-view .fc-dia-longo { display: none; }
+  .fc-dental .fc-timeGridWeek-view .fc-dia-curto { display: inline; }
+  .fc-dental .fc-timeGridWeek-view .fc-dia strong { font-size: 16px; }
+}
 .fc-dental .fc-day-today .fc-dia small {
   color: #E0607E;
   font-weight: 600;

@@ -3,7 +3,7 @@
 import { formatCpf } from '@/lib/payments/cpf'
 import { Suspense, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import {
   ChevronLeft, Phone, Edit2, Tag, Plus,
   Calendar, Clock, User2, MessageCircle,
@@ -93,6 +93,7 @@ export default function PacienteDetalhePage({ params }: { params: Promise<{ id: 
 
 function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
   const searchParams = useSearchParams()
+  const router = useRouter()
   const [patient, setPatient]         = useState<Patient | null>(null)
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [evolutions, setEvolutions]   = useState<PatientEvolution[]>([])
@@ -583,6 +584,7 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
           patient={patient}
           onClose={() => setModalEditOpen(false)}
           onSaved={(updated) => { setPatient(updated); setModalEditOpen(false) }}
+          onExcluido={() => router.push('/pacientes')}
         />
       )}
     </div>

@@ -33,7 +33,7 @@ No alto da tela ficam a busca de pacientes, o sino de pendências e o círculo c
 De qualquer tela, você abre a ficha de um paciente em poucos segundos.
 
 1. Clique em **Buscar paciente** no alto da tela (no celular, na lupa) ou aperte **Ctrl K** no teclado.
-2. Digite pelo menos 2 letras do nome, o telefone ou o CPF.
+2. Digite pelo menos 2 letras do nome (com ou sem acento), o telefone ou o CPF.
 3. Clique no paciente, ou use as setas ↑ ↓ e aperte **Enter**, para abrir a ficha.
 
 ![Busca rápida de pacientes](/ajuda/img/acesso-busca.png)
