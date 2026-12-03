@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { topoDentroDaJanela } from '@/lib/ui/posicaoMenu'
 import Link from 'next/link'
-import { X, Calendar, User2, Phone, FileText, Edit2, ExternalLink, ClipboardPlus, CheckCircle2, Check, CheckCheck, MessageCircle, ChevronDown, DoorOpen, Play, Flag, LogOut } from 'lucide-react'
+import { X, Calendar, User2, Phone, FileText, Edit2, ExternalLink, ClipboardPlus, CheckCircle2, Check, CheckCheck, MessageCircle, ChevronDown, CircleDollarSign, CircleAlert, DoorOpen, Play, Flag, LogOut } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { formatPhone } from '@/lib/utils'
@@ -30,6 +30,8 @@ interface PopoverConsultaProps {
   onFinalizar: (apt: Appointment) => void
   onSaida: (apt: Appointment) => void
   whatsapp?: WhatsAppIndicator
+  /** Marca de pagamento (só chega para quem vê o Financeiro). */
+  pagamento?: 'pago' | 'a_receber'
 }
 
 const ROTULO_ACAO: Record<AcaoFluxo, string> = {
@@ -48,7 +50,7 @@ const ICONE_ACAO: Record<AcaoFluxo, React.ReactNode> = {
   saida: <LogOut className="w-3.5 h-3.5" />,
 }
 
-export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit, onAddEvolucao, onStatusChanged, onIniciar, onFinalizar, onSaida, whatsapp }: PopoverConsultaProps) {
+export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit, onAddEvolucao, onStatusChanged, onIniciar, onFinalizar, onSaida, whatsapp, pagamento }: PopoverConsultaProps) {
   const popRef = useRef<HTMLDivElement>(null)
   const [situacao, setSituacao] = useState<ValorSituacao>(valorDaSituacao(apt.status, apt.cancelled_by))
   const status: AppointmentStatus = lerSituacao(situacao).status
@@ -215,6 +217,19 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
             <div className="flex items-center gap-2 text-xs text-tinta-3">
               <Check className="w-3.5 h-3.5 shrink-0" />
               Confirmação enviada
+            </div>
+          )}
+
+          {pagamento === 'pago' && (
+            <div className="flex items-center gap-2 text-xs font-medium text-[#16A34A]">
+              <CircleDollarSign className="w-3.5 h-3.5 shrink-0" />
+              Pago
+            </div>
+          )}
+          {pagamento === 'a_receber' && (
+            <div className="flex items-center gap-2 text-xs font-medium text-[#6A4A0C]">
+              <CircleAlert className="w-3.5 h-3.5 shrink-0" />
+              A receber
             </div>
           )}
 

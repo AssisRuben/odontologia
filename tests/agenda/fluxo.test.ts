@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  acoesDaConsulta, naSaida, rotuloEtapa, patchDaAcao, patchDesfazer, minutosDesde, corEspera,
+  acoesDaConsulta, naSaida, rotuloEtapa, patchDaAcao, patchDesfazer, minutosDesde, corEspera, textoHa,
   patchAoFinalizar, proximoPassoAoFinalizar, acaoDoParametroFinalizar,
 } from '@/lib/agenda/fluxo'
 import type { Appointment } from '@/types'
@@ -80,6 +80,16 @@ describe('minutosDesde / corEspera', () => {
     expect(corEspera(16)).toBe('atencao')
     expect(corEspera(30)).toBe('atencao')
     expect(corEspera(31)).toBe('alerta')
+  })
+})
+
+describe('textoHa', () => {
+  it('formata a espera', () => {
+    expect(textoHa(null)).toBe('—')
+    expect(textoHa(0)).toBe('há 0 min')
+    expect(textoHa(45)).toBe('há 45 min')
+    expect(textoHa(60)).toBe('há 1 h')
+    expect(textoHa(65)).toBe('há 1 h 5 min')
   })
 })
 

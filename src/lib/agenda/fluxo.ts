@@ -59,6 +59,15 @@ export function corEspera(min: number | null): 'neutro' | 'atencao' | 'alerta' {
   return min <= 30 ? 'atencao' : 'alerta'
 }
 
+/** "há 12 min", "há 1 h 5 min"; "—" quando não há horário. */
+export function textoHa(min: number | null): string {
+  if (min == null) return '—'
+  if (min < 60) return `há ${min} min`
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  return m === 0 ? `há ${h} h` : `há ${h} h ${m} min`
+}
+
 /** O que gravar ao Finalizar: se já tem finished_at (finalizada antes), não carimba de novo; null = nada a gravar. */
 export function patchAoFinalizar(
   apt: Pick<Appointment, 'status' | 'finished_at'>,

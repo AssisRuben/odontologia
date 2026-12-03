@@ -20,8 +20,10 @@ import { ModalEvolucao } from '@/components/agenda/ModalEvolucao'
 import { ModalSaida } from '@/components/atendimento/ModalSaida'
 import { AvisoDesfazer } from '@/components/atendimento/AvisoDesfazer'
 import { useWhatsAppStatus, formatNoticeTime } from '@/components/agenda/useWhatsAppStatus'
-import { aConfirmarHoje, aguardandoHoje } from '@/lib/agenda/aguardando'
-import { acaoDoParametroFinalizar, patchAoFinalizar, patchDaAcao, patchDesfazer, proximoPassoAoFinalizar, type AcaoFluxo } from '@/lib/agenda/fluxo'
+import { useAgora } from '@/components/agenda/useAgora'
+import { usePagamentosDasConsultas } from '@/components/agenda/usePagamentosDasConsultas'
+import { aConfirmarHoje, aguardandoHoje, emAtendimentoHoje, naSaidaHoje } from '@/lib/agenda/aguardando'
+import { acaoDoParametroFinalizar, corEspera, minutosDesde, patchAoFinalizar, patchDaAcao, patchDesfazer, proximoPassoAoFinalizar, textoHa, type AcaoFluxo } from '@/lib/agenda/fluxo'
 import { formatHora, todayYmd } from '@/lib/messaging/time'
 import type { Appointment, Professional, Patient, InsurancePlan } from '@/types'
 import { cn } from '@/lib/utils'
@@ -51,6 +53,9 @@ type Janela = { de: Date; ate: Date }
 
 const SELECT_CONSULTA = '*, patient:patients(*, insurance_plan:insurance_plans(*)), professional:professionals(*)'
 const LOTE_IDS = 200
+
+// Cor do contador de espera (tokens já usados na agenda: neutro, tom de "Agendado" e tom de "Cancelado").
+const CLASSE_ESPERA = { neutro: 'text-tinta-4', atencao: 'text-[#6A4A0C]', alerta: 'text-[#9C1717]' } as const
 
 /** Semana da data com um mês de folga para cada lado. */
 function janelaDe(data: Date): Janela {
@@ -370,10 +375,21 @@ function AgendaConteudo() {
   }, [filteredAppointments, view, currentDate])
   const { indicators, cancelNotices, tz: clinicTz } = useWhatsAppStatus(visibleAppointments, appointments)
 
-  // Sala de espera: só hoje e do profissional selecionado.
-  const agora = new Date()
+  // Painel do dia: só hoje e do profissional selecionado; o relógio atualiza o "há N min" a cada minuto.
+  const agora = useAgora()
   const hojeYmd = todayYmd(agora, clinicTz)
   const waitingToday = aguardandoHoje(appointments, hojeYmd, clinicTz, selectedProfessional?.id)
+  const emAtendimento = emAtendimentoHoje(appointments, hojeYmd, clinicTz, selectedProfessional?.id)
+  const naSaidaLista = naSaidaHoje(appointments, hojeYmd, clinicTz, selectedProfessional?.id)
+  const idsVisiveis = visibleAppointments.map((a) => a.id)
+  const pagamentos = usePagamentosDasConsultas(idsVisiveis, verFinanceiro, hojeYmd, reloadKey)
+
+  // Sem tempo real: ao voltar para a aba, recarrega as consultas.
+  useEffect(() => {
+    const aoVoltar = () => { if (document.visibilityState === 'visible') recarregar() }
+    document.addEventListener('visibilitychange', aoVoltar)
+    return () => document.removeEventListener('visibilitychange', aoVoltar)
+  }, [recarregar])
   // Falta confirmar: consultas de hoje ainda "Agendadas" e que não passaram.
   const aConfirmar = aConfirmarHoje(appointments, hojeYmd, clinicTz, agora, selectedProfessional?.id)
 
@@ -433,7 +449,66 @@ function AgendaConteudo() {
                 key={apt.id}
                 apt={apt}
                 cor={{ bg: '#ECE7FA', fg: '#43348A' }}
-                detalhe={`${formatHora(new Date(apt.start_time), clinicTz)}${!selectedProfessional && apt.professional?.name ? `, com ${primeiroNome(apt.professional.name)}` : ''}`}
+                detalhe={<TempoNoPainel iso={apt.arrived_at} rotulo="Chegou" agora={agora} fuso={clinicTz} comCor sufixo={!selectedProfessional && apt.professional?.name ? `, com ${primeiroNome(apt.professional.name)}` : ''} />}
+                acao={editarAgenda ? { rotulo: 'Iniciar', onClick: () => void iniciar(apt) } : undefined}
+                onClick={(el) => { setSidebarOpen(false); openNoticeAppointment(apt, el) }}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Em atendimento */}
+      <section className="bg-white rounded-xl ring-1 ring-linha p-4">
+        <h3 className="font-display text-base font-semibold text-tinta flex items-center gap-2">
+          Em atendimento
+          {emAtendimento.length > 0 && (
+            <span className="font-sans text-xs font-semibold rounded-full px-2 py-px bg-[#DDF5E7] text-[#0B3D22] tabular-nums">
+              {emAtendimento.length}
+            </span>
+          )}
+        </h3>
+        <p className="text-[13px] text-tinta-4 mb-1">Na cadeira agora</p>
+        {emAtendimento.length === 0 ? (
+          <p className="text-sm text-tinta-3 pt-1">Ninguém em atendimento.</p>
+        ) : (
+          <ul>
+            {emAtendimento.map((apt) => (
+              <PainelLinha
+                key={apt.id}
+                apt={apt}
+                cor={{ bg: '#DDF5E7', fg: '#0B3D22' }}
+                detalhe={<TempoNoPainel iso={apt.started_at} rotulo="Começou" agora={agora} fuso={clinicTz} sufixo={!selectedProfessional && apt.professional?.name ? `, com ${primeiroNome(apt.professional.name)}` : ''} />}
+                acao={editarAgenda ? { rotulo: 'Finalizar', onClick: () => void finalizar(apt) } : undefined}
+                onClick={(el) => { setSidebarOpen(false); openNoticeAppointment(apt, el) }}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Na saída */}
+      <section className="bg-white rounded-xl ring-1 ring-linha p-4">
+        <h3 className="font-display text-base font-semibold text-tinta flex items-center gap-2">
+          Na saída
+          {naSaidaLista.length > 0 && (
+            <span className="font-sans text-xs font-semibold rounded-full px-2 py-px bg-porcelana-2 text-tinta-2 tabular-nums">
+              {naSaidaLista.length}
+            </span>
+          )}
+        </h3>
+        <p className="text-[13px] text-tinta-4 mb-1">Finalizadas hoje, falta concluir a saída</p>
+        {naSaidaLista.length === 0 ? (
+          <p className="text-sm text-tinta-3 pt-1">Nenhuma saída pendente.</p>
+        ) : (
+          <ul>
+            {naSaidaLista.map((apt) => (
+              <PainelLinha
+                key={apt.id}
+                apt={apt}
+                cor={{ bg: '#E6E9EA', fg: '#4B5A60' }}
+                detalhe={`${formatHora(new Date(apt.start_time), clinicTz)}${apt.procedure ? `, ${apt.procedure}` : ''}`}
+                acao={editarAgenda ? { rotulo: 'Fazer saída', onClick: () => setSaida({ apt, retorno: null }) } : undefined}
                 onClick={(el) => { setSidebarOpen(false); openNoticeAppointment(apt, el) }}
               />
             ))}
@@ -680,6 +755,7 @@ function AgendaConteudo() {
               currentDate={currentDate}
               appointments={filteredAppointments}
               indicators={indicators}
+              pagamentos={pagamentos}
               onDateClick={(date, hour) => { if (editarAgenda) abrirNovaConsulta({ date, hour }) }}
               onEventClick={openPopover}
               podeMarcar={editarAgenda}
@@ -764,6 +840,7 @@ function AgendaConteudo() {
           onFinalizar={(apt) => void finalizar(apt)}
           onSaida={(apt) => setSaida({ apt, retorno: null })}
           whatsapp={indicators.get(popover.apt.id)}
+          pagamento={pagamentos.get(popover.apt.id)}
         />
       )}
 
@@ -879,18 +956,20 @@ function IniciaisProf({ prof }: { prof: Professional }) {
 }
 
 /** Linha de paciente nos cartões do painel do dia. */
-function PainelLinha({ apt, cor, detalhe, onClick }: {
+function PainelLinha({ apt, cor, detalhe, acao, onClick }: {
   apt: Appointment
   cor: { bg: string; fg: string }
-  detalhe: string
+  detalhe: React.ReactNode
+  /** Botão do passo seguinte (só para quem escreve na agenda). */
+  acao?: { rotulo: string; onClick: () => void }
   onClick: (el: HTMLElement) => void
 }) {
   const nome = apt.patient?.name || 'Paciente'
   return (
-    <li className="border-t border-porcelana first:border-t-0">
+    <li className="border-t border-porcelana first:border-t-0 flex items-center gap-2">
       <button
         onClick={(e) => onClick(e.currentTarget)}
-        className="w-full flex items-center gap-2.5 py-2 text-left rounded-md hover:bg-porcelana-2 transition-colors"
+        className="min-w-0 flex-1 flex items-center gap-2.5 py-2 text-left rounded-md hover:bg-porcelana-2 transition-colors"
       >
         <span
           className="w-8 h-8 rounded-full grid place-items-center text-[11px] font-bold shrink-0"
@@ -904,6 +983,36 @@ function PainelLinha({ apt, cor, detalhe, onClick }: {
           <span className="block text-[12.5px] text-tinta-4 truncate tabular-nums">{detalhe}</span>
         </span>
       </button>
+      {acao && (
+        <button
+          onClick={acao.onClick}
+          className="shrink-0 h-7 px-2.5 rounded-lg bg-petroleo text-white text-xs font-semibold hover:bg-petroleo-escuro transition-colors"
+        >
+          {acao.rotulo}
+        </button>
+      )}
     </li>
+  )
+}
+
+/** "Chegou 14:05 · há 12 min" (ou "—" sem horário); com `comCor`, o tempo muda de cor conforme a espera. */
+function TempoNoPainel({ iso, rotulo, agora, fuso, comCor, sufixo }: {
+  iso: string | null | undefined
+  rotulo: string
+  agora: Date
+  fuso: string
+  comCor?: boolean
+  sufixo?: string
+}) {
+  if (!iso) return <>—{sufixo}</>
+  const min = minutosDesde(iso, agora)
+  return (
+    <>
+      {rotulo} {formatHora(new Date(iso), fuso)} ·{' '}
+      <span className={cn(comCor ? CLASSE_ESPERA[corEspera(min)] : undefined, comCor && corEspera(min) !== 'neutro' && 'font-semibold')}>
+        {textoHa(min)}
+      </span>
+      {sufixo}
+    </>
   )
 }
