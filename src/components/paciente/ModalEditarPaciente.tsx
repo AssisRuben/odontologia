@@ -9,7 +9,12 @@ import { validarCarteirinha } from '@/lib/convenios/cadastro'
 
 interface Props {
   open: boolean
-  patient: Patient
+  /** Paciente a editar; `null` = cadastrar paciente novo (mesmos campos). */
+  patient: Patient | null
+  /** Clínica do paciente novo (obrigatório quando `patient` é null). */
+  clinicId?: string
+  /** Nome e telefone já digitados (só no cadastro). */
+  inicial?: { name?: string; phone?: string }
   onClose: () => void
   onSaved: (updated: Patient) => void
 }
@@ -21,7 +26,10 @@ const GENDER_OPTIONS = [
   { value: 'O', label: 'Outro' },
 ]
 
-export function ModalEditarPaciente({ open, patient, onClose, onSaved }: Props) {
+/** Editar paciente ou, com `patient` null, cadastrar um novo com os mesmos campos. */
+export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose, onSaved }: Props) {
+  const novo = !patient
+  const clinica = patient?.clinic_id ?? clinicId ?? ''
   const [name, setName]           = useState('')
   const [cpf, setCpf]             = useState('')
   const [phone, setPhone]         = useState('')
@@ -48,32 +56,32 @@ export function ModalEditarPaciente({ open, patient, onClose, onSaved }: Props) 
 
   useEffect(() => {
     if (!open) return
-    setName(patient.name || '')
-    setCpf(patient.cpf || '')
-    setPhone(patient.phone || '')
-    setWhatsapp(patient.whatsapp || '')
-    setEmail(patient.email || '')
-    setBirthdate(patient.birthdate || '')
-    setGender(patient.gender || '')
-    setPlanId(patient.insurance_plan_id || '')
-    setCard(patient.insurance_card || '')
-    setCardValid(patient.insurance_card_valid_until || '')
-    setStreet(patient.address?.street || '')
-    setNumber(patient.address?.number || '')
-    setNeighborhood(patient.address?.neighborhood || '')
-    setCity(patient.address?.city || '')
-    setState(patient.address?.state || '')
-    setZip(patient.address?.zip || '')
-    setOptOut(!!patient.whatsapp_opt_out)
-    setPayerName(patient.payer_name || '')
-    setPayerCpf(patient.payer_cpf || '')
+    setName(patient?.name ?? inicial?.name ?? '')
+    setCpf(patient?.cpf || '')
+    setPhone(patient?.phone ?? inicial?.phone ?? '')
+    setWhatsapp(patient?.whatsapp || '')
+    setEmail(patient?.email || '')
+    setBirthdate(patient?.birthdate || '')
+    setGender(patient?.gender || '')
+    setPlanId(patient?.insurance_plan_id || '')
+    setCard(patient?.insurance_card || '')
+    setCardValid(patient?.insurance_card_valid_until || '')
+    setStreet(patient?.address?.street || '')
+    setNumber(patient?.address?.number || '')
+    setNeighborhood(patient?.address?.neighborhood || '')
+    setCity(patient?.address?.city || '')
+    setState(patient?.address?.state || '')
+    setZip(patient?.address?.zip || '')
+    setOptOut(!!patient?.whatsapp_opt_out)
+    setPayerName(patient?.payer_name || '')
+    setPayerCpf(patient?.payer_cpf || '')
     setSaved(false)
     setError('')
 
     const supabase = createClient()
-    supabase.from('insurance_plans').select('*').eq('clinic_id', patient.clinic_id).order('name')
+    supabase.from('insurance_plans').select('*').eq('clinic_id', clinica).order('name')
       .then(({ data }) => { if (data) setPlans(data) })
-  }, [open, patient])
+  }, [open, patient]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!open) return null
 
@@ -88,28 +96,30 @@ export function ModalEditarPaciente({ open, patient, onClose, onSaved }: Props) 
     setError('')
     setSaving(true)
     const supabase = createClient()
-    const { data, error: err } = await supabase
-      .from('patients')
-      .update({
-        name: name.trim(),
-        cpf: cpf || null,
-        phone: phone || null,
-        whatsapp: whatsapp || null,
-        email: email || null,
-        birthdate: birthdate || null,
-        gender: gender || null,
-        insurance_plan_id: planId || null,
-        ...carteirinha.dados,
-        whatsapp_opt_out: optOut,
-        payer_name: payerName.trim() || null,
-        payer_cpf: payerCpfDigits,
-        address: { street, number, neighborhood, city, state, zip },
-      })
-      .eq('id', patient.id)
-      .select('*, insurance_plan:insurance_plans(*)')
-      .single()
+    const dados = {
+      name: name.trim(),
+      cpf: cpf || null,
+      phone: phone || null,
+      whatsapp: whatsapp || null,
+      email: email || null,
+      birthdate: birthdate || null,
+      gender: gender || null,
+      insurance_plan_id: planId || null,
+      ...carteirinha.dados,
+      whatsapp_opt_out: optOut,
+      payer_name: payerName.trim() || null,
+      payer_cpf: payerCpfDigits,
+      address: { street, number, neighborhood, city, state, zip },
+    }
+    const tabela = supabase.from('patients')
+    const { data, error: err } = await (patient
+      ? tabela.update(dados).eq('id', patient.id)
+      : tabela.insert({ clinic_id: clinica, ...dados })
+    ).select('*, insurance_plan:insurance_plans(*)').single()
     setSaving(false)
-    if (err) { setError(`Erro: ${err.message}`); return }
+    if (err || !data) { setError(novo ? 'Não foi possível cadastrar o paciente.' : `Erro: ${err?.message}`); return }
+    // Cadastro: quem abriu a janela recebe o paciente e fecha; edição mostra "Dados salvos!".
+    if (novo) { onSaved(data as Patient); return }
     setSaved(true)
     setTimeout(() => { onSaved(data as Patient); onClose() }, 1000)
   }
@@ -129,7 +139,7 @@ export function ModalEditarPaciente({ open, patient, onClose, onSaved }: Props) 
         )}
 
         <div className="flex items-center justify-between p-5 border-b border-linha">
-          <h2 className="text-base font-semibold text-tinta">Editar paciente</h2>
+          <h2 className="text-base font-semibold text-tinta">{novo ? 'Cadastrar paciente' : 'Editar paciente'}</h2>
           <button onClick={onClose} className="p-1 rounded text-tinta-4 hover:text-tinta-2">
             <X className="w-5 h-5" />
           </button>
@@ -291,7 +301,7 @@ export function ModalEditarPaciente({ open, patient, onClose, onSaved }: Props) 
             </button>
             <button type="submit" disabled={saving}
               className="flex-1 h-10 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro disabled:opacity-50">
-              {saving ? 'Salvando...' : 'Salvar alterações'}
+              {saving ? 'Salvando...' : novo ? 'Cadastrar' : 'Salvar alterações'}
             </button>
           </div>
         </form>
