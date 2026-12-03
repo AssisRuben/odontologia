@@ -148,7 +148,7 @@ O SQL da etapa 1 recria a permissão de apagar paciente direto. Este arquivo a r
 - [ ] `/cadastro` em janela anônima deve mostrar os planos.
 
 ### D2. Uma volta completa com dinheiro de verdade (valor baixo)
-- [ ] Criar no Admin um plano "Teste interno", **Público** e **Ativo**, com preço `5,00` (o mínimo que o Asaas aceita) e 1 dia de teste. Ele fica público só durante este teste. Trocar o plano depois do cadastro não serve: a 1ª fatura já nasce com o preço do plano escolhido e não muda com a troca.
+- [ ] Criar no Admin um plano "Teste interno", **Público** e **Ativo**, com preço `5,00` (o mínimo que o Asaas aceita) e 1 dia de teste. Ele fica público só durante este teste.
 - [ ] Fazer um cadastro real em `/cadastro`:
   - Plano: "Teste interno".
   - Nome da clínica: "Teste interno".
