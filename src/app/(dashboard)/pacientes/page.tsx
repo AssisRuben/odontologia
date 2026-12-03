@@ -12,6 +12,7 @@ import { getInitials, formatPhone } from '@/lib/utils'
 import { aniversariantesDoMes, estadoDaLista, retornosPendentes } from '@/lib/pacientes/listas'
 import type { Patient } from '@/types'
 import { FormCadastroPaciente } from '@/components/paciente/FormCadastroPaciente'
+import { contemTexto } from '@/lib/busca/texto'
 
 const AVATAR_COLORS = ['#3B82F6','#10B981','#F59E0B','#EF4444','#8B5CF6','#06B6D4','#84CC16','#F97316','#EC4899','#6366F1']
 function getAvatarColor(name: string) {
@@ -102,7 +103,7 @@ export default function PacientesPage() {
     : activeTab === 'retornos' ? retornos.map((r) => r.paciente)
     : patients
   const filtered = !q ? base : base.filter((p) =>
-    p.name.toLowerCase().includes(q) || p.phone?.includes(q) || p.cpf?.includes(q))
+    contemTexto(p.name, q) || p.phone?.includes(q) || p.cpf?.includes(q))
   const aniversarianteIds = new Set(aniversariantes.map((p) => p.id))
   const carregandoLista = loading || (activeTab === 'retornos' && !consultas && !erroConsultas)
   const estadoLista = estadoDaLista({

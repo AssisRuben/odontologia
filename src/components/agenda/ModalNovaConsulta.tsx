@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client'
 import { ClockPicker } from './ClockPicker'
 import { quartosDaHora } from '@/lib/agenda/quartos'
 import { somarMinutos, minutosEntre, minutosAteMeiaNoite } from '@/lib/agenda/duracao'
+import { contemTexto } from '@/lib/busca/texto'
 import { CampoDuracao } from './CampoDuracao'
 import { FormCadastroPaciente } from '@/components/paciente/FormCadastroPaciente'
 import type { Patient, Professional, InsurancePlan } from '@/types'
@@ -164,7 +165,7 @@ export function ModalNovaConsulta({
   }
 
   const filteredPatients = patients.filter((p) =>
-    p.name.toLowerCase().includes(patientSearch.toLowerCase())
+    contemTexto(p.name, patientSearch)
   )
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {

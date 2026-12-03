@@ -9,7 +9,7 @@ A ficha do paciente reúne tudo sobre ele: dados de contato, convênio, anamnese
 3. Preencha **Nome completo** (obrigatório) e o que tiver: dados pessoais (CPF, nascimento, gênero, convênio e carteirinha), contato (telefone, WhatsApp, e-mail), endereço e responsável financeiro. São os mesmos campos de **Editar paciente**, então dá para completar depois.
 4. Clique em **Cadastrar**.
 
-Para achar um paciente, digite nome, telefone ou CPF na busca da lista, ou use **Buscar paciente** no alto de qualquer tela (veja [Acesso ao sistema](#acesso)).
+Para achar um paciente, digite nome, telefone ou CPF na busca da lista, ou use **Buscar paciente** no alto de qualquer tela (veja [Acesso ao sistema](#acesso)). Não precisa acertar os acentos: "joao" acha "João".
 
 ![Lista de pacientes](/ajuda/img/pacientes-lista.png)
 
