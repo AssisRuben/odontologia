@@ -5,6 +5,8 @@ import { format, parseISO } from 'date-fns'
 import { X, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { ClockPicker } from './ClockPicker'
+import { CampoDuracao } from './CampoDuracao'
+import { somarMinutos, minutosEntre } from '@/lib/agenda/duracao'
 import type { Appointment, Professional } from '@/types'
 import { lerSituacao, opcoesSituacao, valorDaSituacao, type ValorSituacao } from '@/lib/agenda/situacao'
 
@@ -49,6 +51,8 @@ export function ModalEditarConsulta({
   const [error, setError]         = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [activePicker, setActivePicker] = useState<'start' | 'end' | null>(null)
+  // Duração escolhida: mudar o início mantém essa duração (sem escolha, o fim não muda, como antes).
+  const [duracaoEscolhida, setDuracaoEscolhida] = useState<number | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -56,6 +60,7 @@ export function ModalEditarConsulta({
     setDate(localDate(apt.start_time))
     setStartTime(localTime(apt.start_time))
     setEndTime(localTime(apt.end_time))
+    setDuracaoEscolhida(null)
     setProcedure(apt.procedure || '')
     setNotes(apt.notes || '')
     setSituacao(valorDaSituacao(apt.status, apt.cancelled_by))
@@ -111,7 +116,15 @@ export function ModalEditarConsulta({
         {activePicker && (
           <ClockPicker
             value={activePicker === 'start' ? startTime : endTime}
-            onChange={(v) => { activePicker === 'start' ? setStartTime(v) : setEndTime(v) }}
+            onChange={(v) => {
+              if (activePicker === 'start') {
+                setStartTime(v)
+                if (duracaoEscolhida) setEndTime(somarMinutos(v, duracaoEscolhida))
+              } else {
+                setEndTime(v)
+                setDuracaoEscolhida(null)
+              }
+            }}
             onClose={() => setActivePicker(null)}
           />
         )}
@@ -157,7 +170,7 @@ export function ModalEditarConsulta({
           </div>
 
           {/* Data e horários */}
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))] gap-3">
             <div>
               <label className="block text-sm font-medium text-tinta mb-1">Data</label>
               <input
@@ -175,6 +188,13 @@ export function ModalEditarConsulta({
                 {startTime}
               </button>
             </div>
+            <CampoDuracao
+              minutos={minutosEntre(startTime, endTime)}
+              onChange={(d) => {
+                setDuracaoEscolhida(d)
+                setEndTime(somarMinutos(startTime, d))
+              }}
+            />
             <div>
               <label className="block text-sm font-medium text-tinta mb-1">Fim</label>
               <button

@@ -6,6 +6,8 @@ import { X, CheckCircle2, Phone } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { ClockPicker } from './ClockPicker'
 import { quartosDaHora } from '@/lib/agenda/quartos'
+import { somarMinutos, minutosEntre } from '@/lib/agenda/duracao'
+import { CampoDuracao } from './CampoDuracao'
 import type { Patient, Professional, InsurancePlan } from '@/types'
 import { formatPhone } from '@/lib/utils'
 
@@ -41,9 +43,7 @@ const statusOptions = [
 ]
 
 function calcEndTime(start: string): string {
-  const [h, m] = start.split(':').map(Number)
-  const total = h * 60 + m + 30
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+  return somarMinutos(start, 30)
 }
 
 export function ModalNovaConsulta({
@@ -75,6 +75,8 @@ export function ModalNovaConsulta({
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
   const [activePicker, setActivePicker] = useState<'start' | 'end' | null>(null)
+  // Duração escolhida pela dentista: mudar o início mantém essa duração (sem escolha, fim = início + 30).
+  const [duracaoEscolhida, setDuracaoEscolhida] = useState<number | null>(null)
 
   // Reseta o formulário sempre que o modal abre
   useEffect(() => {
@@ -96,10 +98,16 @@ export function ModalNovaConsulta({
       setError('')
       setSuccess(false)
       setActivePicker(null)
+      setDuracaoEscolhida(null)
     }
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!open) return null
+
+  function mudarInicio(v: string) {
+    setStartTime(v)
+    setEndTime(duracaoEscolhida ? somarMinutos(v, duracaoEscolhida) : calcEndTime(v))
+  }
 
   const filteredPatients = patients.filter((p) =>
     p.name.toLowerCase().includes(patientSearch.toLowerCase())
@@ -189,10 +197,10 @@ export function ModalNovaConsulta({
             value={activePicker === 'start' ? startTime : endTime}
             onChange={(v) => {
               if (activePicker === 'start') {
-                setStartTime(v)
-                setEndTime(calcEndTime(v))
+                mudarInicio(v)
               } else {
                 setEndTime(v)
+                setDuracaoEscolhida(null)
               }
             }}
             onClose={() => setActivePicker(null)}
@@ -276,7 +284,7 @@ export function ModalNovaConsulta({
           </div>
 
           {/* Data e horários */}
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))] gap-3">
             <div>
               <label className="block text-sm font-medium text-tinta mb-1">Data</label>
               <input
@@ -297,6 +305,13 @@ export function ModalNovaConsulta({
                 {startTime}
               </button>
             </div>
+            <CampoDuracao
+              minutos={minutosEntre(startTime, endTime)}
+              onChange={(d) => {
+                setDuracaoEscolhida(d)
+                setEndTime(somarMinutos(startTime, d))
+              }}
+            />
             <div>
               <label className="block text-sm font-medium text-tinta mb-1">Fim</label>
               <button
@@ -316,10 +331,7 @@ export function ModalNovaConsulta({
                 key={q}
                 type="button"
                 aria-pressed={q === startTime}
-                onClick={() => {
-                  setStartTime(q)
-                  setEndTime(calcEndTime(q))
-                }}
+                onClick={() => mudarInicio(q)}
                 className={`h-9 rounded-lg border text-sm tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-petroleo ${
                   q === startTime
                     ? 'bg-petroleo border-petroleo text-white font-semibold'
