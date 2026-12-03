@@ -13,6 +13,7 @@ import type { Appointment } from '@/types'
 import { APPOINTMENT_STATUS_COLORS, APPOINTMENT_STATUS_SOFT } from '@/types'
 import { nomeExibicao } from '@/lib/agenda/nome'
 import { faixaAgenda } from '@/lib/agenda/faixa'
+import { quartoNaLinha } from '@/lib/agenda/quartos'
 import type { WhatsAppIndicator } from './useWhatsAppStatus'
 
 interface CalendarioAgendaProps {
@@ -22,6 +23,8 @@ interface CalendarioAgendaProps {
   indicators?: Map<string, WhatsAppIndicator>
   onDateClick: (date: Date, hour: string) => void
   onEventClick: (appointment: Appointment, rect: DOMRect) => void
+  /** Mostra o retângulo de 15 min ao passar o mouse (só para quem pode marcar consultas). */
+  podeMarcar: boolean
 }
 
 // Fora do componente de propósito: uma lista nova a cada render faz o FullCalendar
@@ -37,6 +40,7 @@ export function CalendarioAgenda({
   indicators,
   onDateClick,
   onEventClick,
+  podeMarcar,
 }: CalendarioAgendaProps) {
   const calendarRef = useRef<FullCalendar>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -60,6 +64,46 @@ export function CalendarioAgenda({
     return () => observer.disconnect()
   }, [])
 
+  // Retângulo de 15 min sob o mouse (só computador com mouse). Mexe direto no DOM, sem
+  // estado do React a cada movimento; fica no contêiner, por cima da grade, sem receber cliques.
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || !podeMarcar || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
+    const ret = document.createElement('div')
+    ret.className = 'ev-quarto'
+    ret.setAttribute('aria-hidden', 'true')
+    const esconder = () => ret.remove()
+    const mover = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('.fc-event')) return esconder()
+      // Dia e linha pela posição do mouse (por cima da grade ficam as linhas, não as colunas).
+      const dentro = (r: DOMRect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom
+      const coluna = Array.from(el.querySelectorAll<HTMLElement>('td.fc-timegrid-col.fc-day')).find((td) =>
+        dentro(td.getBoundingClientRect(), e.clientX, e.clientY))
+      const linha = Array.from(el.querySelectorAll<HTMLElement>('td.fc-timegrid-slot-lane[data-time]')).find((td) =>
+        dentro(td.getBoundingClientRect(), e.clientX, e.clientY))
+      if (!coluna || !linha?.dataset.time) return esconder()
+      const base = el.getBoundingClientRect()
+      const col = coluna.getBoundingClientRect()
+      const lr = linha.getBoundingClientRect()
+      const q = quartoNaLinha(e.clientY - base.top, { top: lr.top - base.top, height: lr.height, inicio: linha.dataset.time })
+      ret.style.top = `${q.top}px`
+      ret.style.height = `${q.height}px`
+      ret.style.left = `${col.left - base.left + 1}px`
+      ret.style.width = `${col.width - 4}px`
+      ret.textContent = q.hora
+      if (!ret.isConnected) el.appendChild(ret)
+    }
+    el.addEventListener('mousemove', mover)
+    el.addEventListener('mouseleave', esconder)
+    el.addEventListener('scroll', esconder, true)
+    return () => {
+      el.removeEventListener('mousemove', mover)
+      el.removeEventListener('mouseleave', esconder)
+      el.removeEventListener('scroll', esconder, true)
+      ret.remove()
+    }
+  }, [podeMarcar])
+
   // 7h às 21h, esticando para mostrar consultas fora disso (strings: não recriam a semana à toa).
   const faixa = faixaAgenda(appointments)
 
@@ -80,7 +124,7 @@ export function CalendarioAgenda({
   })
 
   return (
-    <div ref={containerRef} className="h-full fc-dental">
+    <div ref={containerRef} className="relative h-full fc-dental">
       <FullCalendar
         ref={calendarRef}
         plugins={[timeGridPlugin, dayGridPlugin, interactionPlugin]}
@@ -94,6 +138,7 @@ export function CalendarioAgenda({
         slotLabelFormat={FORMATO_HORARIO}
         allDaySlot={false}
         slotDuration="00:30:00"
+        snapDuration="00:15:00"
         height="100%"
         nowIndicator={true}
         editable={false}
