@@ -192,6 +192,7 @@ describe('PATCH /api/admin/clinicas/[id]', () => {
       atualizarAssinatura: metodo('atualizarAssinatura'),
       removerAssinatura: metodo('removerAssinatura'),
       atualizarVencimentoCobranca: metodo('atualizarVencimentoCobranca'),
+      atualizarValorCobranca: metodo('atualizarValorCobranca'),
       cobrancasDaAssinatura: metodo('cobrancasDaAssinatura', cobrancas),
     }
     return chamadas
@@ -309,8 +310,20 @@ describe('PATCH /api/admin/clinicas/[id]', () => {
       const f = monta(comAssinatura, { id: PID, name: 'Pro', active: true, price_cents: 19990 })
       const chamadas = asaas()
       expect((await patch({ acao: 'plano', planoId: PID })).status).toBe(200)
-      expect(chamadas).toEqual([['atualizarAssinatura', 'sub_1', { valorCentavos: 19990 }]])
+      expect(chamadas).toEqual([['atualizarAssinatura', 'sub_1', { valorCentavos: 19990 }], ['cobrancasDaAssinatura', 'sub_1']])
       expect(estado.ordem.indexOf('asaas.atualizarAssinatura')).toBeLessThan(estado.ordem.indexOf('clinics.update'))
+      expect(updates(f)).toEqual([{ plan_id: PID }])
+    })
+    it('plano em teste com a 1ª fatura já gerada: a fatura passa ao preço novo no Asaas e no banco antes do plano', async () => {
+      const f = monta({ ...comAssinatura, status: 'em_teste' }, { id: PID, name: 'Pro', active: true, price_cents: 19990 })
+      const chamadas = asaas({}, [{
+        asaasId: 'pay_1', vencimento: '2026-12-05', valorCentavos: 9990, status: 'PENDING', link: null, pagaEm: null, excluida: false,
+      }])
+      expect((await patch({ acao: 'plano', planoId: PID })).status).toBe(200)
+      expect(chamadas).toContainEqual(['atualizarValorCobranca', 'pay_1', 19990])
+      const up = grava(f.queries, 'subscription_payments', 'upsert')
+      expect(fn(up[0], 'upsert')).toEqual([expect.objectContaining({ asaas_payment_id: 'pay_1', value_cents: 19990 })])
+      expect(estado.ordem.indexOf('subscription_payments.upsert')).toBeLessThan(estado.ordem.indexOf('clinics.update'))
       expect(updates(f)).toEqual([{ plan_id: PID }])
     })
     it('plano: erro do Asaas → 502 e o plano não muda', async () => {
