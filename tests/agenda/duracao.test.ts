@@ -42,6 +42,11 @@ describe('opcoesDuracao', () => {
     expect(opcoesDuracao(70)).toEqual([15, 30, 45, 60, 70, 75, 90, 120, 150, 180])
   })
 
+  it('com limite, tira as durações que passariam da meia-noite (mas mantém a atual)', () => {
+    expect(opcoesDuracao(30, 120)).toEqual([15, 30, 45, 60, 75, 90, 120])
+    expect(opcoesDuracao(150, 90)).toEqual([15, 30, 45, 60, 75, 90, 150])
+  })
+
   it('duração 0 não entra na lista', () => {
     expect(opcoesDuracao(0)).toEqual([15, 30, 45, 60, 75, 90, 120, 150, 180])
   })

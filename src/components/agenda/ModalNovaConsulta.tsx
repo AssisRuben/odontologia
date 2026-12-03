@@ -6,7 +6,7 @@ import { X, CheckCircle2, Phone, UserPlus } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { ClockPicker } from './ClockPicker'
 import { quartosDaHora } from '@/lib/agenda/quartos'
-import { somarMinutos, minutosEntre } from '@/lib/agenda/duracao'
+import { somarMinutos, minutosEntre, minutosAteMeiaNoite } from '@/lib/agenda/duracao'
 import { CampoDuracao } from './CampoDuracao'
 import { FormCadastroPaciente } from '@/components/paciente/FormCadastroPaciente'
 import type { Patient, Professional, InsurancePlan } from '@/types'
@@ -119,10 +119,11 @@ export function ModalNovaConsulta({
       setCadastroCompleto(false)
       // Cursor no Paciente, só no computador (no celular o teclado cobriria a janela)
       // e sem abrir a lista: ela abre ao digitar ou clicar.
-      if (!paciente && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      if (!initialPatientId && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
         requestAnimationFrame(() => {
           focoAutomatico.current = true
           campoPaciente.current?.focus()
+          focoAutomatico.current = false
         })
       }
     }
@@ -155,7 +156,7 @@ export function ModalNovaConsulta({
     escolherPacienteNovo(data as Patient)
   }
 
-  const mostrarAtalhoNovo = podeCadastrarPaciente && patientSearch.trim().length >= 2
+  const mostrarAtalhoNovo = podeCadastrarPaciente && !initialPatientId && patientSearch.trim().length >= 2
 
   function mudarInicio(v: string) {
     setStartTime(v)
@@ -274,7 +275,7 @@ export function ModalNovaConsulta({
           <div className="relative">
             <div className="flex items-baseline justify-between mb-1">
               <label htmlFor="campo-paciente" className="block text-sm font-medium text-tinta">Paciente *</label>
-              {podeCadastrarPaciente && (
+              {podeCadastrarPaciente && !initialPatientId && !selectedPatient && (
                 <button
                   type="button"
                   onClick={() => setCadastroCompleto(true)}
@@ -293,6 +294,8 @@ export function ModalNovaConsulta({
                 setPatientSearch(e.target.value)
                 setSelectedPatient(null)
                 setShowPatientList(true)
+                setRapido(null)
+                setErroRapido('')
               }}
               onFocus={() => {
                 if (focoAutomatico.current) { focoAutomatico.current = false; return }
@@ -353,6 +356,7 @@ export function ModalNovaConsulta({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     aria-label="Nome do paciente novo"
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); cadastrarRapido() } }}
                     value={rapido.nome}
                     onChange={(e) => setRapido({ ...rapido, nome: e.target.value })}
                     placeholder="Nome completo"
@@ -360,6 +364,7 @@ export function ModalNovaConsulta({
                   />
                   <input
                     aria-label="Telefone do paciente novo"
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); cadastrarRapido() } }}
                     type="tel"
                     inputMode="tel"
                     value={rapido.telefone}
@@ -443,6 +448,7 @@ export function ModalNovaConsulta({
             </div>
             <CampoDuracao
               minutos={minutosEntre(startTime, endTime)}
+              maximo={minutosAteMeiaNoite(startTime)}
               onChange={(d) => {
                 setDuracaoEscolhida(d)
                 setEndTime(somarMinutos(startTime, d))
