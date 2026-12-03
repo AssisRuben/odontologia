@@ -3,7 +3,7 @@ import { toCents } from '@/lib/payments/money'
 
 export type TratamentoHoje = Pick<
   Treatment,
-  'id' | 'procedure' | 'value' | 'insurance_plan_id' | 'status' | 'completed_at'
+  'id' | 'procedure' | 'value' | 'insurance_plan_id' | 'insurance_procedure_id' | 'status' | 'completed_at'
 >
 
 const naoValido = (p: Payment) => p.status === 'cancelled' || p.status === 'refunded'
