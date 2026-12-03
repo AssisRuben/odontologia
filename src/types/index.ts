@@ -389,15 +389,19 @@ export const APPOINTMENT_STATUS_COLORS: Record<AppointmentStatus, string> = {
   no_show: '#B4531A',
 }
 
-/** Fundo suave + texto de cada status, para os blocos da agenda. */
+/**
+ * Fundo + texto de cada status, para os blocos da agenda. Os tons variam também em
+ * claro/escuro (não só na cor), para continuarem distintos em monitor de imagem fraca:
+ * Confirmado é o único escuro; Concluído e Cancelado, os mais claros.
+ */
 export const APPOINTMENT_STATUS_SOFT: Record<AppointmentStatus, { bg: string; fg: string }> = {
-  scheduled: { bg: '#FFF1CF', fg: '#6A4A0C' },
-  confirmed: { bg: '#DDEBF0', fg: '#173B47' },
-  waiting: { bg: '#E8E2FA', fg: '#43348A' },
-  in_progress: { bg: '#D6EFE0', fg: '#175536' },
-  completed: { bg: '#EEF0F1', fg: '#56656B' },
-  cancelled: { bg: '#FBDCDC', fg: '#A11D1D' },
-  no_show: { bg: '#FDE4D2', fg: '#8A3B0A' },
+  scheduled: { bg: '#FFDB70', fg: '#4D3300' },
+  confirmed: { bg: '#1F5A6B', fg: '#FFFFFF' },
+  waiting: { bg: '#A893F7', fg: '#1E1450' },
+  in_progress: { bg: '#8FDBAE', fg: '#0B3D22' },
+  completed: { bg: '#E6E9EA', fg: '#4B5A60' },
+  cancelled: { bg: '#FFE4E4', fg: '#9C1717' },
+  no_show: { bg: '#F59A5A', fg: '#421800' },
 }
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
