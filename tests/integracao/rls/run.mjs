@@ -942,6 +942,14 @@ await cenario('Excluir paciente sem histórico (banco novo + arquivo 2x)', async
   confere('cargo sem escrita em Pacientes: sem_permissao', r5?.ok === false && r5.motivo === 'sem_permissao' && await existe(outro), r5)
   const r6 = await excluir(donoB, outro)
   confere('dono de outra clínica: nao_encontrado, nada apagado', r6?.ok === false && r6.motivo === 'nao_encontrado' && await existe(outro), r6)
+  const importado = await paciente('Importado do Codental')
+  await db.query(`INSERT INTO import_links (clinic_id, source, entity, source_id, target_id) VALUES ($1, 'codental', 'paciente', '123', $2)`, [clA, importado])
+  const r8 = await excluir(donoA, importado)
+  confere('paciente importado (vínculo de importação) não é excluído', r8?.motivo === 'tem_historico' && JSON.stringify(r8.tabelas) === '["import_links"]' && await existe(importado), r8)
+  for (const [nome, uid] of [['Dono A', donoA], ['Recepcionista', recep]]) {
+    const r = await como(db, uid, () => db.query('DELETE FROM patients WHERE id = $1', [comConsulta]))
+    confere(`${nome} não apaga paciente direto na tabela (0 linhas)`, r.affectedRows === 0 && await existe(comConsulta), r.affectedRows)
+  }
   const r7 = await excluir(donoA, '00000000-0000-0000-0000-000000000000')
   confere('paciente inexistente: nao_encontrado', r7?.motivo === 'nao_encontrado', r7)
   await db.exec('SET ROLE anon')

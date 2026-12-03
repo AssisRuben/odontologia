@@ -37,6 +37,18 @@ describe.each([ARQUIVO, 'schema.sql'])('%s: excluir paciente', (file) => {
   })
 })
 
+it('o arquivo novo tira a permissão de apagar paciente direto na tabela', () => {
+  expect(read(ARQUIVO)).toContain('DROP POLICY IF EXISTS "patients_apagar" ON patients;')
+})
+
+it('o schema.sql não cria mais a permissão de apagar paciente direto', () => {
+  expect(read('schema.sql')).not.toContain('CREATE POLICY "patients_apagar"')
+})
+
+it('o vínculo de importação também conta como histórico', () => {
+  expect(funcao(read(ARQUIVO), 'excluir_paciente')).toContain("entity = 'paciente'")
+})
+
 it('a função é idêntica no arquivo novo e no schema.sql', () => {
   expect(funcao(read('schema.sql'), 'excluir_paciente')).toBe(funcao(read(ARQUIVO), 'excluir_paciente'))
 })
