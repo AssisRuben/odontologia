@@ -957,5 +957,48 @@ await cenario('Excluir paciente sem histórico (banco novo + arquivo 2x)', async
   await db.exec('RESET ROLE')
 })
 
+await cenario('Excluir paciente no banco sem cargos (produção hoje) e depois das etapas de cargos', async () => {
+  const db = await novoBanco(SCHEMA_ANTIGO)
+  await rodar(db, EXCLUIR)
+  await rodar(db, EXCLUIR)
+  const a = await novoLogin(db, 'exc-antigo-a@exemplo.test', { clinic_name: 'Clínica A' })
+  const bUid = await novoLogin(db, 'exc-antigo-b@exemplo.test', { clinic_name: 'Clínica B' })
+  const clA = await valor(db, 'SELECT clinic_id FROM professionals WHERE user_id = $1', [a])
+  const prof = await valor(db, 'SELECT id FROM professionals WHERE user_id = $1', [a])
+  const paciente = (nome) => valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, $2) RETURNING id`, [clA, nome])
+  const excluir = (uid, id) => como(db, uid, () => valor(db, 'SELECT public.excluir_paciente($1)', [id]))
+  const existe = async (id) => (await valor(db, 'SELECT count(*)::int FROM patients WHERE id = $1', [id])) === 1
+
+  const vazio = await paciente('Vazio')
+  const r1 = await excluir(a, vazio)
+  confere('sem cargos: membro da clínica exclui paciente vazio', r1?.ok === true && !(await existe(vazio)), r1)
+  const comConsulta = await paciente('Com consulta')
+  await db.query(`INSERT INTO appointments (clinic_id, patient_id, professional_id, start_time, end_time) VALUES ($1, $2, $3, now(), now() + interval '1 hour')`, [clA, comConsulta, prof])
+  const r2 = await excluir(a, comConsulta)
+  confere('sem cargos: paciente com consulta é bloqueado', r2?.motivo === 'tem_historico' && JSON.stringify(r2.tabelas) === '["appointments"]' && await existe(comConsulta), r2)
+  const r3 = await excluir(bUid, comConsulta)
+  confere('sem cargos: outra clínica recebe nao_encontrado', r3?.motivo === 'nao_encontrado' && await existe(comConsulta), r3)
+  const del = await como(db, a, () => db.query('DELETE FROM patients WHERE id = $1', [comConsulta]))
+  confere('sem cargos: apagar direto na tabela não apaga (0 linhas)', del.affectedRows === 0 && await existe(comConsulta), del.affectedRows)
+  await como(db, a, async () => {
+    const id = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Novo') RETURNING id`, [clA])
+    const up = await db.query(`UPDATE patients SET name = 'Novo 2' WHERE id = $1`, [id])
+    const n = await valor(db, 'SELECT count(*)::int FROM patients')
+    confere('sem cargos: membro continua lendo, cadastrando e alterando pacientes', up.affectedRows === 1 && n === 2, { up: up.affectedRows, n })
+  })
+  confere('sem cargos: outra clínica não lê os pacientes', (await como(db, bUid, () => valor(db, 'SELECT count(*)::int FROM patients'))) === 0)
+
+  // Liberação futura: etapas de cargos por cima e o arquivo de exclusão de novo.
+  await rodar(db, MIGRACAO)
+  await rodar(db, PLANOS)
+  await rodar(db, CADASTRO)
+  await rodar(db, EXCLUIR)
+  confere('depois das etapas + exclusão de novo: sem policy de apagar paciente',
+    (await valor(db, `SELECT count(*)::int FROM pg_policies WHERE tablename = 'patients' AND cmd IN ('DELETE','ALL')`)) === 0)
+  const vazio2 = await paciente('Vazio 2')
+  const r4 = await excluir(a, vazio2)
+  confere('depois das etapas: Dono migrado exclui paciente vazio', r4?.ok === true && !(await existe(vazio2)), r4)
+}, { precisaAntigo: true })
+
 console.log(`\n${ok} ok, ${falhas} falha(s)${SCHEMA_ANTIGO === null ? ' (cenários do banco antigo pulados)' : ''}`)
 process.exit(falhas ? 1 : 0)
