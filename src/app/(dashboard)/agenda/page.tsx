@@ -592,6 +592,8 @@ function AgendaConteudo() {
           professionals={professionals}
           patients={patients}
           insurancePlans={insurancePlans}
+          podeCadastrarPaciente
+          onPacienteCriado={(novo) => setPatients((ps) => [...ps, novo].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')))}
         />
       )}
 
