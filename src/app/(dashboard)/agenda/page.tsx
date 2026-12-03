@@ -190,6 +190,7 @@ function AgendaConteudo() {
   const [erroFluxo, setErroFluxo] = useState('')
 
   const [reloadKey, setReloadKey] = useState(0)
+  const [marcasKey, setMarcasKey] = useState(0)
   const recarregar = useCallback(() => setReloadKey((k) => k + 1), [])
   const mostrarDesfazer = useCallback((acao: AcaoFluxo, antes: Appointment) => {
     setAviso({ id: Date.now(), acao, antes })
@@ -382,14 +383,32 @@ function AgendaConteudo() {
   const emAtendimento = emAtendimentoHoje(appointments, hojeYmd, clinicTz, selectedProfessional?.id)
   const naSaidaLista = naSaidaHoje(appointments, hojeYmd, clinicTz, selectedProfessional?.id)
   const idsVisiveis = visibleAppointments.map((a) => a.id)
-  const pagamentos = usePagamentosDasConsultas(idsVisiveis, verFinanceiro, hojeYmd, reloadKey)
+  const pagamentos = usePagamentosDasConsultas(idsVisiveis, verFinanceiro, hojeYmd, reloadKey + marcasKey)
 
-  // Sem tempo real: ao voltar para a aba, recarrega as consultas.
+  // Sem tempo real: ao voltar para a aba (depois de 30 s ou mais fora), atualiza só as consultas e as marcas
+  // de pagamento, sem remontar a agenda (a rolagem fica) e sem baixar os cadastros de novo.
+  const janelaRef = useRef(janela)
+  janelaRef.current = janela
   useEffect(() => {
-    const aoVoltar = () => { if (document.visibilityState === 'visible') recarregar() }
-    document.addEventListener('visibilitychange', aoVoltar)
-    return () => document.removeEventListener('visibilitychange', aoVoltar)
-  }, [recarregar])
+    if (!clinicId) return
+    let saiuEm: number | null = null
+    let ativo = true
+    const aoMudar = () => {
+      if (document.visibilityState === 'hidden') { saiuEm = Date.now(); return }
+      if (saiuEm == null || Date.now() - saiuEm < 30_000) return
+      saiuEm = null
+      carregarConsultas(clinicId, janelaRef.current).then(
+        (lista) => {
+          if (!ativo) return
+          setAgendaState(prev => ({ appointments: lista, version: prev.version }))
+          setMarcasKey((k) => k + 1)
+        },
+        (e) => console.error('[agenda] erro ao atualizar consultas ao voltar para a aba:', e),
+      )
+    }
+    document.addEventListener('visibilitychange', aoMudar)
+    return () => { ativo = false; document.removeEventListener('visibilitychange', aoMudar) }
+  }, [clinicId])
   // Falta confirmar: consultas de hoje ainda "Agendadas" e que não passaram.
   const aConfirmar = aConfirmarHoje(appointments, hojeYmd, clinicTz, agora, selectedProfessional?.id)
 
