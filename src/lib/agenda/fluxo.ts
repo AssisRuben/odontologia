@@ -75,3 +75,11 @@ export function proximoPassoAoFinalizar(o: { temEvolucao: boolean; podeProntuari
   if (o.podeProntuario && !o.temEvolucao) return 'perguntar_evolucao'
   return o.podeFinanceiro ? 'abrir_saida' : 'recarregar'
 }
+
+/** Link "?finalizar=<id>" (vindo do prontuário): só finaliza consulta em atendimento; na saída, abre a saída; senão nada. */
+export function acaoDoParametroFinalizar(
+  apt: Pick<Appointment, 'status' | 'finished_at' | 'checked_out_at'>,
+): 'finalizar' | 'saida' | null {
+  if (acoesDaConsulta(apt).principal === 'finalizar') return 'finalizar'
+  return naSaida(apt) ? 'saida' : null
+}

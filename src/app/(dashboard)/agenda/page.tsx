@@ -21,7 +21,7 @@ import { ModalSaida } from '@/components/atendimento/ModalSaida'
 import { AvisoDesfazer } from '@/components/atendimento/AvisoDesfazer'
 import { useWhatsAppStatus, formatNoticeTime } from '@/components/agenda/useWhatsAppStatus'
 import { aConfirmarHoje, aguardandoHoje } from '@/lib/agenda/aguardando'
-import { patchAoFinalizar, patchDaAcao, patchDesfazer, proximoPassoAoFinalizar, type AcaoFluxo } from '@/lib/agenda/fluxo'
+import { acaoDoParametroFinalizar, patchAoFinalizar, patchDaAcao, patchDesfazer, proximoPassoAoFinalizar, type AcaoFluxo } from '@/lib/agenda/fluxo'
 import { formatHora, todayYmd } from '@/lib/messaging/time'
 import type { Appointment, Professional, Patient, InsurancePlan } from '@/types'
 import { cn } from '@/lib/utils'
@@ -259,7 +259,7 @@ function AgendaConteudo() {
     if (await gravarConsulta(a.antes.id, patchDesfazer(a.acao, a.antes))) recarregar()
   }
 
-  // ?finalizar=<id> (vindo do prontuário): roda o Finalizar uma vez e tira o parâmetro da URL.
+  // ?finalizar=<id> (vindo do prontuário): uma vez por id, tira o parâmetro da URL e, conforme a situação, finaliza ou abre a saída.
   const finalizarId = searchParams.get('finalizar')
   const finalizarFeito = useRef<string | null>(null)
   useEffect(() => {
@@ -281,7 +281,13 @@ function AgendaConteudo() {
         setErroFluxo('Não foi possível abrir a consulta para finalizar.')
         return
       }
-      await finalizar(data as Appointment)
+      const apt = data as Appointment
+      const acao = acaoDoParametroFinalizar(apt)
+      if (acao === 'finalizar') await finalizar(apt)
+      else if (acao === 'saida') {
+        if (verFinanceiro) setSaida({ apt, retorno: null })
+        else recarregar()
+      }
     })()
     // finalizar muda a cada render; o ref garante uma execução por id.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   acoesDaConsulta, naSaida, rotuloEtapa, patchDaAcao, patchDesfazer, minutosDesde, corEspera,
-  patchAoFinalizar, proximoPassoAoFinalizar,
+  patchAoFinalizar, proximoPassoAoFinalizar, acaoDoParametroFinalizar,
 } from '@/lib/agenda/fluxo'
 import type { Appointment } from '@/types'
 
@@ -104,5 +104,14 @@ describe('proximoPassoAoFinalizar', () => {
     expect(proximoPassoAoFinalizar({ temEvolucao: false, podeProntuario: false, podeFinanceiro: true })).toBe('abrir_saida')
     expect(proximoPassoAoFinalizar({ temEvolucao: true, podeProntuario: true, podeFinanceiro: false })).toBe('recarregar')
     expect(proximoPassoAoFinalizar({ temEvolucao: false, podeProntuario: false, podeFinanceiro: false })).toBe('recarregar')
+  })
+})
+
+describe('acaoDoParametroFinalizar', () => {
+  it('em atendimento: finaliza; na saída: abre a saída; outras situações: nada', () => {
+    expect(acaoDoParametroFinalizar({ status: 'in_progress', finished_at: null, checked_out_at: null })).toBe('finalizar')
+    expect(acaoDoParametroFinalizar({ status: 'completed', finished_at: f, checked_out_at: null })).toBe('saida')
+    expect(acaoDoParametroFinalizar({ status: 'cancelled', finished_at: null, checked_out_at: null })).toBeNull()
+    expect(acaoDoParametroFinalizar({ status: 'completed', finished_at: f, checked_out_at: f })).toBeNull()
   })
 })
