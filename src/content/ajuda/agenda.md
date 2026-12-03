@@ -17,6 +17,8 @@ A Agenda mostra as consultas da semana ou do dia, de segunda a sábado, das 7h �
 
 ![Agenda da semana](/ajuda/img/agenda-semana.png)
 
+A cor de fundo da consulta mostra o status, e a legenda acima da agenda diz o que cada cor significa. Para ficar fácil de distinguir mesmo em telas com cores fracas, **Agendado** (ainda sem confirmação) tem contorno tracejado, **Confirmado** é o único bloco escuro, e **Cancelado** aparece listrado e com o nome riscado. A faixa colorida à esquerda da consulta é a cor do profissional.
+
 Os ícones no canto da consulta mostram como ela está:
 
 | Ícone | Significa |
@@ -31,11 +33,11 @@ Passe o mouse sobre o ícone para ver o nome dele.
 
 ## Marcar uma consulta
 
-1. Clique em **Nova consulta** no alto da tela, ou clique direto no horário vazio da agenda (assim a data e o horário já vêm preenchidos).
+1. Clique em **Nova consulta** no alto da tela, ou clique direto no horário vazio da agenda (assim a data e o horário já vêm preenchidos). No computador, ao passar o mouse pela agenda aparece um retângulo com o horário, de 15 em 15 minutos (08:00, 08:15, 08:30, 08:45): clique nele para começar a consulta nesse horário.
 2. Em **Paciente**, digite o nome e escolha o paciente na lista.
 3. Escolha o **Profissional**.
 4. Em **Convênio**, deixe **Particular** ou escolha o convênio. Se você trocar o convênio aqui, o cadastro do paciente também é atualizado.
-5. Confira a **Data**, o **Início** e o **Fim**, e se quiser preencha o **Procedimento** (ex.: Limpeza).
+5. Confira a **Data**, o **Início** e o **Fim**. Os botões abaixo do horário (ex.: 08:00, 08:15, 08:30, 08:45) mudam o início de 15 em 15 minutos, e o fim fica 30 minutos depois; é o jeito mais rápido no celular. Depois, se quiser, preencha o **Procedimento** (ex.: Limpeza).
 6. Em **Status**, deixe **Agendado** ou escolha **Confirmado** ou **Aguardando**. Use **Observações** para qualquer informação extra.
 7. Clique em **Salvar consulta**. Aparece "Consulta agendada!".
 

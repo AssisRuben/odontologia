@@ -5,6 +5,7 @@ import { format } from 'date-fns'
 import { X, CheckCircle2, Phone } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { ClockPicker } from './ClockPicker'
+import { quartosDaHora } from '@/lib/agenda/quartos'
 import type { Patient, Professional, InsurancePlan } from '@/types'
 import { formatPhone } from '@/lib/utils'
 
@@ -306,6 +307,28 @@ export function ModalNovaConsulta({
                 {endTime}
               </button>
             </div>
+          </div>
+
+          {/* Atalhos de 15 em 15 min na hora do início (no celular, evita abrir o relógio) */}
+          <div role="group" aria-label="Começar às" className="grid grid-cols-4 gap-2 -mt-1">
+            {quartosDaHora(startTime).map((q) => (
+              <button
+                key={q}
+                type="button"
+                aria-pressed={q === startTime}
+                onClick={() => {
+                  setStartTime(q)
+                  setEndTime(calcEndTime(q))
+                }}
+                className={`h-9 rounded-lg border text-sm tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-petroleo ${
+                  q === startTime
+                    ? 'bg-petroleo border-petroleo text-white font-semibold'
+                    : 'bg-white border-linha text-tinta-2 hover:border-petroleo hover:text-tinta'
+                }`}
+              >
+                {q}
+              </button>
+            ))}
           </div>
 
           {/* Procedimento */}
