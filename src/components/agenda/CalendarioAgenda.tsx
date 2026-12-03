@@ -10,7 +10,7 @@ import { Check, CheckCheck, Clock, MessageCircle } from 'lucide-react'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import type { Appointment } from '@/types'
-import { APPOINTMENT_STATUS_COLORS, APPOINTMENT_STATUS_SOFT } from '@/types'
+import { APPOINTMENT_STATUS_SOFT } from '@/types'
 import { nomeExibicao } from '@/lib/agenda/nome'
 import { faixaAgenda } from '@/lib/agenda/faixa'
 import type { WhatsAppIndicator } from './useWhatsAppStatus'
@@ -63,7 +63,7 @@ export function CalendarioAgenda({
   // 7h às 21h, esticando para mostrar consultas fora disso (strings: não recriam a semana à toa).
   const faixa = faixaAgenda(appointments)
 
-  // Bloco em tom suave do status; a cor do dentista vai na borda esquerda.
+  // Bloco na cor do status; a cor do dentista vai na borda esquerda.
   const events = appointments.map((apt) => {
     const soft = APPOINTMENT_STATUS_SOFT[apt.status] ?? APPOINTMENT_STATUS_SOFT.scheduled
     return {
@@ -201,9 +201,8 @@ export function CalendarioAgenda({
                 {eventInfo.event.title}
               </div>
 
-              {/* horário, com a cor da situação; plano só nos blocos maiores */}
+              {/* horário; plano só nos blocos maiores */}
               <div className="ev-hora" style={{ fontSize: 11, lineHeight: 1.25, opacity: 0.85 }}>
-                <span className="ev-ponto" style={{ backgroundColor: APPOINTMENT_STATUS_COLORS[apt.status] }} aria-hidden="true" />
                 {eventInfo.timeText}
                 {!compact && plano ? `, ${plano}` : ''}
               </div>
