@@ -113,6 +113,7 @@ function AgendaConteudo() {
   const { clinicId, loading: clinicLoading } = useClinicStore()
   const editarAgenda = usePode('agenda', 'write')
   const escreverProntuario = usePode('prontuario', 'write')
+  const cadastrarPaciente = usePode('pacientes', 'write')
   const [view, setView] = useState<'timeGridWeek' | 'timeGridDay'>('timeGridWeek')
 
   // Auto-switch para dia em mobile
@@ -597,6 +598,8 @@ function AgendaConteudo() {
           professionals={professionals}
           patients={patients}
           insurancePlans={insurancePlans}
+          podeCadastrarPaciente={cadastrarPaciente}
+          onPacienteCriado={(novo) => setPatients((ps) => [...ps, novo].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')))}
         />
       )}
 
