@@ -166,7 +166,8 @@ export function CalendarioAgenda({
         }}
         dayHeaderContent={(arg) => (
           <span className="fc-dia">
-            <small>{format(arg.date, 'EEE', { locale: ptBR }).replace('.', '')}</small>
+            <small className="fc-dia-longo">{format(arg.date, 'EEE', { locale: ptBR }).replace('.', '')}</small>
+            <small className="fc-dia-curto">{format(arg.date, 'EEEEEE', { locale: ptBR }).replace('sab', 'sáb')}</small>
             <strong>{format(arg.date, 'd')}</strong>
           </span>
         )}
