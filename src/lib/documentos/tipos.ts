@@ -53,4 +53,5 @@ export interface Cabecalho {
   clinica: { nome: string; endereco: string | null; telefone: string | null }
   dentista: { nome: string; cro: string | null } // cro já formatado
   local: string // "São Paulo, 4 de dezembro de 2026" ou só a data
+  ciente?: string | null // rótulo da linha de Ciente; ausente nos documentos antigos
 }
