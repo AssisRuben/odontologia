@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import { usePode } from '@/lib/acesso/tela'
 import { Plus, X, ChevronDown, ChevronUp, ClipboardList, Wand2, Loader2 } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
@@ -10,6 +11,8 @@ import { BarraVoz } from '@/components/ia/BarraVoz'
 import { useIaStatus } from '@/components/ia/useIaStatus'
 import { mesclarAnamnese, conflitosAnamnese, type IaAnamnese } from '@/lib/ia/anamnese/respostas'
 import { appendText } from '@/lib/ia/texto'
+import { acharModelo, modeloPadrao, estadoOrganizacao } from '@/lib/ia/anamnese/modelo'
+import { useAlvoVoz, type AlvoVoz } from '@/store/vozStore'
 import type { AnamnesisTemplate, AnamnesisQuestion } from '@/types'
 
 interface Anamnese {
@@ -35,6 +38,18 @@ export function TabAnamneses({ patientId, clinicId }: Props) {
   const [loading, setLoading]       = useState(true)
   const [showModal, setShowModal]   = useState(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [modeloInicialId, setModeloInicialId] = useState('')
+  const [modalKey, setModalKey] = useState(0)
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+
+  function abrirModal(modeloFalado?: string | null) {
+    const t = (modeloFalado ? acharModelo(templates, modeloFalado) : null) ?? modeloPadrao(templates)
+    setModeloInicialId(t?.id ?? '')
+    setModalKey(k => k + 1)
+    setShowModal(true)
+  }
 
   async function load() {
     const supabase = createClient()
@@ -49,6 +64,20 @@ export function TabAnamneses({ patientId, clinicId }: Props) {
 
   useEffect(() => { load() }, [patientId]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ?voz=anamnese (assistente Ok Dental): abre o modal e limpa voz/modelo da URL.
+  const vozParam = searchParams.get('voz')
+  const modeloParam = searchParams.get('modelo')
+  useEffect(() => {
+    if (vozParam !== 'anamnese' || loading || !podeEscrever) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    abrirModal(modeloParam)
+    const params = new URLSearchParams(searchParams.toString())
+    params.delete('voz')
+    params.delete('modelo')
+    const qs = params.toString()
+    router.replace(qs ? `${pathname}?${qs}` : pathname)
+  }, [vozParam, modeloParam, loading, podeEscrever]) // eslint-disable-line react-hooks/exhaustive-deps
+
   if (loading) return (
     <div className="flex justify-center py-16">
       <div className="w-7 h-7 border-2 border-petroleo border-t-transparent rounded-full animate-spin" />
@@ -60,7 +89,7 @@ export function TabAnamneses({ patientId, clinicId }: Props) {
       <div className="flex items-center justify-between mb-4">
         <p className="text-sm text-tinta-3">{anamneses.length} anamnese(s) registrada(s)</p>
         {podeEscrever && (
-          <button onClick={() => setShowModal(true)}
+          <button onClick={() => abrirModal()}
             className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors">
             <Plus className="w-4 h-4" /> Nova anamnese
           </button>
@@ -119,6 +148,8 @@ export function TabAnamneses({ patientId, clinicId }: Props) {
 
       {showModal && (
         <ModalNovaAnamnese
+          key={modalKey}
+          modeloInicialId={modeloInicialId}
           patientId={patientId}
           clinicId={clinicId}
           templates={templates}
@@ -142,14 +173,15 @@ interface Respostas {
 
 const RESPOSTAS_VAZIAS: Respostas = { answers: {}, iaIds: [], aiUsed: false }
 
-function ModalNovaAnamnese({ patientId, clinicId, templates, onClose, onSaved }: {
+function ModalNovaAnamnese({ patientId, clinicId, templates, modeloInicialId, onClose, onSaved }: {
   patientId: string
   clinicId: string
   templates: AnamnesisTemplate[]
+  modeloInicialId: string
   onClose: () => void
   onSaved: () => void
 }) {
-  const [selectedTemplateId, setSelectedTemplateId] = useState(templates[0]?.id || '')
+  const [selectedTemplateId, setSelectedTemplateId] = useState(modeloInicialId || modeloPadrao(templates)?.id || '')
   const [respostas, setRespostas] = useState<Respostas>(RESPOSTAS_VAZIAS)
   const { answers, iaIds, aiUsed } = respostas
   const [notes, setNotes] = useState('')
@@ -170,7 +202,24 @@ function ModalNovaAnamnese({ patientId, clinicId, templates, onClose, onSaved }:
     setRespostas(r => ({ ...r, answers: { ...r.answers, [id]: valor }, iaIds: r.iaIds.filter(x => x !== id) }))
   }
 
-  async function handlePreencher() {
+  // Estado mais recente para o assistente de voz (que lê/chama a cada evento).
+  const ditadoRef = useRef(ditado)
+  const notesRef = useRef(notes)
+  const templateIdRef = useRef(selectedTemplateId)
+  const organizadoRef = useRef<{ ditado: string | null; templateId: string | null }>({ ditado: null, templateId: null })
+  useEffect(() => { ditadoRef.current = ditado }, [ditado])
+  useEffect(() => { notesRef.current = notes }, [notes])
+  useEffect(() => { templateIdRef.current = selectedTemplateId }, [selectedTemplateId])
+
+  function trocarModelo(id: string) {
+    setSelectedTemplateId(id)
+    setRespostas(RESPOSTAS_VAZIAS)
+  }
+
+  async function handlePreencher(): Promise<{ ok: boolean; mensagem?: string }> {
+    const falhou = 'Não foi possível organizar agora. Tente de novo.'
+    const ditadoEnviado = ditadoRef.current
+    const templateEnviado = templateIdRef.current
     setErroIa('')
     setPreenchendo(true)
     try {
@@ -181,8 +230,9 @@ function ModalNovaAnamnese({ patientId, clinicId, templates, onClose, onSaved }:
       })
       const j = await res.json().catch(() => ({}))
       if (!res.ok || typeof j.respostas !== 'object' || j.respostas === null) {
-        setErroIa(typeof j.error === 'string' ? j.error : 'Não foi possível organizar agora. Tente de novo.')
-        return
+        const msg = typeof j.error === 'string' ? j.error : falhou
+        setErroIa(msg)
+        return { ok: false, mensagem: msg }
       }
       const ia: IaAnamnese = {
         respostas: j.respostas,
@@ -199,14 +249,17 @@ function ModalNovaAnamnese({ patientId, clinicId, templates, onClose, onSaved }:
       const avisos = conflitosAnamnese(answersRef.current, ia, template?.questions ?? [])
       const extra = [ia.observacoes, ...avisos].filter(Boolean).join('\n') || null
       setNotes(n => mesclarAnamnese({}, n, { respostas: {}, observacoes: extra }).notes)
+      organizadoRef.current = { ditado: ditadoEnviado, templateId: templateEnviado }
+      return { ok: true }
     } catch {
-      setErroIa('Não foi possível organizar agora. Tente de novo.')
+      setErroIa(falhou)
+      return { ok: false, mensagem: falhou }
     } finally {
       setPreenchendo(false)
     }
   }
 
-  async function handleSave() {
+  async function handleSave(): Promise<{ ok: boolean; mensagem?: string }> {
     setSaving(true)
     setErroSalvar('')
     const supabase = createClient()
@@ -220,11 +273,41 @@ function ModalNovaAnamnese({ patientId, clinicId, templates, onClose, onSaved }:
     })
     setSaving(false)
     if (error) {
-      setErroSalvar(`Erro ao salvar: ${error.message}`)
-      return
+      const msg = `Erro ao salvar: ${error.message}`
+      setErroSalvar(msg)
+      return { ok: false, mensagem: msg }
     }
     onSaved()
+    return { ok: true }
   }
+
+  // Alvo de voz: sempre registrado enquanto o modal está aberto; usa refs para refletir o estado mais recente.
+  const respostasRef = useRef(respostas)
+  useEffect(() => { respostasRef.current = respostas }, [respostas])
+  const acoesRef = useRef({ handlePreencher, handleSave, onClose, templates })
+  useEffect(() => { acoesRef.current = { handlePreencher, handleSave, onClose, templates } })
+  const alvo = useMemo<AlvoVoz>(() => ({
+    tipo: 'anamnese',
+    pacienteId: patientId,
+    sujo: () =>
+      ditadoRef.current.trim() !== '' ||
+      notesRef.current.trim() !== '' ||
+      Object.values(respostasRef.current.answers).some(v => v.trim() !== ''),
+    precisaOrganizar: () =>
+      estadoOrganizacao(ditadoRef.current, organizadoRef.current.ditado, templateIdRef.current, organizadoRef.current.templateId).precisaOrganizar,
+    ditar: (t) => { ditadoRef.current = appendText(ditadoRef.current, t); setDitado(ditadoRef.current) },
+    organizar: () => acoesRef.current.handlePreencher(),
+    salvar: () => acoesRef.current.handleSave(),
+    cancelar: () => acoesRef.current.onClose(),
+    trocarModelo: (nome) => {
+      const t = acharModelo(acoesRef.current.templates, nome)
+      if (!t) return false
+      templateIdRef.current = t.id
+      trocarModelo(t.id)
+      return true
+    },
+  }), [patientId])
+  useAlvoVoz(alvo)
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
@@ -242,7 +325,7 @@ function ModalNovaAnamnese({ patientId, clinicId, templates, onClose, onSaved }:
             <div>
               <label className="block text-sm font-medium text-tinta mb-1">Modelo</label>
               <select value={selectedTemplateId} disabled={preenchendo}
-                onChange={e => { setSelectedTemplateId(e.target.value); setRespostas(RESPOSTAS_VAZIAS) }}
+                onChange={e => trocarModelo(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo bg-white disabled:opacity-50">
                 {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>

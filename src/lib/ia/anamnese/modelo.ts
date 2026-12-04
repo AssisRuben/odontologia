@@ -21,3 +21,15 @@ export function acharModelo<T extends { name: string }>(templates: T[], falado: 
   })
   return achados.sort((a, b) => a.name.length - b.name.length)[0] ?? null
 }
+
+/** Precisa (re)organizar: há ditado e ele nunca foi organizado, ou ditado/modelo mudou desde a última organização. */
+export function estadoOrganizacao(
+  ditado: string,
+  ditadoOrganizado: string | null,
+  templateId: string,
+  templateOrganizado: string | null,
+): { precisaOrganizar: boolean } {
+  if (!ditado.trim()) return { precisaOrganizar: false }
+  if (ditadoOrganizado === null) return { precisaOrganizar: true }
+  return { precisaOrganizar: ditado !== ditadoOrganizado || templateId !== templateOrganizado }
+}
