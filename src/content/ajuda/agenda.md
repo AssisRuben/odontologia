@@ -105,6 +105,20 @@ Clique no nome do paciente para abrir a consulta. O botão **Painel do dia**, ao
 
 Quando um paciente desmarca pelo WhatsApp, aparece um aviso amarelo no alto da agenda com o nome e o horário. Clique no nome para abrir a consulta, ou no **X** para dispensar o aviso.
 
+## Etiquetas
+
+Etiquetas são lembretes coloridos na consulta, como **Cirurgia** (deixe um tempo extra depois) ou **Ligar** (a recepção liga para o paciente antes).
+
+**Marcar na consulta.** Em **Nova consulta** e **Editar consulta**, use o campo **Etiquetas** para marcar uma ou mais (até 10). No fim da lista, clique em **Criar nova etiqueta**: digite o nome (até 30 caracteres), escolha uma das 8 cores e clique em **Criar**. Ela é criada e já fica marcada.
+
+**Na agenda.** No canto de cima, à direita do bloco da consulta, aparecem até 3 marquinhas coloridas. Se houver mais, aparece "+N". Passe o mouse para ver os nomes. Ao clicar na consulta, o card mostra as etiquetas pelo nome.
+
+**Filtrar.** O filtro **Etiqueta** fica ao lado dos botões dos profissionais (no celular, no painel de filtros). Escolha uma etiqueta para ver no calendário só as consultas com ela. O **Painel do dia** não é afetado pelo filtro.
+
+Com uma etiqueta escolhida, **Ver lista** mostra todas as consultas com essa etiqueta de hoje em diante (as canceladas não entram), 50 por vez. Clique em **Carregar mais** para ver as seguintes. Clicar numa consulta da lista abre aquele dia e o card dela.
+
+Para criar, renomear, mudar a cor ou excluir etiquetas, veja [Etiquetas da agenda](#config-etiquetas).
+
 ## Dúvidas comuns
 
 **Por que não aparece o domingo?** A agenda mostra de segunda a sábado.
