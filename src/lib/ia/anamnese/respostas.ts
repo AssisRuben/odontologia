@@ -94,3 +94,11 @@ export function parsePreencher(
   }
   return { ok: true, templateId: body.templateId, texto }
 }
+
+/** Só as linhas de `extra` que ainda não estão em `notas` (reorganizar não duplica observações). */
+export function linhasNovas(notas: string, extra: string | null): string | null {
+  if (!extra) return null
+  const ja = new Set(notas.split('\n').map((l) => l.trim()))
+  const novas = extra.split('\n').filter((l) => l.trim() && !ja.has(l.trim()))
+  return novas.length ? novas.join('\n') : null
+}

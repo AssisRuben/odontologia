@@ -19,6 +19,7 @@ interface AnamnesisTemplate {
   clinic_id: string
   name: string
   questions: Question[]
+  is_default?: boolean
   created_at: string
 }
 
@@ -44,6 +45,7 @@ export default function AnamnesesPage() {
   const [questions, setQuestions] = useState<Question[]>([newQuestion()])
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [defaultingId, setDefaultingId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
   async function load() {
@@ -115,6 +117,16 @@ export default function AnamnesesPage() {
     load()
   }
 
+  async function tornarPadrao(t: AnamnesisTemplate) {
+    if (!clinicId) return
+    setDefaultingId(t.id)
+    const supabase = createClient()
+    await supabase.from('anamnesis_templates').update({ is_default: false }).eq('clinic_id', clinicId).eq('is_default', true)
+    await supabase.from('anamnesis_templates').update({ is_default: true }).eq('id', t.id)
+    setDefaultingId(null)
+    load()
+  }
+
   return (
     <div className="p-6 max-w-3xl">
       <div className="flex items-center justify-between mb-6">
@@ -147,7 +159,12 @@ export default function AnamnesesPage() {
               <div key={t.id} className="bg-white rounded-xl border border-linha p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-tinta">{t.name}</p>
+                    <p className="text-sm font-semibold text-tinta">
+                      {t.name}
+                      {t.is_default && (
+                        <span className="ml-2 align-middle text-[11px] font-medium bg-petroleo/10 text-petroleo px-2 py-0.5 rounded-full">Padrão</span>
+                      )}
+                    </p>
                     <p className="text-xs text-tinta-3 mt-0.5">{t.questions.length} pergunta{t.questions.length !== 1 ? 's' : ''}</p>
                     <div className="flex flex-wrap gap-1.5 mt-2">
                       {t.questions.slice(0, 3).map(q => (
@@ -161,6 +178,12 @@ export default function AnamnesesPage() {
                     </div>
                   </div>
                   {podeEditar && <div className="flex items-center gap-1 shrink-0">
+                    {!t.is_default && (
+                      <button onClick={() => tornarPadrao(t)} disabled={defaultingId === t.id}
+                        className="px-3 h-8 rounded-lg text-xs font-medium border border-linha text-tinta-2 hover:bg-porcelana transition-colors disabled:opacity-40">
+                        Tornar padrão
+                      </button>
+                    )}
                     <button onClick={() => openEdit(t)}
                       className="px-3 h-8 rounded-lg text-xs font-medium border border-linha text-tinta-2 hover:bg-porcelana transition-colors">
                       Editar

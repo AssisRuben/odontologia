@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { useClinicStore } from '@/store/clinicStore'
 import { modulosDoPlano, SITUACOES } from '@/lib/plataforma/situacao'
+import { limparPreferenciaVoz } from '@/lib/voz/preferencia'
+import { useVozStore } from '@/store/vozStore'
 import { estadoDoAcesso, permissoesDoPayload, type EstadoDoAcesso } from '@/lib/acesso/tela'
 
 type Problema = Exclude<EstadoDoAcesso, 'ok'> | 'error'
@@ -76,6 +78,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
         const b = data as Bruto
         setClinic({
           clinicId: b.clinic_id,
+          userId: user.id,
           clinicName: b.clinic_name ?? '',
           professionalId: b.professional_id ?? null,
           professionalName: b.professional_name ?? null,
@@ -109,6 +112,8 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
 /** Cartão centralizado com o motivo e o botão Sair (e "Tentar de novo" quando foi falha de rede). */
 function CartaoAviso({ titulo, texto, tentarDeNovo }: { titulo: string; texto: string; tentarDeNovo: boolean }) {
   async function logout() {
+    limparPreferenciaVoz(localStorage)
+    useVozStore.getState().setComputadorAtivo(false)
     await createClient().auth.signOut()
     window.location.href = '/login'
   }

@@ -7,7 +7,7 @@ describe('summarizeUsage', () => {
       { kind: 'transcricao', model: 'gpt-transcribe', audio_seconds: 120, input_tokens: null, output_tokens: null, ok: true },
       { kind: 'evolucao', model: 'gpt-6-luna', audio_seconds: null, input_tokens: 4000, output_tokens: 1500, ok: true },
     ]
-    expect(summarizeUsage(rows)).toEqual({ audioMinutes: 2, transcricoes: 1, evolucoes: 1, anamneses: 0, agente: 0, transcricoesWhatsapp: 0, estimatedUsd: 0.01 })
+    expect(summarizeUsage(rows)).toEqual({ audioMinutes: 2, transcricoes: 1, evolucoes: 1, anamneses: 0, agente: 0, transcricoesWhatsapp: 0, comandos: 0, estimatedUsd: 0.01 })
   })
 
   it('linhas com falha não entram na contagem, mas entram no custo', () => {
@@ -39,6 +39,14 @@ describe('summarizeUsage agente', () => {
     expect(s.audioMinutes).toBe(1)
     // 0.0045 + 0.0001 + 0.00025 = 0.00485, arredondado a 2 casas
     expect(s.estimatedUsd).toBe(0)
+  })
+  it('conta comandos de voz e soma o custo de texto', () => {
+    const r = summarizeUsage([
+      { kind: 'comando', model: 'gpt-6-luna', audio_seconds: null, input_tokens: 1_000_000, output_tokens: 0, ok: true },
+      { kind: 'comando', model: 'gpt-6-luna', audio_seconds: null, input_tokens: 0, output_tokens: 0, ok: false },
+    ])
+    expect(r.comandos).toBe(1)
+    expect(r.estimatedUsd).toBeCloseTo(0.1)
   })
 })
 

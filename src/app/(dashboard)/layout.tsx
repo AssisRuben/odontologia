@@ -7,6 +7,7 @@ import { ClinicProvider } from '@/components/layout/ClinicProvider'
 import { GuardaModulo } from '@/components/layout/GuardaModulo'
 import { MenuLateralProvider } from '@/components/layout/MenuLateral'
 import { COOKIE_MENU, estaRecolhido } from '@/components/layout/menuLateralCookie'
+import { AssistenteVoz } from '@/components/voz/AssistenteVoz'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const preferencias = await cookies()
@@ -28,6 +29,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </div>
           <GuardaModulo>{children}</GuardaModulo>
         </main>
+        <div className="print:hidden">
+          <AssistenteVoz />
+        </div>
       </MenuLateralProvider>
     </ClinicProvider>
   )

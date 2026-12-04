@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { X, CheckCircle2, ImagePlus, Trash2, ChevronLeft, ChevronRight, Wand2, Undo2, Loader2 } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -13,6 +13,8 @@ import { dataRetorno, type Sugestao } from '@/lib/ia/evolucao/sugestoes'
 import { ModalBaixaMaterial } from '@/components/kits/ModalBaixaMaterial'
 import type { Appointment, Professional } from '@/types'
 import { inicioEvolucao } from '@/lib/pacientes/novaEvolucao'
+import { useAlvoVoz, useVozStore, type AlvoVoz } from '@/store/vozStore'
+import { comPendencias } from '@/lib/voz/pendencias'
 
 interface Evolution {
   id: string
@@ -59,6 +61,12 @@ export function ModalEvolucao({ open, appointment, paciente, profissionalInicial
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const montado = useRef(true)
   const retornoRef = useRef<{ data: string; motivo: string; professionalId: string } | null>(null)
+  // Estado mais recente para o assistente de voz (que lê/chama a cada evento) e travas contra ações concorrentes.
+  const descRef = useRef('')
+  const organizadoRef = useRef<string | null>(null) // texto mostrado após a última organização
+  const savingRef = useRef(false)
+  const organizandoRef = useRef(false)
+  useEffect(() => { descRef.current = description }, [description])
 
   useEffect(() => {
     montado.current = true
@@ -73,6 +81,10 @@ export function ModalEvolucao({ open, appointment, paciente, profissionalInicial
     setProfessionalId(inicio.professionalId)
     setDate(inicio.date)
     setDescription('')
+    descRef.current = ''
+    organizadoRef.current = null
+    savingRef.current = false
+    organizandoRef.current = false
     setImages([])
     setLoading(false)
     setSuccess(false)
@@ -95,6 +107,21 @@ export function ModalEvolucao({ open, appointment, paciente, profissionalInicial
     }
     loadPast()
   }, [open, appointment, patientId, inicio.professionalId, inicio.date])
+
+  // Alvo de voz: registrado enquanto o modal está aberto e editável (por voz ou por clique, na ficha ou na agenda).
+  const acoesRef = useRef({ handleOrganizar, handleSave, onClose })
+  useEffect(() => { acoesRef.current = { handleOrganizar, handleSave, onClose } })
+  const alvo = useMemo<AlvoVoz>(() => ({
+    tipo: 'evolucao',
+    pacienteId: patientId,
+    sujo: () => descRef.current.trim() !== '',
+    precisaOrganizar: () => descRef.current.trim() !== '' && descRef.current !== organizadoRef.current,
+    ditar: (t) => { descRef.current = appendText(descRef.current, t); setDescription(descRef.current) },
+    organizar: () => acoesRef.current.handleOrganizar(),
+    salvar: () => acoesRef.current.handleSave(),
+    cancelar: () => acoesRef.current.onClose(),
+  }), [patientId])
+  useAlvoVoz(open && !success && fila.length === 0 ? alvo : null)
 
   if (!open) return null
 
@@ -123,11 +150,15 @@ export function ModalEvolucao({ open, appointment, paciente, profissionalInicial
     }
   }
 
-  async function handleSave() {
-    if (!description.trim()) {
-      setError('Descreva a evolução antes de salvar.')
-      return
+  async function handleSave(): Promise<{ ok: boolean; mensagem?: string }> {
+    if (savingRef.current || organizandoRef.current) return { ok: false, mensagem: 'Aguarde…' }
+    const texto = descRef.current.trim()
+    if (!texto) {
+      const msg = 'Descreva a evolução antes de salvar.'
+      setError(msg)
+      return { ok: false, mensagem: msg }
     }
+    savingRef.current = true
     setError('')
     setLoading(true)
 
@@ -145,22 +176,26 @@ export function ModalEvolucao({ open, appointment, paciente, profissionalInicial
           appointmentId,
           professionalId,
           date,
-          description: description.trim(),
+          description: texto,
           images: [],
           aiUsed,
           acoes,
         }),
       })
     } catch {
-      setError('Erro ao salvar. Verifique a conexão e tente de novo.')
+      const msg = 'Erro ao salvar. Verifique a conexão e tente de novo.'
+      savingRef.current = false
+      setError(msg)
       setLoading(false)
-      return
+      return { ok: false, mensagem: msg }
     }
     const j = await res.json().catch(() => ({}))
     if (!res.ok) {
-      setError(typeof j.error === 'string' ? j.error : 'Erro ao salvar. Tente de novo.')
+      const msg = typeof j.error === 'string' ? j.error : 'Erro ao salvar. Tente de novo.'
+      savingRef.current = false
+      setError(msg)
       setLoading(false)
-      return
+      return { ok: false, mensagem: msg }
     }
 
     setSuccess(true)
@@ -179,16 +214,30 @@ export function ModalEvolucao({ open, appointment, paciente, profissionalInicial
     } catch {
       ids = []
     }
-    if (!montado.current) return
+    // Ok Dental escutando (lido na hora, depois das esperas): baixa e retorno viram pendências, sem abrir janelas.
+    if (useVozStore.getState().ativo) {
+      // Por voz não abre baixa nem nova consulta: ficam na faixa de pendências do Ok Dental.
+      if (ids.length > 0 || retorno) {
+        const v = useVozStore.getState()
+        v.setPendencias(comPendencias(v.pendencias, { pacienteId: patientId, pacienteNome: inicio.patientName, baixas: ids, retorno }))
+      }
+      if (!montado.current) return { ok: true }
+      setLoading(false)
+      onSaved(null)
+      timerRef.current = setTimeout(onClose, 1500)
+      return { ok: true }
+    }
+    if (!montado.current) return { ok: true }
     setLoading(false)
     if (ids.length === 0) {
       onSaved(retorno)
       timerRef.current = setTimeout(onClose, 1500)
-      return
+      return { ok: true }
     }
     // O pai fecha este modal no onSaved; só avisa depois das baixas.
     retornoRef.current = retorno
     setFila(ids)
+    return { ok: true }
   }
 
   function proximaBaixa() {
@@ -200,36 +249,54 @@ export function ModalEvolucao({ open, appointment, paciente, profissionalInicial
     setFila((f) => f.slice(1))
   }
 
-  async function handleOrganizar() {
+  async function handleOrganizar(): Promise<{ ok: boolean; mensagem?: string }> {
+    const falhou = 'Não foi possível organizar agora. Tente de novo.'
+    if (organizandoRef.current || savingRef.current) return { ok: false, mensagem: 'Aguarde…' }
+    // Texto enviado à IA: a resposta só vale se ele não mudou durante a organização.
+    const enviado = descRef.current
+    if (!enviado.trim()) {
+      const msg = 'Descreva a evolução antes de organizar.'
+      setError(msg)
+      return { ok: false, mensagem: msg }
+    }
+    organizandoRef.current = true
     setError('')
     setOrganizando(true)
     try {
       const res = await fetch('/api/ia/evolucao/organizar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ patientId, texto: description }),
+        body: JSON.stringify({ patientId, texto: enviado }),
       })
       const j = await res.json().catch(() => ({}))
       if (!res.ok || typeof j.texto !== 'string') {
-        setError(typeof j.error === 'string' ? j.error : 'Não foi possível organizar agora. Tente de novo.')
-        return
+        const msg = typeof j.error === 'string' ? j.error : falhou
+        setError(msg)
+        return { ok: false, mensagem: msg }
       }
+      if (descRef.current !== enviado) return { ok: false, mensagem: 'O texto mudou durante a organização. Tente de novo.' }
       const novas: Sugestao[] = Array.isArray(j.sugestoes) ? j.sugestoes : []
       // Organizar de novo mantém o texto de antes da primeira organização.
-      setTextoOriginal((o) => o ?? description)
+      setTextoOriginal((o) => o ?? enviado)
+      descRef.current = j.texto
+      organizadoRef.current = j.texto
       setDescription(j.texto)
       setSugestoes(novas)
       setMarcadas(novas.map(() => true))
       setAiUsed(true)
+      return { ok: true }
     } catch {
-      setError('Não foi possível organizar agora. Tente de novo.')
+      setError(falhou)
+      return { ok: false, mensagem: falhou }
     } finally {
+      organizandoRef.current = false
       setOrganizando(false)
     }
   }
 
   function handleDesfazer() {
     if (textoOriginal === null) return
+    descRef.current = textoOriginal
     setDescription(textoOriginal)
     setTextoOriginal(null)
     setSugestoes([])
