@@ -32,6 +32,7 @@ export const PLANOS = ler(path.join(REPO, 'supabase/2026-12-01-planos-admin.sql'
 export const CADASTRO = ler(path.join(REPO, 'supabase/2026-12-02-cadastro-cobranca.sql'))
 export const FLUXO = ler(path.join(REPO, 'supabase/2026-12-03-fluxo-atendimento.sql'))
 export const EXCLUIR = ler(path.join(REPO, 'supabase/2026-12-03-excluir-paciente.sql'))
+export const ETIQUETAS = ler(path.join(REPO, 'supabase/2026-12-04-etiquetas-consulta.sql'))
 // Colunas de clinics que o usuário pode alterar (lidas do código, sem importar TS).
 export const COLUNAS_EDITAVEIS = (() => {
   const txt = ler(path.join(REPO, 'src/lib/plataforma/clinica.ts'))
@@ -979,6 +980,118 @@ await cenario('Excluir paciente sem histórico (banco novo + arquivo 2x)', async
   await db.exec('SET ROLE anon')
   await esperaErro('anon não executa', db.query('SELECT public.excluir_paciente($1)', [outro]), 'permission denied')
   await db.exec('RESET ROLE')
+})
+
+await cenario('Etiquetas (banco novo + arquivo 2x)', async () => {
+  const db = await novoBanco(SCHEMA_NOVO)
+  await rodar(db, ETIQUETAS)
+  const donoA = await novoLoginEtapa3(db, 'etq-dono-a@exemplo.test', { name: 'Dono A', clinic_name: 'Clínica A' })
+  const donoB = await novoLoginEtapa3(db, 'etq-dono-b@exemplo.test', { name: 'Dono B', clinic_name: 'Clínica B' })
+  const clA = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [donoA])
+  const clB = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [donoB])
+  const contaTags = (c) => valor(db, 'SELECT count(*)::int FROM appointment_tags WHERE clinic_id = $1', [c])
+  const nomes = await valor(db, `SELECT string_agg(name || '/' || color, ',' ORDER BY name) FROM appointment_tags WHERE clinic_id = $1`, [clA])
+  confere('clínica criada pelo cadastro tem as 7 padrões', await contaTags(clA) === 7 &&
+    nomes === 'Cirurgia/vermelho,Encaixe/laranja,Ligar/roxo,Primeira consulta/azul,Prótese/ouro,Retorno/verde,Urgência/rosa', nomes)
+  await rodar(db, ETIQUETAS)
+  confere('rodar o arquivo de novo não duplica (count = 7)', await contaTags(clA) === 7 && await contaTags(clB) === 7)
+  await db.query('DELETE FROM appointment_tags WHERE clinic_id = $1', [clB])
+  await rodar(db, ETIQUETAS)
+  confere('o arquivo semeia as padrões nas clínicas que já existem', await contaTags(clB) === 7 && await contaTags(clA) === 7)
+
+  const vinc = async (email, cargo, permissoes) => {
+    const uid = await convidar(db, email)
+    if (permissoes) await db.query(`INSERT INTO clinic_roles (clinic_id, name, permissions) VALUES ($1, $2, $3)`, [clA, cargo, JSON.stringify(permissoes)])
+    await db.query(`INSERT INTO clinic_users (clinic_id, user_id, role_id, name, active) SELECT $1, $2, id, $3, true FROM clinic_roles WHERE clinic_id = $1 AND name = $3`, [clA, uid, cargo])
+    return uid
+  }
+  const recep = await vinc('etq-recep@exemplo.test', 'Recepcionista')
+  const config = await vinc('etq-config@exemplo.test', 'Só configurações', { configuracoes: 'write' })
+  const estoq = await vinc('etq-estoq@exemplo.test', 'Só estoque', { estoque: 'read' })
+  const prof = await valor(db, 'SELECT id FROM professionals WHERE clinic_id = $1 LIMIT 1', [clA])
+  const pac = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Paciente Etiqueta') RETURNING id`, [clA])
+  const consulta = (status = 'scheduled') => valor(db, `INSERT INTO appointments (clinic_id, patient_id, professional_id, start_time, end_time, status)
+    VALUES ($1, $2, $3, now(), now() + interval '1 hour', $4) RETURNING id`, [clA, pac, prof, status])
+  const tagsDa = (id) => valor(db, 'SELECT tag_ids::text FROM appointments WHERE id = $1', [id])
+  const marca = (uid, id, ids) => como(db, uid, () => db.query('UPDATE appointments SET tag_ids = $2::uuid[] WHERE id = $1', [id, ids]))
+  const excluir = (uid, id) => como(db, uid, () => valor(db, 'SELECT public.excluir_etiqueta($1)', [id]))
+  const contar = (uid, id) => como(db, uid, () => valor(db, 'SELECT public.contar_uso_etiqueta($1)', [id]))
+  const c1 = await consulta()
+
+  // Recepcionista: cria, renomeia e marca.
+  const tRecep = await como(db, recep, () => valor(db, `INSERT INTO appointment_tags (clinic_id, name, color) VALUES ($1, 'Avaliação', 'grafite') RETURNING id`, [clA]))
+  const ren = await como(db, recep, () => db.query(`UPDATE appointment_tags SET name = 'Avaliação inicial' WHERE id = $1`, [tRecep]))
+  const mar = await marca(recep, c1, [tRecep])
+  confere('Recepcionista cria, renomeia e marca etiqueta numa consulta',
+    !!tRecep && ren.affectedRows === 1 && mar.affectedRows === 1 && await tagsDa(c1) === `{${tRecep}}`, { ren: ren.affectedRows, mar: mar.affectedRows })
+
+  // Cargo só configuracoes: gerencia etiquetas, mas não marca consulta.
+  const tConfig = await como(db, config, () => valor(db, `INSERT INTO appointment_tags (clinic_id, name, color) VALUES ($1, 'Sedação', 'azul') RETURNING id`, [clA]))
+  const marConfig = await marca(config, c1, [tConfig])
+  confere('cargo só configuracoes cria etiqueta, mas não altera tag_ids da consulta (0 linhas)',
+    !!tConfig && marConfig.affectedRows === 0 && await tagsDa(c1) === `{${tRecep}}`, marConfig.affectedRows)
+
+  // Cargo estoque: não vê e não exclui.
+  const vistoEstoq = await como(db, estoq, () => valor(db, 'SELECT count(*)::int FROM appointment_tags'))
+  const rEstoq = await excluir(estoq, tConfig)
+  confere('cargo estoque não vê etiquetas e excluir_etiqueta → sem_permissao',
+    vistoEstoq === 0 && rEstoq?.ok === false && rEstoq.motivo === 'sem_permissao', { vistoEstoq, rEstoq })
+
+  // Dono de outra clínica.
+  const vistoB = await como(db, donoB, () => valor(db, 'SELECT count(*)::int FROM appointment_tags WHERE clinic_id = $1', [clA]))
+  const rB = await excluir(donoB, tConfig)
+  const nB = await contar(donoB, tConfig)
+  confere('dono B: não vê, excluir → nao_encontrado, contar → NULL',
+    vistoB === 0 && rB?.ok === false && rB.motivo === 'nao_encontrado' && nB === null && await contaTags(clA) === 9, { vistoB, rB, nB })
+
+  // Gatilho.
+  const tagB = await valor(db, 'SELECT id FROM appointment_tags WHERE clinic_id = $1 LIMIT 1', [clB])
+  await esperaErro('tag_ids com etiqueta da clínica B → etiqueta_de_outra_clinica', marca(donoA, c1, [tRecep, tagB]), 'etiqueta_de_outra_clinica')
+  const fantasma = randomUUID()
+  const salvo = await marca(donoA, c1, [tRecep, fantasma, tRecep])
+  confere('tag_ids com id inexistente e repetido → salva só a etiqueta válida, uma vez',
+    salvo.affectedRows === 1 && await tagsDa(c1) === `{${tRecep}}`, await tagsDa(c1))
+  await db.query(`INSERT INTO appointment_tags (clinic_id, name, color) VALUES ($1, 'Extra 1', 'verde'), ($1, 'Extra 2', 'rosa')`, [clA])
+  const onze = (await db.query('SELECT id FROM appointment_tags WHERE clinic_id = $1 ORDER BY name', [clA])).rows.map((r) => r.id)
+  const dez = await marca(donoA, c1, onze.slice(0, 10))
+  confere('10 etiquetas cabem, na ordem enviada', dez.affectedRows === 1 && await tagsDa(c1) === `{${onze.slice(0, 10).join(',')}}`)
+  await esperaErro('11 etiquetas → etiquetas_demais', marca(donoA, c1, onze), 'etiquetas_demais')
+
+  // Nome.
+  await esperaErro(`nome '  cirurgia ' duplicado → erro de unicidade`,
+    como(db, donoA, () => db.query(`INSERT INTO appointment_tags (clinic_id, name, color) VALUES ($1, '  cirurgia ', 'azul')`, [clA])), 'appointment_tags_clinic_name_uidx')
+  await esperaErro('nome com 31 caracteres → erro de CHECK',
+    como(db, donoA, () => db.query(`INSERT INTO appointment_tags (clinic_id, name, color) VALUES ($1, $2, 'azul')`, [clA, 'x'.repeat(31)])), 'appointment_tags_name_check')
+  await esperaErro('cor fora da paleta → erro de CHECK',
+    como(db, donoA, () => db.query(`INSERT INTO appointment_tags (clinic_id, name, color) VALUES ($1, 'Cor errada', '#ff0000')`, [clA])), 'appointment_tags_color_check')
+
+  // Contar e excluir.
+  const c2 = await consulta('cancelled')
+  await marca(donoA, c1, [tConfig, tRecep])
+  await marca(donoA, c2, [tConfig])
+  const n = await contar(recep, tConfig)
+  confere('contar_uso_etiqueta conta consulta cancelada também (2)', n === 2, n)
+  const rOk = await excluir(donoA, tConfig)
+  confere('excluir_etiqueta → {ok:true, consultas:2} e as consultas ficam sem o id',
+    rOk?.ok === true && rOk.consultas === 2 && await tagsDa(c1) === `{${tRecep}}` && await tagsDa(c2) === '{}' &&
+    (await valor(db, 'SELECT count(*)::int FROM appointment_tags WHERE id = $1', [tConfig])) === 0, rOk)
+  const rCfg = await excluir(config, tRecep)
+  confere('cargo só configuracoes exclui etiqueta', rCfg?.ok === true && rCfg.consultas === 1 && await tagsDa(c1) === '{}', rCfg)
+
+  // Sem DELETE direto; anon fora.
+  const alvo = await valor(db, 'SELECT id FROM appointment_tags WHERE clinic_id = $1 LIMIT 1', [clA])
+  for (const [nome, uid] of [['Dono A', donoA], ['Recepcionista', recep]]) {
+    const r = await como(db, uid, () => db.query('DELETE FROM appointment_tags WHERE id = $1', [alvo]))
+    confere(`${nome}: DELETE direto em appointment_tags apaga 0 linhas`, r.affectedRows === 0, r.affectedRows)
+  }
+  await db.exec('SET ROLE anon')
+  const anonLe = await db.query('SELECT count(*)::int AS n FROM appointment_tags').then((r) => r.rows[0].n).catch(() => 0)
+  confere('anon não lê etiquetas', anonLe === 0, anonLe)
+  await esperaErro('anon não executa excluir_etiqueta', db.query('SELECT public.excluir_etiqueta($1)', [alvo]), 'permission denied')
+  await esperaErro('anon não executa contar_uso_etiqueta', db.query('SELECT public.contar_uso_etiqueta($1)', [alvo]), 'permission denied')
+  await db.exec('RESET ROLE')
+  await esperaErro('authenticated não executa seed_appointment_tags',
+    como(db, donoA, () => db.query('SELECT public.seed_appointment_tags($1)', [clA])), 'permission denied')
 })
 
 await cenario('Excluir paciente no banco sem cargos (produção hoje) e depois das etapas de cargos', async () => {
