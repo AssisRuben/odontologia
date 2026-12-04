@@ -23,6 +23,8 @@ export type DepsExecutor = {
   bip(): void
   pararEscuta(): void
   buscarPacientes(nome: string, signal: AbortSignal): Promise<PacienteVoz[]>
+  /** Retorno marcado por voz: a pendência de retorno desse paciente some. */
+  retornoMarcado(pacienteId: string): void
   fetch: typeof fetch
 }
 
@@ -121,7 +123,10 @@ export function criarExecutor(d: DepsExecutor): { executar(e: EfeitoVoz): void; 
       const { ok, status, j } = await postar('/api/voz/retorno', {
         patientId: pacienteId, professionalId: oferta.professional_id, start: oferta.start, end: oferta.end, motivo,
       })
-      if (ok) desfecho({ tipo: 'concluido', mensagem: `Retorno marcado: ${oferta.texto}` })
+      if (ok) {
+        if (!encerrado) d.retornoMarcado(pacienteId)
+        desfecho({ tipo: 'concluido', mensagem: `Retorno marcado: ${oferta.texto}` })
+      }
       else if (status === 409) desfecho({ tipo: 'falhou', mensagem: typeof j.error === 'string' ? j.error : TEXTO_OCUPADO, reofertar: true })
       else desfecho({ tipo: 'falhou', mensagem: erroDe(j) })
     } catch (e) {

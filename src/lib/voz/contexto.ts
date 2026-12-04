@@ -1,7 +1,7 @@
 // Contexto que a máquina do Ok Dental recebe a cada evento, e as rotas que os efeitos `abrir` navegam. Puro.
 
 import { isUuid } from '@/lib/ia/uuid'
-import type { AlvoVoz } from '@/store/vozStore'
+import type { AlvoVoz, PendenciasVoz } from '@/store/vozStore'
 import type { ContextoVoz, DentistaVoz, EfeitoVoz, PacienteVoz } from './maquina'
 
 /** Idade em anos completos na data local de `hoje`; null sem data válida (ou data futura). */
@@ -29,6 +29,7 @@ export type EntradaContexto = {
   professionalId: string | null
   professionalName: string | null
   dentistas: DentistaVoz[]
+  pendencias: PendenciasVoz | null
 }
 
 export function montarContexto(e: EntradaContexto): ContextoVoz {
@@ -38,13 +39,16 @@ export function montarContexto(e: EntradaContexto): ContextoVoz {
       ? { id: e.professionalId, nome: e.professionalName }
       : (e.dentistas.find((d) => d.id === e.professionalId) ?? null)
     : null
+  const r = e.pendencias?.retorno
   return {
     agora: e.agora,
     tela: a ? { tipo: a.tipo, pacienteId: a.pacienteId, sujo: a.sujo(), precisaOrganizar: a.precisaOrganizar() } : null,
     pacienteNaTela: e.pacienteNaTela,
     dentistaDoUsuario: doUsuario,
     dentistas: e.dentistas,
-    pendenciaRetorno: null, // vem das pendências da evolução (Task 12)
+    pendenciaRetorno: r && e.pendencias
+      ? { paciente: { id: e.pendencias.pacienteId, nome: e.pendencias.pacienteNome, idade: null }, dataAlvo: r.data, dentistaId: r.professionalId, motivo: r.motivo }
+      : null,
   }
 }
 

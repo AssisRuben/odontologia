@@ -27,6 +27,7 @@ function montar(o: Partial<DepsExecutor> = {}, fase: EstadoVoz['fase'] = 'execut
     bip: () => {},
     pararEscuta: () => {},
     buscarPacientes: async () => [],
+    retornoMarcado: () => {},
     fetch: fetchPendurado as unknown as typeof fetch,
     ...o,
   }
@@ -96,19 +97,22 @@ describe('executor do Ok Dental', () => {
   })
 
   it('marcarRetorno: 200 → concluido; 409 → falhou com reofertar', async () => {
-    const ok = montar({ fetch: (async () => resposta(200, { id: 'a1' })) as unknown as typeof fetch })
+    const marcados: string[] = []
+    const ok = montar({ fetch: (async () => resposta(200, { id: 'a1' })) as unknown as typeof fetch, retornoMarcado: (id) => { marcados.push(id) } })
     ok.ex.executar({ tipo: 'marcarRetorno', pacienteId: 'p1', oferta, motivo: 'limpeza' })
     await vi.runAllTimersAsync()
     expect(ok.eventos).toEqual([{ tipo: 'concluido', mensagem: 'Retorno marcado: ter 01/06, 9h' }])
+    expect(marcados).toEqual(['p1'])
 
     const f = vi.fn(async () => resposta(409, { error: 'Esse horário acabou de ser ocupado.', codigo: 'HORARIO_OCUPADO' }))
-    const ocupado = montar({ fetch: f as unknown as typeof fetch })
+    const ocupado = montar({ fetch: f as unknown as typeof fetch, retornoMarcado: (id) => { marcados.push(id) } })
     ocupado.ex.executar({ tipo: 'marcarRetorno', pacienteId: 'p1', oferta, motivo: null })
     await vi.runAllTimersAsync()
     expect(f).toHaveBeenCalledWith('/api/voz/retorno', expect.objectContaining({
       body: JSON.stringify({ patientId: 'p1', professionalId: 'd1', start: oferta.start, end: oferta.end, motivo: null }),
     }))
     expect(ocupado.eventos).toEqual([{ tipo: 'falhou', mensagem: 'Esse horário acabou de ser ocupado.', reofertar: true }])
+    expect(marcados).toEqual(['p1'])
   })
 
   it('salvarTela: resultado do alvo vira concluido/falhou', async () => {

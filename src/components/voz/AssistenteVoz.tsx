@@ -8,6 +8,7 @@ import { getSpeechRecognition } from '@/components/ia/fala'
 import { criarEscuta, type EstadoEscuta } from '@/lib/voz/escuta'
 import { idadeDe, montarContexto, pacienteDaRota } from '@/lib/voz/contexto'
 import { reduzir, type DentistaVoz, type EstadoVoz, type EventoVoz, type PacienteVoz } from '@/lib/voz/maquina'
+import { semRetorno } from '@/lib/voz/pendencias'
 import { lerVozAtiva } from '@/lib/voz/preferencia'
 import { useClinicStore } from '@/store/clinicStore'
 import { useVozStore } from '@/store/vozStore'
@@ -98,6 +99,10 @@ function Assistente({ clinicId }: { clinicId: string }) {
         const hoje = new Date()
         return (data ?? []).map((p) => ({ id: p.id as string, nome: p.name as string, idade: idadeDe(p.birthdate as string | null, hoje) }))
       },
+      retornoMarcado: (pacienteId) => {
+        const v = useVozStore.getState()
+        v.setPendencias(semRetorno(v.pendencias, pacienteId))
+      },
       fetch: (...a) => fetch(...a),
     })
 
@@ -105,7 +110,7 @@ function Assistente({ clinicId }: { clinicId: string }) {
       const { professionalId, professionalName } = useClinicStore.getState()
       const ctx = montarContexto({
         agora: Date.now(), alvo: useVozStore.getState().alvo, pacienteNaTela: pacienteNaTela.current,
-        professionalId, professionalName, dentistas: dentistas.current,
+        professionalId, professionalName, dentistas: dentistas.current, pendencias: useVozStore.getState().pendencias,
       })
       const r = reduzir(estadoRef.current, evento, ctx)
       estadoRef.current = r.estado

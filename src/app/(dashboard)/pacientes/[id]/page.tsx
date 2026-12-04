@@ -1,9 +1,9 @@
 'use client'
 
 import { formatCpf } from '@/lib/payments/cpf'
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import {
   ChevronLeft, Phone, Edit2, Tag, Plus,
   Calendar, Clock, User2, MessageCircle,
@@ -19,6 +19,9 @@ import type { Patient, Appointment, Payment, FiscalInvoice, Professional, Insura
 import { ModalEvolucao } from '@/components/agenda/ModalEvolucao'
 import { ModalNovaConsulta } from '@/components/agenda/ModalNovaConsulta'
 import { profissionalPadrao } from '@/lib/pacientes/novaEvolucao'
+import { consultaDeHoje } from '@/lib/voz/consultaDeHoje'
+import { semRetorno } from '@/lib/voz/pendencias'
+import { useVozStore } from '@/store/vozStore'
 import { Odontograma } from '@/components/paciente/Odontograma'
 import { ModalCategoria, CATEGORIA_COLORS } from '@/components/paciente/ModalCategoria'
 import { ModalEditarPaciente } from '@/components/paciente/ModalEditarPaciente'
@@ -96,6 +99,7 @@ export default function PacienteDetalhePage({ params }: { params: Promise<{ id: 
 function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
   const searchParams = useSearchParams()
   const router = useRouter()
+  const pathname = usePathname()
   const [patient, setPatient]         = useState<Patient | null>(null)
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [evolutions, setEvolutions]   = useState<PatientEvolution[]>([])
@@ -127,6 +131,22 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
   const [insurancePlans, setInsurancePlans] = useState<InsurancePlan[]>([])
   const [retorno, setRetorno] = useState<{ data: string; motivo: string; professionalId: string } | null>(null)
   const [recarregar, setRecarregar] = useState(0)
+  const [profsCarregados, setProfsCarregados] = useState(false)
+  // Evolução aberta pelo Ok Dental (?voz=evolucao&prof=): consulta de hoje, se houver, e o dentista pedido.
+  const [evolucaoVoz, setEvolucaoVoz] = useState<{ appointment: Appointment | null; prof: string | null } | null>(null)
+  const evolucaoAbertaRef = useRef(false)
+  useEffect(() => { evolucaoAbertaRef.current = evolucaoAberta }, [evolucaoAberta])
+
+  // Navegação do Ok Dental para a ficha já aberta não remonta a página: segue a aba pedida na URL.
+  const abaParam = searchParams.get('aba')
+  const vozParam = searchParams.get('voz')
+  const retornoParam = searchParams.get('retorno')
+  const chaveAba = `${abaParam}|${vozParam}|${retornoParam}`
+  const [chaveAbaVista, setChaveAbaVista] = useState(chaveAba)
+  if (chaveAba !== chaveAbaVista) {
+    setChaveAbaVista(chaveAba)
+    if ((vozParam || retornoParam) && TABS.some((t) => t.id === abaParam)) setActiveTab(abaParam as Tab)
+  }
 
   useEffect(() => {
     if (!clinicId) return
@@ -139,8 +159,51 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
       setProfessionals((profRes.data as Professional[]) || [])
       setInsurancePlans((planRes.data as InsurancePlan[]) || [])
       setUserId(userRes.data.user?.id ?? null)
+      setProfsCarregados(true)
     })
   }, [clinicId])
+
+  /** Tira da URL os parâmetros já consumidos, mantendo a aba. */
+  function limparParametros(nomes: string[]) {
+    const q = new URLSearchParams(searchParams.toString())
+    nomes.forEach((n) => q.delete(n))
+    const qs = q.toString()
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+  }
+
+  // ?voz=evolucao (Ok Dental): abre a evolução; se já está aberta, não remonta (preserva o ditado).
+  function abrirEvolucaoVoz(p: Patient) {
+    if (!evolucaoAbertaRef.current) {
+      const prof = searchParams.get('prof')
+      setEvolucaoVoz({
+        appointment: consultaDeHoje(appointments, p.id, format(new Date(), 'yyyy-MM-dd')),
+        prof: prof && professionals.some((x) => x.id === prof) ? prof : null,
+      })
+      setEvolucaoAberta(true)
+    }
+    limparParametros(['voz', 'prof'])
+  }
+
+  // ?retorno=<data>&prof=&motivo= (pendência do Ok Dental): abre a nova consulta do retorno.
+  function abrirRetornoDaUrl() {
+    const data = searchParams.get('retorno') ?? ''
+    if (/^\d{4}-\d{2}-\d{2}$/.test(data)) {
+      setRetorno({ data, motivo: searchParams.get('motivo') ?? '', professionalId: searchParams.get('prof') ?? '' })
+    }
+    limparParametros(['retorno', 'prof', 'motivo'])
+  }
+
+  useEffect(() => {
+    if (vozParam !== 'evolucao' || loading || !patient || !clinicId || !profsCarregados || !escreverProntuario) return
+    abrirEvolucaoVoz(patient)
+  }, [vozParam, loading, patient, clinicId, profsCarregados, escreverProntuario]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!retornoParam || loading || !patient || !clinicId) return
+    // Parâmetro de uso único vindo da URL (sistema externo): consome e limpa.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    abrirRetornoDaUrl()
+  }, [retornoParam, loading, patient, clinicId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     async function load() {
@@ -545,14 +608,15 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
       {evolucaoAberta && clinicId && (
         <ModalEvolucao
           open={true}
-          appointment={null}
+          appointment={evolucaoVoz?.appointment ?? null}
           paciente={{ id: patient.id, name: patient.name }}
-          profissionalInicial={profissionalPadrao(professionals, userId, appointments.map((a) => a.professional_id))}
+          profissionalInicial={evolucaoVoz?.prof ?? profissionalPadrao(professionals, userId, appointments.map((a) => a.professional_id))}
           professionals={professionals}
           clinicId={clinicId}
-          onClose={() => setEvolucaoAberta(false)}
+          onClose={() => { setEvolucaoAberta(false); setEvolucaoVoz(null) }}
           onSaved={(r) => {
             setEvolucaoAberta(false)
+            setEvolucaoVoz(null)
             setRecarregar((k) => k + 1)
             if (r) setRetorno(r)
           }}
@@ -563,11 +627,17 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
         <ModalNovaConsulta
           open={true}
           onClose={() => setRetorno(null)}
-          onSaved={() => { setRetorno(null); setRecarregar((k) => k + 1) }}
+          onSaved={() => {
+            setRetorno(null)
+            setRecarregar((k) => k + 1)
+            // Retorno marcado: some a pendência de retorno do Ok Dental deste paciente.
+            const v = useVozStore.getState()
+            v.setPendencias(semRetorno(v.pendencias, patient.id))
+          }}
           initialDate={(() => { const [y, m, d] = retorno.data.split('-').map(Number); return new Date(y, m - 1, d) })()}
           initialPatientId={patient.id}
           initialProfessionalId={retorno.professionalId}
-          initialNotes={`Retorno: ${retorno.motivo}`}
+          initialNotes={retorno.motivo ? `Retorno: ${retorno.motivo}` : 'Retorno'}
           clinicId={clinicId}
           professionals={professionals}
           patients={[patient]}

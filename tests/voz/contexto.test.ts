@@ -50,7 +50,7 @@ describe('pacienteDaRota', () => {
 })
 
 describe('montarContexto', () => {
-  const base = { agora: 5, alvo: null, pacienteNaTela: null, professionalId: null, professionalName: null, dentistas: [] }
+  const base = { agora: 5, alvo: null, pacienteNaTela: null, professionalId: null, professionalName: null, dentistas: [], pendencias: null }
 
   it('sem alvo nem dentista', () => {
     expect(montarContexto(base)).toEqual({
@@ -76,6 +76,13 @@ describe('montarContexto', () => {
     const c = montarContexto({ ...base, pacienteNaTela: p, dentistas })
     expect(c.pacienteNaTela).toBe(p)
     expect(c.dentistas).toBe(dentistas)
+  })
+  it('pendência de retorno vem das pendências da evolução', () => {
+    const pendencias = { pacienteId: 'p1', pacienteNome: 'Maria', baixas: ['t1'], retorno: { data: '2027-06-01', motivo: 'limpeza', professionalId: 'd1' } }
+    expect(montarContexto({ ...base, pendencias }).pendenciaRetorno).toEqual({
+      paciente: { id: 'p1', nome: 'Maria', idade: null }, dataAlvo: '2027-06-01', dentistaId: 'd1', motivo: 'limpeza',
+    })
+    expect(montarContexto({ ...base, pendencias: { ...pendencias, retorno: null } }).pendenciaRetorno).toBeNull()
   })
 })
 

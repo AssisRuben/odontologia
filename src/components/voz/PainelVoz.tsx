@@ -1,9 +1,14 @@
 'use client'
 
-import { Mic, MicOff, Pause, Play } from 'lucide-react'
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { Mic, MicOff, Pause, Play, X } from 'lucide-react'
+import { ModalBaixaMaterial } from '@/components/kits/ModalBaixaMaterial'
 import type { EstadoEscuta } from '@/lib/voz/escuta'
 import type { EstadoVoz, Intencao, PacienteVoz } from '@/lib/voz/maquina'
+import { semBaixa } from '@/lib/voz/pendencias'
 import { cn } from '@/lib/utils'
+import { useVozStore } from '@/store/vozStore'
 
 export type AvisoVoz = { id: number; texto: string }
 
@@ -35,9 +40,61 @@ export function PainelVoz({ estado, escuta, erroEscuta, agora, avisos, onPausar,
             {a.texto}
           </div>
         ))}
+        <FaixaPendencias />
         <Indicador estado={estado} escuta={escuta} erro={erroEscuta} onPausar={onPausar} onRetomar={onRetomar} />
       </div>
     </div>
+  )
+}
+
+/** O que a evolução salva por voz deixou para depois: baixa de material e retorno. */
+function FaixaPendencias() {
+  const router = useRouter()
+  const pend = useVozStore((s) => s.pendencias)
+  const [fila, setFila] = useState<string[]>([])
+
+  function fecharBaixa(resolvido: boolean) {
+    const v = useVozStore.getState()
+    if (resolvido) v.setPendencias(semBaixa(v.pendencias, fila[0]))
+    setFila((f) => f.slice(1))
+  }
+
+  function agendarRetorno() {
+    if (!pend?.retorno) return
+    const q = new URLSearchParams({ aba: 'consultas', retorno: pend.retorno.data, prof: pend.retorno.professionalId, motivo: pend.retorno.motivo })
+    router.push(`/pacientes/${pend.pacienteId}?${q.toString()}`)
+  }
+
+  const partes: string[] = []
+  if (pend && pend.baixas.length > 0) partes.push(`baixa de material (${pend.baixas.length})`)
+  if (pend?.retorno) {
+    const [, m, d] = pend.retorno.data.split('-')
+    partes.push(`agendar retorno (${d}/${m})`)
+  }
+  const botao = 'h-8 px-3 rounded-lg border border-petroleo bg-petroleo-50 text-sm font-medium text-petroleo hover:bg-petroleo-100'
+
+  return (
+    <>
+      {fila.length > 0 && <ModalBaixaMaterial key={fila[0]} treatmentId={fila[0]} onClose={fecharBaixa} />}
+      {pend && partes.length > 0 && (
+        <div role="status" className="max-w-md rounded-xl border border-linha bg-white px-4 py-3 shadow-lg">
+          <div className="flex items-start gap-3">
+            <p className="flex-1 text-sm text-tinta">
+              <span className="font-semibold">Pendências de {pend.pacienteNome}:</span> {partes.join(' · ')}
+            </p>
+            <button type="button" onClick={() => useVozStore.getState().setPendencias(null)} aria-label="Dispensar pendências" title="Dispensar" className="p-1 -m-1 rounded-full text-tinta-4 hover:bg-porcelana hover:text-tinta-2">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {pend.baixas.length > 0 && (
+              <button type="button" onClick={() => setFila(pend.baixas)} disabled={fila.length > 0} className={cn(botao, 'disabled:opacity-50')}>Dar baixa</button>
+            )}
+            {pend.retorno && <button type="button" onClick={agendarRetorno} className={botao}>Agendar retorno</button>}
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 
