@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { criarEscuta, type EstadoEscuta } from '@/lib/voz/escuta'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { ATRASO_REINICIO_MS, criarEscuta, type EstadoEscuta } from '@/lib/voz/escuta'
 import type { SpeechRecognitionLike, SpeechResultEvent } from '@/components/ia/fala'
 
 class Falso implements SpeechRecognitionLike {
@@ -34,7 +34,12 @@ function montar(max?: number) {
   return { escuta, finais, estados, rec: () => Falso.ultimo }
 }
 
+const passo = () => vi.advanceTimersByTime(ATRASO_REINICIO_MS)
+
 describe('criarEscuta', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
   it('configura o reconhecimento e avisa que está ouvindo', () => {
     const { escuta, estados, rec } = montar()
     escuta.iniciar()
@@ -49,6 +54,8 @@ describe('criarEscuta', () => {
     const { escuta, estados, rec } = montar()
     escuta.iniciar()
     rec().onend?.()
+    expect(rec().starts).toBe(1)
+    passo()
     expect(rec().starts).toBe(2)
     expect(estados).toHaveLength(1)
   })
@@ -65,10 +72,14 @@ describe('criarEscuta', () => {
     const { escuta, estados, rec } = montar()
     escuta.iniciar()
     const r = rec()
-    for (let i = 0; i < 5; i++) r.onend?.()
+    for (let i = 0; i < 5; i++) {
+      r.onend?.()
+      passo()
+    }
     expect(r.starts).toBe(6)
     expect(estados.at(-1)?.[0]).toBe('ouvindo')
     r.onend?.()
+    passo()
     expect(estados.at(-1)).toEqual(['falhou', 'A escuta parou.'])
     expect(r.starts).toBe(6)
   })
@@ -77,9 +88,15 @@ describe('criarEscuta', () => {
     const { escuta, estados, rec } = montar()
     escuta.iniciar()
     const r = rec()
-    for (let i = 0; i < 4; i++) r.onend?.()
+    for (let i = 0; i < 4; i++) {
+      r.onend?.()
+      passo()
+    }
     r.final('oi')
-    for (let i = 0; i < 5; i++) r.onend?.()
+    for (let i = 0; i < 5; i++) {
+      r.onend?.()
+      passo()
+    }
     expect(estados.some(([e]) => e === 'falhou')).toBe(false)
   })
 
@@ -98,6 +115,7 @@ describe('criarEscuta', () => {
     escuta.iniciar()
     rec().onerror?.({ error: 'no-speech' })
     rec().onend?.()
+    passo()
     expect(rec().starts).toBe(2)
     expect(estados.some(([e]) => e === 'falhou')).toBe(false)
   })
@@ -107,7 +125,9 @@ describe('criarEscuta', () => {
     escuta.iniciar()
     rec().onerror?.({ error: 'network' })
     rec().onend?.()
+    passo()
     rec().onend?.()
+    passo()
     expect(estados.at(-1)).toEqual(['falhou', 'Sem conexão com o serviço de ditado.'])
   })
 
@@ -122,14 +142,46 @@ describe('criarEscuta', () => {
     expect(r.starts).toBe(1)
   })
 
-  it('start que lança conta como reinício e falha ao passar do limite', () => {
+  it('start que lança tenta maxReinicios + 1 vezes, com atraso, e falha', () => {
     const estados: EstadoEscuta[] = []
+    let tentativas = 0
     class Quebrado extends Falso {
       start() {
+        tentativas++
         throw new Error('InvalidStateError')
       }
     }
     criarEscuta(Quebrado, { onFinal() {}, onEstado: (e) => estados.push(e) }, { maxReinicios: 2 }).iniciar()
+    expect(tentativas).toBe(1)
+    vi.advanceTimersByTime(ATRASO_REINICIO_MS * 5)
+    expect(tentativas).toBe(3)
     expect(estados).toEqual(['falhou'])
+  })
+
+  it('start que lança uma vez e depois funciona anuncia ouvindo uma única vez', () => {
+    const estados: EstadoEscuta[] = []
+    let n = 0
+    class Uma extends Falso {
+      start() {
+        if (n++ === 0) throw new Error('InvalidStateError')
+      }
+    }
+    criarEscuta(Uma, { onFinal() {}, onEstado: (e) => estados.push(e) }).iniciar()
+    expect(estados).toEqual([])
+    passo()
+    expect(estados).toEqual(['ouvindo'])
+    Falso.ultimo.onend?.()
+    passo()
+    expect(estados).toEqual(['ouvindo'])
+  })
+
+  it('parar durante um reinício pendente impede o start', () => {
+    const { escuta, rec } = montar()
+    escuta.iniciar()
+    const r = rec()
+    r.onend?.()
+    escuta.parar()
+    vi.advanceTimersByTime(ATRASO_REINICIO_MS * 2)
+    expect(r.starts).toBe(1)
   })
 })

@@ -2,6 +2,9 @@ import { mensagemErroDitado, type SpeechRecognitionLike } from '@/components/ia/
 
 export type EstadoEscuta = 'ouvindo' | 'parada' | 'falhou'
 
+/** Espera antes de cada reinício automático, para não esgotar as tentativas em milissegundos. */
+export const ATRASO_REINICIO_MS = 500
+
 const ERROS_FATAIS = new Set(['not-allowed', 'audio-capture', 'service-not-allowed', 'language-not-supported'])
 
 /**
@@ -18,9 +21,17 @@ export function criarEscuta(
   let ativa = false
   let reinicios = 0
   let ultimoErro: string | undefined
+  let anunciou = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  function cancelarTimer() {
+    if (timer) clearTimeout(timer)
+    timer = null
+  }
 
   function falhar(erro?: string) {
     ativa = false
+    cancelarTimer()
     desmontar()
     h.onEstado('falhou', mensagemErroDitado(erro) ?? 'A escuta parou.')
   }
@@ -44,6 +55,10 @@ export function criarEscuta(
     if (!rec) return false
     try {
       rec.start()
+      if (!anunciou) {
+        anunciou = true
+        h.onEstado('ouvindo')
+      }
       return true
     } catch {
       return false
@@ -58,7 +73,12 @@ export function criarEscuta(
       falhar(ultimoErro)
       return
     }
-    if (!comecar()) reiniciarOuFalhar()
+    cancelarTimer()
+    timer = setTimeout(() => {
+      timer = null
+      if (!ativa) return
+      if (!comecar()) reiniciarOuFalhar()
+    }, ATRASO_REINICIO_MS)
   }
 
   return {
@@ -90,11 +110,12 @@ export function criarEscuta(
       ativa = true
       reinicios = 0
       ultimoErro = undefined
-      if (comecar()) h.onEstado('ouvindo')
-      else reiniciarOuFalhar()
+      anunciou = false
+      if (!comecar()) reiniciarOuFalhar()
     },
     parar() {
       ativa = false
+      cancelarTimer()
       desmontar()
       h.onEstado('parada')
     },
