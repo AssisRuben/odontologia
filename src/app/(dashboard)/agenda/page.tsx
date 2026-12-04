@@ -648,22 +648,28 @@ function AgendaConteudo() {
               )}
             </button>
 
-            {/* Computador: mostra/esconde o painel da direita */}
+            {/* Computador: mostra/esconde o painel do dia, à direita de Nova consulta.
+                Com o painel escondido, mostra quantos estão na sala de espera e quantas faltam confirmar. */}
             <button
               onClick={alternarPainelAgenda}
-              title={sidebarCollapsed ? 'Mostrar painel do dia' : 'Esconder painel do dia'}
-              aria-label={
-                sidebarCollapsed
-                  ? `Mostrar painel do dia${waitingToday.length + aConfirmar.length > 0 ? ' (há pacientes aguardando ou consultas a confirmar)' : ''}`
-                  : 'Esconder painel do dia'
-              }
               aria-expanded={!sidebarCollapsed}
-              className="hidden md:grid relative w-10 h-10 place-items-center rounded-[10px] bg-white ring-1 ring-inset ring-linha text-tinta-3 hover:text-tinta shrink-0 transition-colors"
+              aria-label={`${sidebarCollapsed ? 'Mostrar' : 'Esconder'} painel do dia${waitingToday.length > 0 ? `, ${waitingToday.length} na sala de espera` : ''}${aConfirmar.length > 0 ? `, ${aConfirmar.length} a confirmar` : ''}`}
+              className={cn(
+                'hidden md:flex items-center gap-1.5 h-10 px-3 rounded-[10px] text-sm font-semibold ring-1 ring-inset shrink-0 transition-colors',
+                sidebarCollapsed ? 'bg-white text-tinta ring-linha hover:ring-petroleo/40' : 'bg-[#DFE6E7] text-tinta ring-transparent',
+              )}
             >
               {sidebarCollapsed ? <PanelRightOpen className="w-4 h-4" /> : <PanelRightClose className="w-4 h-4" />}
-              {/* Painel escondido: avisa que há gente na sala de espera ou consulta por confirmar */}
-              {sidebarCollapsed && waitingToday.length + aConfirmar.length > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-gengiva ring-2 ring-white" />
+              Painel do dia
+              {sidebarCollapsed && waitingToday.length > 0 && (
+                <span title="Na sala de espera" className="text-xs font-semibold rounded-full px-1.5 py-px bg-[#ECE7FA] text-[#43348A] tabular-nums">
+                  {waitingToday.length}
+                </span>
+              )}
+              {sidebarCollapsed && aConfirmar.length > 0 && (
+                <span title="Falta confirmar" className="text-xs font-semibold rounded-full px-1.5 py-px bg-[#FFF5E1] text-[#6A4A0C] tabular-nums">
+                  {aConfirmar.length}
+                </span>
               )}
             </button>
           </div>
