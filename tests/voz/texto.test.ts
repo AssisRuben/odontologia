@@ -48,3 +48,14 @@ describe('comandoLocal', () => {
     expect(comandoLocal('dois comprimidos por dia')).toBeNull()
   })
 })
+
+describe('comandoLocal com comAtivacao: false', () => {
+  it('"sim"/"pode" não confirmam sem ativação; confirma/negar/número sim', () => {
+    expect(comandoLocal('Sim.', { comAtivacao: false })).toBeNull()
+    expect(comandoLocal('pode', { comAtivacao: false })).toBeNull()
+    expect(comandoLocal('confirma', { comAtivacao: false })).toEqual({ tipo: 'confirmar' })
+    expect(comandoLocal('não', { comAtivacao: false })).toEqual({ tipo: 'negar' })
+    expect(comandoLocal('dois', { comAtivacao: false })).toEqual({ tipo: 'numero', n: 2 })
+    expect(comandoLocal('sim', { comAtivacao: true })).toEqual({ tipo: 'confirmar' })
+  })
+})

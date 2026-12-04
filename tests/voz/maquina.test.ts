@@ -69,18 +69,26 @@ describe('comandos de controle', () => {
     expect(r.estado).toEqual({ fase: 'executando' })
     expect(r.efeitos).toEqual([{ tipo: 'salvarTela' }])
   })
-  it('salvar com tela que precisa organizar → organizarTela + aviso', () => {
+  it('salvar com tela que precisa organizar → organizarTela, sem aviso ainda', () => {
     const r = reduzir(OCIOSO, fala('ok dental salvar'), { ...ctx, tela: { ...anamneseMaria, precisaOrganizar: true } })
-    expect(r.estado).toEqual({ fase: 'executando' })
-    expect(r.efeitos).toEqual([
-      { tipo: 'organizarTela' },
-      { tipo: 'aviso', texto: "Confira o que a IA preencheu e diga 'Ok Dental, salvar'" },
-    ])
+    expect(r.estado).toEqual({ fase: 'executando', organizando: true })
+    expect(r.efeitos).toEqual([{ tipo: 'organizarTela' }])
+  })
+  it('organizou com sucesso → só então pede para conferir', () => {
+    const r = reduzir({ fase: 'executando', organizando: true }, { tipo: 'concluido', mensagem: 'qualquer' }, ctx)
+    expect(r).toEqual({
+      estado: OCIOSO,
+      efeitos: [{ tipo: 'aviso', texto: "Confira o que a IA preencheu e diga 'Ok Dental, salvar'" }, { tipo: 'bip' }],
+    })
+  })
+  it('organizar falhou → só o erro', () => {
+    const r = reduzir({ fase: 'executando', organizando: true }, { tipo: 'falhou', mensagem: 'IA fora' }, ctx)
+    expect(r).toEqual({ estado: OCIOSO, efeitos: [{ tipo: 'aviso', texto: 'IA fora' }] })
   })
   it('salvar com ditado novo organiza antes', () => {
     const r = reduzir(OCIOSO, fala('pressão 12 por 8 ok dental salvar'), { ...ctx, tela: anamneseMaria })
-    expect(r.estado).toEqual({ fase: 'executando' })
-    expect(r.efeitos.map((f) => f.tipo)).toEqual(['ditar', 'organizarTela', 'aviso'])
+    expect(r.estado).toEqual({ fase: 'executando', organizando: true })
+    expect(r.efeitos.map((f) => f.tipo)).toEqual(['ditar', 'organizarTela'])
     expect(r.efeitos.some((f) => f.tipo === 'salvarTela')).toBe(false)
   })
   it('cancelar com tela → cancelarTela e ocioso', () => {
@@ -192,7 +200,7 @@ describe('painéis', () => {
   })
   it('anamnese abre com o modelo pedido', () => {
     const c: EstadoVoz = { fase: 'confirmandoPaciente', intencao: { tipo: 'anamnese', modelo: 'infantil' }, paciente: maria, ate: 20_000 }
-    expect(reduzir(c, fala('sim'), ctx).efeitos)
+    expect(reduzir(c, fala('confirma'), ctx).efeitos)
       .toEqual([{ tipo: 'abrir', paciente: maria, destino: 'anamnese', modelo: 'infantil', dentistaId: null }])
   })
 })
@@ -476,5 +484,35 @@ describe('correções da revisão (rodada 1)', () => {
     const r = reduzir({ fase: 'interpretando' }, interpretado(cmd('agendar_retorno', { dentista: 'Dr. Paulo', dataAlvo: '2027-07-01' })),
       { ...ctx, pacienteNaTela: joao, dentistas: [ana, p1, p2], dentistaDoUsuario: ana })
     expect(r.estado).toMatchObject({ fase: 'escolhendoDentista', lista: [p1, p2] })
+  })
+})
+
+describe('"sim"/"pode" só confirmam depois de "Ok Dental"', () => {
+  const P: EstadoVoz = { fase: 'confirmandoPaciente', intencao: { tipo: 'abrir' }, paciente: maria, ate: 20_000 }
+  const D: EstadoVoz = { fase: 'confirmandoDescarte', seguir: { intencao: { tipo: 'abrir' }, paciente: joao }, ate: 20_000 }
+  const H: EstadoVoz = { fase: 'confirmandoHorario', paciente: maria, dentista: ana, intencao: retorno(), oferta: oferta(1), ate: 20_000 }
+
+  for (const [nome, estado] of [['confirmandoPaciente', P], ['confirmandoDescarte', D], ['confirmandoHorario', H]] as const) {
+    it(`${nome}: "Sim." / "pode" sozinhos não têm efeito`, () => {
+      expect(reduzir(estado, fala('Sim.'), ctx)).toEqual({ estado, efeitos: [] })
+      expect(reduzir(estado, fala('pode'), ctx)).toEqual({ estado, efeitos: [] })
+    })
+    it(`${nome}: "ok dental sim" confirma`, () => {
+      const r = reduzir(estado, fala('ok dental sim'), ctx)
+      expect(r.efeitos.length).toBeGreaterThan(0)
+      expect(r.estado).not.toEqual(estado)
+    })
+  }
+  it('"ok dental, pode" marca o retorno; "confirma" sem ativação também', () => {
+    expect(reduzir(H, fala('ok dental, pode'), ctx).efeitos[0]).toMatchObject({ tipo: 'marcarRetorno' })
+    expect(reduzir(H, fala('confirma'), ctx).efeitos[0]).toMatchObject({ tipo: 'marcarRetorno' })
+  })
+  it('"ok dental sim" no descarte cancela a tela e segue', () => {
+    expect(reduzir(D, fala('ok dental sim'), ctx).efeitos[0]).toEqual({ tipo: 'cancelarTela' })
+  })
+  it('negar e número continuam valendo sem ativação', () => {
+    expect(reduzir(P, fala('não'), ctx).estado).toEqual(OCIOSO)
+    const E: EstadoVoz = { fase: 'escolhendoPaciente', intencao: { tipo: 'abrir' }, lista: [maria, joao], ate: 20_000 }
+    expect(reduzir(E, fala('dois'), ctx).estado).toMatchObject({ fase: 'confirmandoPaciente', paciente: joao })
   })
 })

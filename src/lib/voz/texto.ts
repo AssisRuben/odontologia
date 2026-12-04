@@ -63,10 +63,17 @@ const SIMPLES: Record<string, ComandoLocal> = {
   'para de ouvir': { tipo: 'parar' }, dormir: { tipo: 'parar' },
 }
 
-/** A frase inteira precisa ser só o comando; qualquer outra coisa devolve null. */
-export function comandoLocal(texto: string): ComandoLocal | null {
+/** Confirmações frouxas: valem só logo depois do "Ok Dental" (a fala do paciente "Sim." não confirma nada). */
+const SO_COM_ATIVACAO = new Set(['sim', 'pode'])
+
+/**
+ * A frase inteira precisa ser só o comando; qualquer outra coisa devolve null.
+ * `comAtivacao: false` (resposta a painel sem "Ok Dental"): "sim"/"pode" não contam como confirmar.
+ */
+export function comandoLocal(texto: string, opts: { comAtivacao?: boolean } = {}): ComandoLocal | null {
   const t = normalizarFala(texto)
   if (!t) return null
+  if (opts.comAtivacao === false && SO_COM_ATIVACAO.has(t)) return null
   if (Object.hasOwn(SIMPLES, t)) return SIMPLES[t]
 
   const num = /^(?:(?:numero|opcao|o) )?(\S+)$/.exec(t)

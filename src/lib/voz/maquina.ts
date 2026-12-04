@@ -27,7 +27,7 @@ export type EstadoVoz =
   | { fase: 'buscandoHorarios'; paciente: PacienteVoz; dentista: DentistaVoz; intencao: Retorno }
   | { fase: 'escolhendoHorario'; paciente: PacienteVoz; dentista: DentistaVoz; intencao: Retorno; ofertas: OfertaVoz[]; ate: number }
   | { fase: 'confirmandoHorario'; paciente: PacienteVoz; dentista: DentistaVoz; intencao: Retorno; oferta: OfertaVoz; ate: number }
-  | { fase: 'executando'; retorno?: FluxoRetorno } // aguardando salvar/organizar/marcar terminar
+  | { fase: 'executando'; retorno?: FluxoRetorno; organizando?: true } // aguardando salvar/organizar/marcar terminar
 
 export type ContextoVoz = {
   agora: number
@@ -113,7 +113,9 @@ export function reduzir(estado: EstadoVoz, evento: EventoVoz, ctx: ContextoVoz):
         ofertas: evento.ofertas, ate: ctx.agora + CONFIRMACAO_MS,
       })
     case 'concluido':
-      return estado.fase === 'executando' ? ir(OCIOSO, [aviso(evento.mensagem), { tipo: 'bip' }]) : fica
+      if (estado.fase !== 'executando') return fica
+      // Organizou para salvar: só agora pede para conferir (se falhar, só o erro aparece).
+      return ir(OCIOSO, [aviso(estado.organizando ? TXT.organizar : evento.mensagem), { tipo: 'bip' }])
     case 'falhou':
       // Busca que falhou (rede, prazo) também fecha: nenhuma fase de espera fica presa.
       if (estado.fase === 'buscandoPaciente' || estado.fase === 'buscandoHorarios') return ir(OCIOSO, [aviso(evento.mensagem)])
@@ -169,7 +171,7 @@ function controle(c: Controle, ctx: ContextoVoz, efeitos: EfeitoVoz[], ditouAgor
       if (!tela) return ir(OCIOSO, [...efeitos, aviso(TXT.nadaSalvar)])
       // Ditado novo nesta mesma fala também exige organizar e mostrar antes de gravar.
       if (tela.precisaOrganizar || ditouAgora) {
-        return ir({ fase: 'executando' }, [...efeitos, { tipo: 'organizarTela' }, aviso(TXT.organizar)])
+        return ir({ fase: 'executando', organizando: true }, [...efeitos, { tipo: 'organizarTela' }])
       }
       return ir({ fase: 'executando' }, [...efeitos, { tipo: 'salvarTela' }])
     case 'cancelar':
@@ -183,10 +185,13 @@ function controle(c: Controle, ctx: ContextoVoz, efeitos: EfeitoVoz[], ditouAgor
   }
 }
 
-/** Painéis: responde com ou sem "Ok Dental"; outro comando com "Ok Dental" abandona o painel. */
+/**
+ * Painéis: responde com ou sem "Ok Dental"; outro comando com "Ok Dental" abandona o painel.
+ * Sem "Ok Dental" só confirma/confirmo/confirmar confirmam; "sim"/"pode" exigem a ativação na mesma fala.
+ */
 function falaNoPainel(estado: Painel, texto: string, ctx: ContextoVoz): Resultado {
   const s = separarAtivacao(texto)
-  const c = comandoLocal(s.ativou ? s.depois : s.antes)
+  const c = comandoLocal(s.ativou ? s.depois : s.antes, { comAtivacao: s.ativou })
   if (c && (c.tipo === 'confirmar' || c.tipo === 'negar' || c.tipo === 'numero' || c.tipo === 'cancelar')) {
     return responder(estado, c, ctx)
   }

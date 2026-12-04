@@ -143,7 +143,7 @@ export function criarExecutor(d: DepsExecutor): { executar(e: EfeitoVoz): void; 
       case 'buscarPacientes': void buscarPacientes(e.nome); return
       case 'ditar': d.alvo()?.ditar(e.texto); return
       case 'abrir': return d.navegar(urlDoAbrir(e))
-      case 'organizarTela': void tela('organizar', "Confira e diga 'Ok Dental, salvar'"); return
+      case 'organizarTela': void tela('organizar', "Confira o que a IA preencheu e diga 'Ok Dental, salvar'"); return
       case 'salvarTela': void tela('salvar', 'Salvo'); return
       case 'cancelarTela': d.alvo()?.cancelar(); return
       case 'trocarModelo': {
