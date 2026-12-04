@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null)
   const raw = body && typeof body === 'object' ? (body as Record<string, unknown>).texto : undefined
   const texto = typeof raw === 'string' ? raw.trim() : ''
-  return withClinic('agente testar', async ({ clinicId, admin }) => {
+  return withClinic('agente testar', { modulo: 'agente_ia', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!texto || texto.length > MAX_INCOMING_CHARS) return { status: 422, body: { error: 'Mensagem vazia ou longa demais' } }
     const r = await simulateAgent(createAgentDeps(admin), clinicId, texto, new Date())
     if (r === 'no_key') return { status: NO_KEY_ERROR.status, body: { error: NO_KEY_ERROR.error } }

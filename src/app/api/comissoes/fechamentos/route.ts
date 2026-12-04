@@ -11,7 +11,7 @@ import { ERROS_COMISSAO } from '@/lib/comissoes/rotas'
 export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest) {
-  return withClinic('comissoes fechamentos POST', async ({ clinicId, admin }) => {
+  return withClinic('comissoes fechamentos POST', { modulo: 'financeiro', nivel: 'write' }, async ({ clinicId, admin }) => {
     const v = validarFechamento(await req.json().catch(() => null))
     if (!v.ok) return { status: v.status, body: { error: v.error } }
     const repo = createComissoesRepo(admin)

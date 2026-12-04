@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 
 export async function DELETE(_req: NextRequest, ctx: RouteContext<'/api/comissoes/fechamentos/[id]'>) {
   const { id } = await ctx.params
-  return withClinic('comissoes fechamentos DELETE', async ({ clinicId, admin }) => {
+  return withClinic('comissoes fechamentos DELETE', { modulo: 'financeiro', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 422, body: { error: 'Identificador inválido' } }
     try {
       await createComissoesRepo(admin).reabrir(clinicId, id)

@@ -9,6 +9,7 @@ export interface CreateChargeInput {
   clinicId: string
   patientId: string
   budgetId?: string | null
+  appointmentId?: string | null
   amountCents: number
   description: string
   kind: ChargeKind
@@ -31,6 +32,7 @@ export interface CreatingRow {
   clinicId: string
   patientId: string
   budgetId: string | null
+  appointmentId: string | null
   groupId: string
   kind: ChargeKind
   installmentNumber: number | null
@@ -44,6 +46,7 @@ export interface CreatingRow {
 export interface ChargeDeps {
   getPatient(clinicId: string, patientId: string): Promise<ChargePatient | null>
   budgetBelongsToPatient(clinicId: string, patientId: string, budgetId: string): Promise<boolean>
+  appointmentBelongsToPatient(clinicId: string, patientId: string, appointmentId: string): Promise<boolean>
   savePatientCpf(clinicId: string, patientId: string, cpf: string): Promise<void>
   getConnection(clinicId: string): Promise<{
     provider: PaymentProvider
@@ -103,6 +106,10 @@ export async function createCharge(input: CreateChargeInput, deps: ChargeDeps, n
     return fail(404, 'Paciente não encontrado')
   }
 
+  if (input.appointmentId && !(await deps.appointmentBelongsToPatient(clinicId, patientId, input.appointmentId))) {
+    return fail(404, 'Consulta não encontrada')
+  }
+
   const given = input.cpf?.trim() ? input.cpf : null
   let cpf: string
   if (given) {
@@ -139,6 +146,7 @@ export async function createCharge(input: CreateChargeInput, deps: ChargeDeps, n
     clinicId,
     patientId,
     budgetId: input.budgetId ?? null,
+    appointmentId: input.appointmentId ?? null,
     groupId,
     kind: input.kind,
     installmentNumber: single ? null : i.number,

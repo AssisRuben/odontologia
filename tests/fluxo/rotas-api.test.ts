@@ -7,7 +7,7 @@ const UUID = '11111111-1111-4111-8111-111111111111'
 
 vi.mock('@/lib/ia/rotas', async (orig) => ({
   ...(await orig<typeof import('@/lib/ia/rotas')>()),
-  withClinic: async (_l: string, run: (c: unknown) => Promise<{ status: number; body: unknown }>) => {
+  withClinic: async (_l: string, _e: unknown, run: (c: unknown) => Promise<{ status: number; body: unknown }>) => {
     const r = await run({ clinicId: CLINIC, userId: USER, admin: {} })
     return Response.json(r.body, { status: r.status })
   },

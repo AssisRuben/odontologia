@@ -407,22 +407,498 @@ CREATE INDEX ON anamneses (patient_id);
 CREATE INDEX ON evolutions (patient_id);
 
 
--- ── Permissões (RLS) ────────────────────────────────────────
--- Cada usuário só acessa a(s) clínica(s) em que tem um profissional
--- vinculado (professionals.user_id = auth.uid()).
+-- ── Cargos e usuários ──────────────────────────────────────
+-- Cargos (clinic_roles) e vínculos login → clínica (clinic_users), funções de acesso
+-- usadas pelas policies e trava do último Dono. Igual a supabase/2026-11-29-cargos-usuarios.sql.
 
--- SECURITY DEFINER para não depender da RLS de professionals (evita recursão).
+-- Tabelas.
+-- Só o servidor e as funções SECURITY DEFINER leem e escrevem: RLS ligada, sem policy.
+
+CREATE TABLE IF NOT EXISTS clinic_roles (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  clinic_id   UUID NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  is_owner    BOOLEAN NOT NULL DEFAULT FALSE,
+  permissions JSONB NOT NULL DEFAULT '{}',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (id, clinic_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS clinic_roles_clinic_name_uidx ON clinic_roles (clinic_id, lower(name));
+CREATE UNIQUE INDEX IF NOT EXISTS clinic_roles_one_owner_uidx ON clinic_roles (clinic_id) WHERE is_owner;
+
+CREATE TABLE IF NOT EXISTS clinic_users (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  clinic_id       UUID NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
+  user_id         UUID NOT NULL UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
+  role_id         UUID NOT NULL REFERENCES clinic_roles(id),
+  professional_id UUID REFERENCES professionals(id) ON DELETE SET NULL,
+  name            TEXT,
+  active          BOOLEAN NOT NULL DEFAULT TRUE,
+  invited_at      TIMESTAMPTZ,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  -- O cargo é sempre da mesma clínica do vínculo.
+  CONSTRAINT clinic_users_role_same_clinic FOREIGN KEY (role_id, clinic_id) REFERENCES clinic_roles (id, clinic_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS clinic_users_professional_uidx ON clinic_users (professional_id) WHERE professional_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS clinic_users_clinic_idx ON clinic_users (clinic_id);
+CREATE INDEX IF NOT EXISTS clinic_users_role_idx ON clinic_users (role_id);
+
+ALTER TABLE clinic_roles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinic_users ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE clinic_roles FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE clinic_users FROM PUBLIC, anon, authenticated;
+
+-- ── Módulos do sistema ──────────────────────────────────────
+-- Deve ficar igual a MODULOS em src/lib/acesso/modulos.ts (há um teste).
+
+CREATE OR REPLACE FUNCTION public.modulos_sistema()
+RETURNS TEXT[]
+LANGUAGE sql
+IMMUTABLE
+SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT ARRAY['agenda','pacientes','prontuario','orcamentos','financeiro','convenios','mensagens','agente_ia','protese','estoque','relatorios','configuracoes']::TEXT[]
+$fn$;
+REVOKE ALL ON FUNCTION public.modulos_sistema() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.modulos_sistema() TO authenticated, service_role;
+
+-- ── Cargos prontos da clínica ───────────────────────────────
+-- Cria Dono + Dentista + Recepcionista se faltarem e devolve o id do Dono.
+-- As permissões devem ficar iguais a CARGOS_PRONTOS em src/lib/acesso/cargosProntos.ts
+-- (há um teste). O Dono não precisa de permissões: is_owner vale escrita em tudo.
+
+CREATE OR REPLACE FUNCTION public.seed_clinic_roles(p_clinic UUID)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public
+AS $fn$
+DECLARE v_dono UUID;
+BEGIN
+  SELECT id INTO v_dono FROM clinic_roles WHERE clinic_id = p_clinic AND is_owner;
+  IF v_dono IS NULL THEN
+    INSERT INTO clinic_roles (clinic_id, name, is_owner, permissions)
+    VALUES (p_clinic, 'Dono', TRUE, '{}'::jsonb)
+    RETURNING id INTO v_dono;
+  END IF;
+
+  -- cargo:Dentista
+  INSERT INTO clinic_roles (clinic_id, name, permissions)
+  SELECT p_clinic, 'Dentista', '{"agenda":"write","pacientes":"write","prontuario":"write","orcamentos":"write","financeiro":"none","convenios":"read","mensagens":"read","agente_ia":"none","protese":"write","estoque":"write","relatorios":"none","configuracoes":"none"}'::jsonb
+  WHERE NOT EXISTS (SELECT 1 FROM clinic_roles WHERE clinic_id = p_clinic AND lower(name) = lower('Dentista'));
+
+  -- cargo:Recepcionista
+  INSERT INTO clinic_roles (clinic_id, name, permissions)
+  SELECT p_clinic, 'Recepcionista', '{"agenda":"write","pacientes":"write","prontuario":"none","orcamentos":"write","financeiro":"write","convenios":"write","mensagens":"write","agente_ia":"write","protese":"write","estoque":"write","relatorios":"none","configuracoes":"none"}'::jsonb
+  WHERE NOT EXISTS (SELECT 1 FROM clinic_roles WHERE clinic_id = p_clinic AND lower(name) = lower('Recepcionista'));
+
+  RETURN v_dono;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.seed_clinic_roles(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.seed_clinic_roles(UUID) TO service_role;
+
+-- ── Migração dos logins antigos ─────────────────────────────
+-- Roda antes de trocar user_clinic_ids e o cadastro: se a pré-verificação falhar,
+-- nada do que já existe foi alterado. Rodar de novo não duplica nada.
+
+DO $mig$
+DECLARE
+  v_multi   TEXT;
+  v_ambig   TEXT;
+  v_criados INTEGER;
+BEGIN
+  -- Só entram clínicas que ainda não têm nenhum vínculo: numa nova execução, um login
+  -- removido de clinic_users (mas ainda em professionals.user_id) não volta como Dono.
+
+  -- Logins que apareceriam como Dono em mais de uma clínica.
+  SELECT string_agg(user_id::text, ', ' ORDER BY user_id) INTO v_multi FROM (
+    SELECT p.user_id
+    FROM professionals p
+    WHERE p.user_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM clinic_users cu WHERE cu.user_id = p.user_id)
+      AND NOT EXISTS (SELECT 1 FROM clinic_users cu2 WHERE cu2.clinic_id = p.clinic_id)
+    GROUP BY p.user_id
+    HAVING count(DISTINCT p.clinic_id) > 1
+  ) x;
+
+  -- Clínicas com mais de um login distinto.
+  SELECT string_agg(clinic_id::text, ', ' ORDER BY clinic_id) INTO v_ambig FROM (
+    SELECT p.clinic_id
+    FROM professionals p
+    WHERE p.user_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM clinic_users cu WHERE cu.user_id = p.user_id)
+      AND NOT EXISTS (SELECT 1 FROM clinic_users cu2 WHERE cu2.clinic_id = p.clinic_id)
+    GROUP BY p.clinic_id
+    HAVING count(DISTINCT p.user_id) > 1
+  ) x;
+
+  IF v_multi IS NOT NULL OR v_ambig IS NOT NULL THEN
+    RAISE EXCEPTION 'Migração de cargos parada. Nada foi alterado. Logins (user_id) em mais de uma clínica: [%]. Clínicas (clinic_id) com mais de um login: [%]. Cada clínica precisa de um único login para virar Dono: antes de rodar de novo, faça UPDATE professionals SET user_id = NULL nos logins que NÃO devem virar Dono (deixe só um por clínica, e cada login numa só clínica). Depois da migração, convide essas pessoas de novo em Configurações → Usuários.',
+      COALESCE(v_multi, ''), COALESCE(v_ambig, '');
+  END IF;
+
+  PERFORM public.seed_clinic_roles(c.id) FROM clinics c;
+
+  -- Em cada clínica ainda sem vínculos, o login vira Dono, ligado ao profissional mais antigo dele.
+  INSERT INTO clinic_users (clinic_id, user_id, role_id, professional_id, name)
+  SELECT DISTINCT ON (p.user_id) p.clinic_id, p.user_id, r.id, p.id, p.name
+  FROM professionals p
+  JOIN clinic_roles r ON r.clinic_id = p.clinic_id AND r.is_owner
+  WHERE p.user_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM clinic_users cu WHERE cu.user_id = p.user_id)
+    AND NOT EXISTS (SELECT 1 FROM clinic_users cu2 WHERE cu2.clinic_id = p.clinic_id)
+  ORDER BY p.user_id, p.created_at, p.id
+  ON CONFLICT DO NOTHING;
+  GET DIAGNOSTICS v_criados = ROW_COUNT;
+
+  RAISE NOTICE 'Migração de cargos: % vínculo(s) criado(s) em clinic_users.', v_criados;
+END $mig$;
+
+-- ── Planos e situação da clínica ───────────────────────────
+-- Igual a supabase/2026-12-01-planos-admin.sql (o GRANT por coluna de clinics, o
+-- limite de profissionais e o plano Fundadora ficam no fim deste arquivo).
+
+-- ── Planos ──────────────────────────────────────────────────
+-- Cadastrados pelo Admin da plataforma (servidor). modules = módulos opcionais
+-- liberados (os essenciais valem sempre). max_professionals nulo = sem limite.
+-- public = aparece no site/cadastro; o cadastro novo usa o público ativo de menor sort_order.
+
+CREATE TABLE IF NOT EXISTS plans (
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name              TEXT NOT NULL,
+  description       TEXT,
+  price_cents       INTEGER NOT NULL DEFAULT 0 CHECK (price_cents >= 0),
+  max_professionals INTEGER CHECK (max_professionals > 0),
+  trial_days        INTEGER NOT NULL DEFAULT 14 CHECK (trial_days BETWEEN 0 AND 90),
+  modules           TEXT[] NOT NULL DEFAULT '{}',
+  public            BOOLEAN NOT NULL DEFAULT FALSE,
+  active            BOOLEAN NOT NULL DEFAULT TRUE,
+  sort_order        INTEGER NOT NULL DEFAULT 0,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS plans_name_uidx ON plans (lower(name));
+
+-- Todos os logins leem os planos (nome e módulos aparecem no app); só o servidor grava.
+ALTER TABLE plans ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "plans_ler" ON plans;
+CREATE POLICY "plans_ler" ON plans FOR SELECT TO authenticated
+  USING (true);
+REVOKE ALL ON TABLE plans FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE plans TO authenticated;
+
+-- ── Situação da clínica ─────────────────────────────────────
+-- status: em_teste, ativa, atrasada, suspensa, cancelada. trial_ends_at: último dia do
+-- teste (data de São Paulo). manual_suspension: suspensa pelo Admin (não volta sozinha).
+-- billing_* e asaas_* ficam vazias até a cobrança da plataforma (etapa 3).
+-- Nenhuma destas colunas é alterável pelo usuário (GRANT por coluna, no fim do arquivo).
+
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS plan_id UUID REFERENCES plans(id);
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'em_teste'
+  CHECK (status IN ('em_teste','ativa','atrasada','suspensa','cancelada'));
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS trial_ends_at DATE;
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS manual_suspension BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS grace_days INTEGER NOT NULL DEFAULT 10
+  CHECK (grace_days BETWEEN 1 AND 60);
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS delete_after DATE;
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS billing_document TEXT;
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS billing_email TEXT;
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS billing_method TEXT
+  CHECK (billing_method IN ('cartao','pix_boleto'));
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS asaas_customer_id TEXT;
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS asaas_subscription_id TEXT;
+CREATE INDEX IF NOT EXISTS clinics_plan_idx ON clinics (plan_id);
+
+-- ── Cadastro e cancelamento em clinics ──────────────────────
+-- signup_pending: cadastro feito e ainda não confirmado (e-mail); a limpeza só apaga
+-- clínica (e login) com signup_pending = true. cancel_at: último dia do período pago de
+-- quem cancelou (fica ativa até lá). Nenhuma das duas é alterável pelo usuário.
+
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS signup_pending BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS cancel_at DATE;
+CREATE UNIQUE INDEX IF NOT EXISTS clinics_asaas_subscription_uidx ON clinics (asaas_subscription_id) WHERE asaas_subscription_id IS NOT NULL;
+
+-- ── Admin da plataforma, suporte e eventos da clínica ───────
+-- Só o servidor (service role) lê e grava estas tabelas: RLS ligada, sem policy e
+-- nenhum privilégio para anon/authenticated.
+-- platform_admins: quem administra a plataforma (login sem clínica própria).
+-- support_sessions: o Admin entra numa clínica por 2 h; enquanto a sessão está aberta
+--   (sem ended_at) e no prazo, é a única clínica dele, com acesso de Dono sujeito ao
+--   plano e à situação da clínica.
+-- admin_audit_log: o que o Admin fez (entrada e saída do suporte, plano, situação...).
+-- clinic_events: linha do tempo da clínica (cadastro, suporte, plano...). detalhe
+--   nunca leva dado de paciente.
+
+CREATE TABLE IF NOT EXISTS platform_admins (
+  user_id    UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS support_sessions (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  admin_user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  clinic_id     UUID NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
+  started_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at    TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL '2 hours',
+  ended_at      TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS support_sessions_admin_idx ON support_sessions (admin_user_id, ended_at);
+
+CREATE TABLE IF NOT EXISTS admin_audit_log (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  admin_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  clinic_id     UUID REFERENCES clinics(id) ON DELETE SET NULL,
+  action        TEXT NOT NULL,
+  details       JSONB NOT NULL DEFAULT '{}',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS clinic_events (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  clinic_id    UUID NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  tipo         TEXT NOT NULL,
+  quem_user_id UUID,
+  quem_nome    TEXT,
+  detalhe      JSONB NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS clinic_events_clinic_idx ON clinic_events (clinic_id, created_at DESC);
+
+ALTER TABLE platform_admins  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE support_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin_audit_log  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinic_events    ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE platform_admins FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE support_sessions FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE admin_audit_log FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE clinic_events FROM PUBLIC, anon, authenticated;
+
+-- ── Cobrança da plataforma (só o servidor) ──────────────────
+-- RLS ligada, sem policy e nenhum privilégio para anon/authenticated.
+-- subscription_payments: cobranças da assinatura da clínica no Asaas (uma linha por
+--   cobrança; deleted = removida no Asaas, ignorada no cálculo da situação).
+-- subscription_events: webhooks do Asaas; asaas_event_id único (evento repetido não é
+--   processado duas vezes). Fica mesmo se a clínica for apagada.
+-- signup_attempts: tentativas de cadastro, para limitar por IP (hash SHA-256) e e-mail.
+
+CREATE TABLE IF NOT EXISTS subscription_payments (
+  id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  clinic_id             UUID NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
+  asaas_payment_id      TEXT NOT NULL,
+  asaas_subscription_id TEXT,
+  due_date              DATE NOT NULL,
+  value_cents           INTEGER NOT NULL,
+  status                TEXT NOT NULL,
+  invoice_url           TEXT,
+  paid_at               DATE,
+  deleted               BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (clinic_id, asaas_payment_id)
+);
+
+CREATE TABLE IF NOT EXISTS subscription_events (
+  id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  asaas_event_id TEXT NOT NULL UNIQUE,
+  clinic_id      UUID REFERENCES clinics(id) ON DELETE SET NULL,
+  event          TEXT NOT NULL,
+  payload        JSONB NOT NULL DEFAULT '{}',
+  received_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  processed_at   TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS signup_attempts (
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  ip_hash    TEXT NOT NULL,
+  email      TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS signup_attempts_ip_idx ON signup_attempts (ip_hash, created_at);
+CREATE INDEX IF NOT EXISTS signup_attempts_email_idx ON signup_attempts (email, created_at);
+
+ALTER TABLE subscription_payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE subscription_events   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE signup_attempts       ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE subscription_payments FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE subscription_events FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE signup_attempts FROM PUBLIC, anon, authenticated;
+
+-- ── Módulos essenciais ──────────────────────────────────────
+-- Valem em qualquer plano. Deve ficar igual a MODULOS_ESSENCIAIS em
+-- src/lib/acesso/modulos.ts (há um teste).
+
+CREATE OR REPLACE FUNCTION public.modulos_essenciais()
+RETURNS TEXT[]
+LANGUAGE sql
+IMMUTABLE
+SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT ARRAY['agenda','pacientes','prontuario','orcamentos','financeiro','relatorios','configuracoes']::TEXT[]
+$fn$;
+REVOKE ALL ON FUNCTION public.modulos_essenciais() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.modulos_essenciais() TO authenticated, service_role;
+
+-- ── Clínica bloqueada (somente leitura) ─────────────────────
+-- Suspensa, cancelada, ou em teste com o teste já vencido (data < hoje em São Paulo).
+-- Igual a clinicaBloqueada em src/lib/plataforma/situacao.ts.
+
+CREATE OR REPLACE FUNCTION public.clinica_bloqueada(p_clinic UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT COALESCE((
+    SELECT c.status IN ('suspensa','cancelada')
+           OR (c.status = 'em_teste' AND c.trial_ends_at < (now() AT TIME ZONE 'America/Sao_Paulo')::date)
+    FROM clinics c
+    WHERE c.id = p_clinic
+  ), false)
+$fn$;
+REVOKE ALL ON FUNCTION public.clinica_bloqueada(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.clinica_bloqueada(uuid) TO authenticated, service_role;
+
+-- ── Módulo liberado pelo plano ──────────────────────────────
+-- Sem plano = sem restrição; essencial = sempre; senão, o módulo precisa estar em plans.modules.
+
+CREATE OR REPLACE FUNCTION public.modulo_no_plano(p_clinic UUID, p_modulo TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT p_modulo = ANY(public.modulos_essenciais())
+         OR COALESCE((
+              SELECT p_modulo = ANY(pl.modules)
+              FROM clinics c
+              JOIN plans pl ON pl.id = c.plan_id
+              WHERE c.id = p_clinic
+            ), true)
+$fn$;
+REVOKE ALL ON FUNCTION public.modulo_no_plano(UUID, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.modulo_no_plano(uuid, text) TO authenticated, service_role;
+
+-- ── Sessão de suporte do login ──────────────────────────────
+-- Clínica da sessão de suporte aberta (sem ended_at e com expires_at no futuro) do
+-- login, se ele ainda está em platform_admins; havendo mais de uma, a mais recente;
+-- nulo sem sessão. nivel_efetivo, user_clinic_ids e meu_acesso partem dela.
+
+CREATE OR REPLACE FUNCTION public.sessao_suporte()
+RETURNS UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT s.clinic_id
+  FROM support_sessions s
+  JOIN platform_admins pa ON pa.user_id = s.admin_user_id
+  WHERE s.admin_user_id = auth.uid() AND s.ended_at IS NULL AND s.expires_at > now()
+  ORDER BY s.started_at DESC, s.id DESC
+  LIMIT 1
+$fn$;
+REVOKE ALL ON FUNCTION public.sessao_suporte() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.sessao_suporte() TO authenticated;
+
+-- ── O login é Admin da plataforma? ──────────────────────────
+
+CREATE OR REPLACE FUNCTION public.sou_admin_plataforma()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT EXISTS (SELECT 1 FROM platform_admins WHERE user_id = auth.uid())
+$fn$;
+REVOKE ALL ON FUNCTION public.sou_admin_plataforma() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.sou_admin_plataforma() TO authenticated;
+
+-- ── Nível de acesso ─────────────────────────────────────────
+-- Nível do usuário logado num módulo da clínica: write para o Dono; senão o que o
+-- cargo diz; none sem vínculo ativo. Em sessão de suporte: write (como Dono) na
+-- clínica da sessão e none em qualquer outra (inclusive a do próprio vínculo).
+-- Depois o plano e a situação: módulo fora do plano = none (inclusive para o Dono e
+-- o suporte); clínica bloqueada rebaixa write para read.
+-- Único lugar que decide o nível.
+
+CREATE OR REPLACE FUNCTION public.nivel_efetivo(p_clinic UUID, p_modulo TEXT)
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT CASE
+           WHEN v.nivel = 'none' OR NOT public.modulo_no_plano(p_clinic, p_modulo) THEN 'none'
+           WHEN v.nivel = 'write' AND public.clinica_bloqueada(p_clinic) THEN 'read'
+           ELSE v.nivel
+         END
+  FROM (
+    SELECT CASE
+             WHEN s.clinic_id IS NOT NULL THEN
+               CASE WHEN s.clinic_id = p_clinic THEN 'write' ELSE 'none' END
+             ELSE COALESCE((
+               SELECT CASE
+                        WHEN r.is_owner THEN 'write'
+                        WHEN r.permissions->>p_modulo IN ('read','write') THEN r.permissions->>p_modulo
+                        ELSE 'none'
+                      END
+               FROM clinic_users cu
+               JOIN clinic_roles r ON r.id = cu.role_id AND r.clinic_id = cu.clinic_id
+               WHERE cu.user_id = auth.uid() AND cu.clinic_id = p_clinic AND cu.active
+             ), 'none')
+           END AS nivel
+    FROM (SELECT public.sessao_suporte() AS clinic_id) s
+  ) v
+$fn$;
+REVOKE ALL ON FUNCTION public.nivel_efetivo(UUID, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.nivel_efetivo(uuid, text) TO authenticated;
+
+-- ── Clínicas do usuário (base das policies) ─────────────────
+-- Em sessão de suporte, só a clínica da sessão; senão as de vínculo ativo em
+-- clinic_users. SECURITY DEFINER para não depender da RLS das tabelas (evita recursão).
+
 CREATE OR REPLACE FUNCTION public.user_clinic_ids()
 RETURNS SETOF UUID
 LANGUAGE sql
 STABLE
 SECURITY DEFINER SET search_path = public
-AS $$
-  SELECT clinic_id FROM professionals WHERE user_id = auth.uid()
-$$;
-
-REVOKE ALL ON FUNCTION public.user_clinic_ids() FROM PUBLIC;
+AS $fn$
+  SELECT s.id FROM (SELECT public.sessao_suporte() AS id) s WHERE s.id IS NOT NULL
+  UNION ALL
+  SELECT cu.clinic_id FROM clinic_users cu
+  WHERE cu.user_id = auth.uid() AND cu.active AND public.sessao_suporte() IS NULL
+$fn$;
+REVOKE ALL ON FUNCTION public.user_clinic_ids() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.user_clinic_ids() TO authenticated;
+
+-- Clínicas do usuário (user_clinic_ids) em que algum dos módulos pode ser lido.
+CREATE OR REPLACE FUNCTION public.clinicas_leitura(p_modulos TEXT[])
+RETURNS SETOF UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT u.id
+  FROM public.user_clinic_ids() AS u(id)
+  WHERE EXISTS (SELECT 1 FROM unnest(p_modulos) m
+                WHERE public.nivel_efetivo(u.id, m) IN ('read','write'))
+$fn$;
+REVOKE ALL ON FUNCTION public.clinicas_leitura(TEXT[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.clinicas_leitura(text[]) TO authenticated;
+
+-- Clínicas do usuário (user_clinic_ids) em que algum dos módulos pode ser alterado.
+CREATE OR REPLACE FUNCTION public.clinicas_escrita(p_modulos TEXT[])
+RETURNS SETOF UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT u.id
+  FROM public.user_clinic_ids() AS u(id)
+  WHERE EXISTS (SELECT 1 FROM unnest(p_modulos) m
+                WHERE public.nivel_efetivo(u.id, m) = 'write')
+$fn$;
+REVOKE ALL ON FUNCTION public.clinicas_escrita(TEXT[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.clinicas_escrita(text[]) TO authenticated;
 
 -- ── Excluir paciente sem histórico ──────────────────────────
 -- Apaga o paciente só se nenhuma tabela tiver registro ligado a ele (lista lida do
@@ -494,6 +970,149 @@ $fn$;
 REVOKE ALL ON FUNCTION public.excluir_paciente(UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.excluir_paciente(uuid) TO authenticated;
 
+-- ── Meu acesso ──────────────────────────────────────────────
+-- Vínculo do usuário logado (inclusive inativo, com active:false), ou null.
+-- Com a situação da clínica (status, trial_ends_at, somente_leitura), o plano
+-- ({id, name} ou null) e os módulos liberados pelo plano (todos sem plano).
+-- Em sessão de suporte: a clínica da sessão, cargo 'Suporte' (sem role_id), is_owner,
+-- ativo, sem profissional, e suporte = {expires_at}; sem sessão, suporte = null.
+
+CREATE OR REPLACE FUNCTION public.meu_acesso()
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT jsonb_build_object(
+    'clinic_id', v.clinic_id,
+    'clinic_name', c.name,
+    'role_id', v.role_id,
+    'role_name', v.role_name,
+    'is_owner', v.is_owner,
+    'active', v.active,
+    'professional_id', v.professional_id,
+    'professional_name', p.name,
+    'permissoes', (SELECT jsonb_object_agg(m, public.nivel_efetivo(v.clinic_id, m))
+                   FROM unnest(public.modulos_sistema()) m),
+    'status', c.status,
+    'trial_ends_at', c.trial_ends_at,
+    'somente_leitura', public.clinica_bloqueada(v.clinic_id),
+    'plano', CASE WHEN pl.id IS NULL THEN NULL
+                  ELSE jsonb_build_object('id', pl.id, 'name', pl.name) END,
+    'modulos_plano', (SELECT COALESCE(jsonb_agg(t.m ORDER BY t.i), '[]'::jsonb)
+                      FROM unnest(public.modulos_sistema()) WITH ORDINALITY AS t(m, i)
+                      WHERE public.modulo_no_plano(v.clinic_id, t.m)),
+    'suporte', CASE WHEN v.suporte THEN jsonb_build_object('expires_at', (
+                 SELECT ss.expires_at FROM support_sessions ss
+                 WHERE ss.admin_user_id = auth.uid() AND ss.clinic_id = v.clinic_id
+                   AND ss.ended_at IS NULL AND ss.expires_at > now()
+                 ORDER BY ss.started_at DESC, ss.id DESC
+                 LIMIT 1)) END
+  )
+  FROM (
+    SELECT cu.clinic_id, r.id AS role_id, r.name AS role_name, r.is_owner, cu.active,
+           cu.professional_id, false AS suporte
+    FROM clinic_users cu
+    JOIN clinic_roles r ON r.id = cu.role_id
+    WHERE cu.user_id = auth.uid() AND public.sessao_suporte() IS NULL
+    UNION ALL
+    SELECT s.id, NULL::uuid, 'Suporte', true, true, NULL::uuid, true
+    FROM (SELECT public.sessao_suporte() AS id) s
+    WHERE s.id IS NOT NULL
+  ) v
+  JOIN clinics c ON c.id = v.clinic_id
+  LEFT JOIN professionals p ON p.id = v.professional_id
+  LEFT JOIN plans pl ON pl.id = c.plan_id
+$fn$;
+REVOKE ALL ON FUNCTION public.meu_acesso() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.meu_acesso() TO authenticated;
+
+-- ── Login por e-mail (convites; service role) ───────────────
+-- auth_user_id_by_email: só logins com e-mail confirmado (um cadastro não confirmado com
+-- o e-mail de outra pessoa não pode ser ligado a uma clínica). Mantida para buscas que só
+-- aceitam conta confirmada; o fluxo de convite usa auth_user_by_email_any, logo abaixo.
+-- Não apagar.
+
+CREATE OR REPLACE FUNCTION public.auth_user_id_by_email(p_email TEXT)
+RETURNS UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT id FROM auth.users
+  WHERE lower(email) = lower(p_email) AND email_confirmed_at IS NOT NULL
+  LIMIT 1
+$fn$;
+REVOKE ALL ON FUNCTION public.auth_user_id_by_email(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.auth_user_id_by_email(text) TO service_role;
+
+-- Qualquer login com o e-mail, confirmado ou não (convites; service role). O servidor
+-- usa para achar pré-cadastros não confirmados: sem vínculo, são apagados antes do convite.
+
+CREATE OR REPLACE FUNCTION public.auth_user_by_email_any(p_email TEXT)
+RETURNS TABLE (id UUID, confirmed BOOLEAN)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER SET search_path = public
+AS $fn$
+  SELECT u.id, u.email_confirmed_at IS NOT NULL FROM auth.users u
+  WHERE lower(u.email) = lower(p_email)
+  LIMIT 1
+$fn$;
+REVOKE ALL ON FUNCTION public.auth_user_by_email_any(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.auth_user_by_email_any(text) TO service_role;
+
+-- ── Trava do último Dono ────────────────────────────────────
+-- Nenhuma alteração ou exclusão pode deixar a clínica sem um Dono ativo.
+-- Exclusão da própria clínica (cascata) passa.
+
+CREATE OR REPLACE FUNCTION public.clinic_users_guarda_dono()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public
+AS $fn$
+BEGIN
+  -- Só importa quando a linha antiga era um Dono ativo.
+  IF NOT (OLD.active AND EXISTS (SELECT 1 FROM clinic_roles WHERE id = OLD.role_id AND is_owner)) THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+
+  -- Continua Dono ativo na mesma clínica: nada muda.
+  IF TG_OP = 'UPDATE' AND NEW.active AND NEW.clinic_id = OLD.clinic_id
+     AND EXISTS (SELECT 1 FROM clinic_roles WHERE id = NEW.role_id AND is_owner) THEN
+    RETURN NEW;
+  END IF;
+
+  -- A clínica está sendo excluída.
+  IF NOT EXISTS (SELECT 1 FROM clinics WHERE id = OLD.clinic_id) THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM clinic_users cu
+    JOIN clinic_roles r ON r.id = cu.role_id AND r.is_owner
+    WHERE cu.clinic_id = OLD.clinic_id AND cu.active AND cu.id <> OLD.id
+  ) THEN
+    RAISE EXCEPTION 'ULTIMO_DONO' USING HINT = 'A clínica precisa de pelo menos um Dono ativo.';
+  END IF;
+
+  RETURN COALESCE(NEW, OLD);
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.clinic_users_guarda_dono() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS clinic_users_guarda_dono ON clinic_users;
+CREATE TRIGGER clinic_users_guarda_dono
+  BEFORE UPDATE OR DELETE ON clinic_users
+  FOR EACH ROW EXECUTE FUNCTION public.clinic_users_guarda_dono();
+
+
+-- ── Permissões (RLS) ────────────────────────────────────────
+-- Cada usuário só acessa a clínica em que tem vínculo ativo em clinic_users.
+
+-- user_clinic_ids() (base das policies), clinicas_leitura e clinicas_escrita ficam
+-- logo depois de nivel_efetivo, em "Planos e situação da clínica".
+
 DO $$
 DECLARE t TEXT;
 BEGIN
@@ -507,58 +1126,7 @@ BEGIN
   END LOOP;
 END $$;
 
--- Clínica: lê e edita só a sua. Criação pelo trigger de cadastro.
-CREATE POLICY "clinic_member_select" ON clinics FOR SELECT TO authenticated
-  USING (id IN (SELECT public.user_clinic_ids()));
-CREATE POLICY "clinic_member_update" ON clinics FOR UPDATE TO authenticated
-  USING (id IN (SELECT public.user_clinic_ids()))
-  WITH CHECK (id IN (SELECT public.user_clinic_ids()));
-
--- Tabelas com clinic_id
-DO $$
-DECLARE t TEXT;
-BEGIN
-  FOREACH t IN ARRAY ARRAY[
-    'professionals','insurance_plans','appointments',
-    'payments','expenses','prosthetics','inventory_items',
-    'anamnesis_templates','anamneses','treatments','budgets',
-    'documents','evolutions'
-  ] LOOP
-    EXECUTE format(
-      'CREATE POLICY "clinic_member" ON %I FOR ALL TO authenticated
-         USING (clinic_id IN (SELECT public.user_clinic_ids()))
-         WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()))', t);
-  END LOOP;
-END $$;
-
--- Pacientes: ler, cadastrar e alterar; sem apagar direto (levaria o histórico em
--- cascata). Paciente só é apagado por public.excluir_paciente (sem histórico).
-CREATE POLICY "clinic_member_ler" ON patients FOR SELECT TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
-CREATE POLICY "clinic_member_inserir" ON patients FOR INSERT TO authenticated
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
-CREATE POLICY "clinic_member_alterar" ON patients FOR UPDATE TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()))
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
-
--- Tabelas filhas (sem clinic_id): acesso pelo registro pai
-CREATE POLICY "clinic_member" ON inventory_movements FOR ALL TO authenticated
-  USING (EXISTS (SELECT 1 FROM inventory_items i WHERE i.id = item_id
-                 AND i.clinic_id IN (SELECT public.user_clinic_ids())))
-  WITH CHECK (EXISTS (SELECT 1 FROM inventory_items i WHERE i.id = item_id
-                 AND i.clinic_id IN (SELECT public.user_clinic_ids())));
-
-CREATE POLICY "clinic_member" ON treatment_teeth FOR ALL TO authenticated
-  USING (EXISTS (SELECT 1 FROM treatments tr WHERE tr.id = treatment_id
-                 AND tr.clinic_id IN (SELECT public.user_clinic_ids())))
-  WITH CHECK (EXISTS (SELECT 1 FROM treatments tr WHERE tr.id = treatment_id
-                 AND tr.clinic_id IN (SELECT public.user_clinic_ids())));
-
-CREATE POLICY "clinic_member" ON budget_items FOR ALL TO authenticated
-  USING (EXISTS (SELECT 1 FROM budgets b WHERE b.id = budget_id
-                 AND b.clinic_id IN (SELECT public.user_clinic_ids())))
-  WITH CHECK (EXISTS (SELECT 1 FROM budgets b WHERE b.id = budget_id
-                 AND b.clinic_id IN (SELECT public.user_clinic_ids())));
+-- As policies destas tabelas ficam em "Policies por módulo e nível", no fim do arquivo.
 
 
 -- ── RLS da cobrança ─────────────────────────────────────────
@@ -568,27 +1136,11 @@ ALTER TABLE payment_customers   ENABLE ROW LEVEL SECURITY;  -- sem policies: só
 ALTER TABLE payment_events      ENABLE ROW LEVEL SECURITY;  -- sem policies: só via service role
 ALTER TABLE fiscal_invoices     ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "clinic_member_select" ON fiscal_invoices;
-CREATE POLICY "clinic_member_select" ON fiscal_invoices FOR SELECT TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── RLS do livro-caixa ──────────────────────────────────────
 
 ALTER TABLE health_receipts ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "health_receipts_select" ON health_receipts;
-CREATE POLICY "health_receipts_select" ON health_receipts FOR SELECT TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
-
-DROP POLICY IF EXISTS "health_receipts_insert" ON health_receipts;
-CREATE POLICY "health_receipts_insert" ON health_receipts FOR INSERT TO authenticated
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids())
-              AND EXISTS (SELECT 1 FROM payments p
-                          WHERE p.id = payment_id AND p.clinic_id = health_receipts.clinic_id));
-
-DROP POLICY IF EXISTS "health_receipts_delete" ON health_receipts;
-CREATE POLICY "health_receipts_delete" ON health_receipts FOR DELETE TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── Proteção dos lançamentos do Asaas ───────────────────────
 -- Usuário logado (cliente do navegador) não altera nem apaga lançamento do
@@ -637,18 +1189,6 @@ ALTER TABLE whatsapp_connections ENABLE ROW LEVEL SECURITY;  -- sem policies: s�
 ALTER TABLE message_settings     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE messages             ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "clinic_member_select" ON message_settings;
-CREATE POLICY "clinic_member_select" ON message_settings FOR SELECT TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
-
-DROP POLICY IF EXISTS "clinic_member_update" ON message_settings;
-CREATE POLICY "clinic_member_update" ON message_settings FOR UPDATE TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()))
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
-
-DROP POLICY IF EXISTS "clinic_member_select" ON messages;
-CREATE POLICY "clinic_member_select" ON messages FOR SELECT TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ============================================================
 -- FUNIL DE ORÇAMENTOS E ASSINATURA ELETRÔNICA
@@ -716,9 +1256,6 @@ CREATE TABLE IF NOT EXISTS budget_signatures (
 );
 ALTER TABLE budget_signatures ADD COLUMN IF NOT EXISTS link_id UUID REFERENCES budget_links(id) ON DELETE SET NULL;  -- link usado na assinatura (null = recepção)
 ALTER TABLE budget_signatures ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member_select" ON budget_signatures;
-CREATE POLICY "clinic_member_select" ON budget_signatures FOR SELECT TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── budget_events: histórico (membros leem e registram contatos) ──
 
@@ -735,12 +1272,6 @@ CREATE TABLE IF NOT EXISTS budget_events (
 );
 CREATE INDEX IF NOT EXISTS budget_events_budget_idx ON budget_events (budget_id, created_at DESC);
 ALTER TABLE budget_events ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member_select" ON budget_events;
-CREATE POLICY "clinic_member_select" ON budget_events FOR SELECT TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
-DROP POLICY IF EXISTS "clinic_member_insert_contact" ON budget_events;
-CREATE POLICY "clinic_member_insert_contact" ON budget_events FOR INSERT TO authenticated
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()) AND type = 'contact' AND created_by = auth.uid());
 
 -- ── Dados antigos ───────────────────────────────────────────
 -- Roda antes dos gatilhos e em modo sistema; só preenche o que ainda está vazio.
@@ -1152,28 +1683,106 @@ $fn$;
 -- Só o servidor/trigger chama; usuários logados não.
 REVOKE ALL ON FUNCTION public.seed_message_settings(UUID) FROM PUBLIC, anon, authenticated;
 
--- ── Cadastro: cria clínica + profissional + configs de mensagens ──
--- A tela /register envia name e clinic_name em user_metadata.
+-- ── Cadastro: cria clínica + profissional + cargos + Dono ───
+-- Chamada pela rota /api/public/cadastro (service role) logo depois de criar o login
+-- p_user. p_nome = nome de quem cadastra (profissional e vínculo). Tudo numa transação:
+-- erro = nada criado.
+-- Plano: precisa ser público e ativo (senão PLANO_INVALIDO). Forma: cartao ou
+-- pix_boleto (senão FORMA_INVALIDA). Documento: 11 ou 14 dígitos, sem pontuação
+-- (senão DOCUMENTO_INVALIDO). Login que já tem vínculo: JA_CADASTRADO.
+-- A clínica nasce em teste, com signup_pending, até hoje (São Paulo) + trial_days do
+-- plano; se o documento (CPF/CNPJ, só dígitos) já está em outra clínica, sem teste
+-- (até hoje). CNPJ (14 dígitos) também vai para clinics.cnpj.
+-- O evento 'cadastro' leva plano, forma e semTeste; nunca o documento.
+
+CREATE OR REPLACE FUNCTION public.criar_clinica_cadastro(
+  p_user      UUID,
+  p_nome      TEXT,
+  p_email     TEXT,
+  p_clinica   TEXT,
+  p_documento TEXT,
+  p_telefone  TEXT,
+  p_endereco  TEXT,
+  p_plano     UUID,
+  p_forma     TEXT
+) RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public
+AS $fn$
+DECLARE
+  v_plano     plans%ROWTYPE;
+  v_sem_teste BOOLEAN;
+  v_clinica   UUID;
+  v_prof      UUID;
+  v_dono      UUID;
+BEGIN
+  IF p_forma IS NULL OR p_forma NOT IN ('cartao','pix_boleto') THEN
+    RAISE EXCEPTION 'FORMA_INVALIDA';
+  END IF;
+
+  SELECT * INTO v_plano FROM plans WHERE id = p_plano AND public AND active;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PLANO_INVALIDO';
+  END IF;
+
+  IF p_documento IS NULL OR p_documento !~ '^([0-9]{11}|[0-9]{14})$' THEN
+    RAISE EXCEPTION 'DOCUMENTO_INVALIDO';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM clinic_users WHERE user_id = p_user) THEN
+    RAISE EXCEPTION 'JA_CADASTRADO';
+  END IF;
+
+  -- Dois cadastros com o mesmo documento ao mesmo tempo: o segundo espera o primeiro.
+  PERFORM pg_advisory_xact_lock(hashtext('criar_clinica_cadastro:' || p_documento));
+  v_sem_teste := EXISTS (SELECT 1 FROM clinics WHERE billing_document = p_documento);
+
+  INSERT INTO clinics (name, cnpj, phone, address, status, plan_id, trial_ends_at, signup_pending,
+                       billing_document, billing_email, billing_method)
+  VALUES (p_clinica,
+          CASE WHEN p_documento ~ '^[0-9]{14}$' THEN p_documento END,
+          p_telefone, p_endereco, 'em_teste', v_plano.id,
+          (now() AT TIME ZONE 'America/Sao_Paulo')::date
+            + CASE WHEN v_sem_teste THEN 0 ELSE v_plano.trial_days END,
+          true, p_documento, lower(p_email), p_forma)
+  RETURNING id INTO v_clinica;
+
+  INSERT INTO professionals (clinic_id, user_id, name)
+  VALUES (v_clinica, p_user, p_nome)
+  RETURNING id INTO v_prof;
+
+  PERFORM public.seed_message_settings(v_clinica);
+
+  v_dono := public.seed_clinic_roles(v_clinica);
+
+  INSERT INTO clinic_users (clinic_id, user_id, role_id, professional_id, name)
+  VALUES (v_clinica, p_user, v_dono, v_prof, p_nome);
+
+  INSERT INTO clinic_events (clinic_id, tipo, quem_user_id, quem_nome, detalhe)
+  VALUES (v_clinica, 'cadastro', p_user, p_nome,
+          jsonb_build_object('plano', v_plano.name, 'forma', p_forma, 'semTeste', v_sem_teste));
+
+  RETURN v_clinica;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.criar_clinica_cadastro(UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.criar_clinica_cadastro(UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID, TEXT) TO service_role;
+
+-- ── Gatilho de auth.users: não cria mais nada ───────────────
+-- O cadastro agora é da rota /api/public/cadastro (criar_clinica_cadastro); convite e
+-- Admin da plataforma já não ganhavam clínica. O gatilho continua ligado e só devolve
+-- a linha, para um login criado por fora (painel, convite) não ganhar clínica.
 
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = public
-AS $$
-DECLARE new_clinic_id UUID;
+AS $fn$
+-- Não cria nada: o cadastro é da rota /api/public/cadastro (criar_clinica_cadastro).
 BEGIN
-  INSERT INTO clinics (name)
-  VALUES (COALESCE(NULLIF(NEW.raw_user_meta_data->>'clinic_name', ''), 'Minha Clínica'))
-  RETURNING id INTO new_clinic_id;
-
-  INSERT INTO professionals (clinic_id, user_id, name)
-  VALUES (new_clinic_id, NEW.id, COALESCE(NULLIF(NEW.raw_user_meta_data->>'name', ''), NEW.email));
-
-  PERFORM public.seed_message_settings(new_clinic_id);
-
   RETURN NEW;
 END;
-$$;
+$fn$;
 
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
@@ -1187,17 +1796,8 @@ INSERT INTO storage.buckets (id, name, public)
 VALUES ('anneOdonto', 'anneOdonto', false)
 ON CONFLICT (id) DO NOTHING;
 
--- Cada clínica só lista, envia e apaga na própria pasta.
+-- Cada clínica só lista, envia e apaga na própria pasta (policies no fim do arquivo).
 -- O bucket é privado: as telas abrem os arquivos com links assinados (createSignedUrl).
-CREATE POLICY "anneOdonto_select" ON storage.objects FOR SELECT TO authenticated
-  USING (bucket_id = 'anneOdonto'
-         AND (storage.foldername(name))[1] IN (SELECT public.user_clinic_ids()::text));
-CREATE POLICY "anneOdonto_insert" ON storage.objects FOR INSERT TO authenticated
-  WITH CHECK (bucket_id = 'anneOdonto'
-         AND (storage.foldername(name))[1] IN (SELECT public.user_clinic_ids()::text));
-CREATE POLICY "anneOdonto_delete" ON storage.objects FOR DELETE TO authenticated
-  USING (bucket_id = 'anneOdonto'
-         AND (storage.foldername(name))[1] IN (SELECT public.user_clinic_ids()::text));
 
 
 -- ── Storage: comprovantes de despesa (privado) ──────────────
@@ -1206,16 +1806,6 @@ CREATE POLICY "anneOdonto_delete" ON storage.objects FOR DELETE TO authenticated
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('expense-receipts', 'expense-receipts', false)
 ON CONFLICT (id) DO NOTHING;
-
-CREATE POLICY "expense_receipts_select" ON storage.objects FOR SELECT TO authenticated
-  USING (bucket_id = 'expense-receipts'
-         AND (storage.foldername(name))[1] IN (SELECT public.user_clinic_ids()::text));
-CREATE POLICY "expense_receipts_insert" ON storage.objects FOR INSERT TO authenticated
-  WITH CHECK (bucket_id = 'expense-receipts'
-         AND (storage.foldername(name))[1] IN (SELECT public.user_clinic_ids()::text));
-CREATE POLICY "expense_receipts_delete" ON storage.objects FOR DELETE TO authenticated
-  USING (bucket_id = 'expense-receipts'
-         AND (storage.foldername(name))[1] IN (SELECT public.user_clinic_ids()::text));
 
 
 -- ── IA: evolução e anamnese por voz ─────────────────────────
@@ -1473,10 +2063,7 @@ CREATE TABLE IF NOT EXISTS conversations (
 CREATE INDEX IF NOT EXISTS conversations_clinic_last_idx ON conversations (clinic_id, last_message_at DESC);
 ALTER TABLE conversations ENABLE ROW LEVEL SECURITY;
 
--- Membros da clínica leem; escrita só pelo servidor (service role).
-DROP POLICY IF EXISTS "clinic_member_select" ON conversations;
-CREATE POLICY "clinic_member_select" ON conversations FOR SELECT TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
+-- Escrita só pelo servidor (service role); leitura no fim do arquivo.
 
 -- ── messages: tipos novos e ligação com a conversa ──────────
 
@@ -1658,10 +2245,6 @@ CREATE TABLE IF NOT EXISTS insurance_plan_procedures (
 );
 
 ALTER TABLE insurance_plan_procedures ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member" ON insurance_plan_procedures;
-CREATE POLICY "clinic_member" ON insurance_plan_procedures FOR ALL TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()))
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── Tratamento: procedimento da tabela e data de conclusão ──
 
@@ -1714,9 +2297,6 @@ CREATE TABLE IF NOT EXISTS insurance_batches (
 CREATE INDEX IF NOT EXISTS insurance_batches_clinic_status_idx ON insurance_batches (clinic_id, status);
 
 ALTER TABLE insurance_batches ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member_select" ON insurance_batches;
-CREATE POLICY "clinic_member_select" ON insurance_batches FOR SELECT TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── Guia ────────────────────────────────────────────────────
 
@@ -1742,9 +2322,6 @@ ALTER TABLE insurance_guides ALTER COLUMN requested_at SET DEFAULT (NOW() AT TIM
 CREATE INDEX IF NOT EXISTS insurance_guides_clinic_patient_idx ON insurance_guides (clinic_id, patient_id);
 
 ALTER TABLE insurance_guides ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member_select" ON insurance_guides;
-CREATE POLICY "clinic_member_select" ON insurance_guides FOR SELECT TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── Item da guia ────────────────────────────────────────────
 
@@ -1774,9 +2351,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS insurance_guide_items_treatment_active_idx
 CREATE INDEX IF NOT EXISTS insurance_guide_items_batch_idx ON insurance_guide_items (batch_id);
 
 ALTER TABLE insurance_guide_items ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member_select" ON insurance_guide_items;
-CREATE POLICY "clinic_member_select" ON insurance_guide_items FOR SELECT TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── Criar guia com itens (service role) ─────────────────────
 -- p_items: [{ treatment_id, code, name, teeth, value, requires_authorization, authorization }]
@@ -2440,9 +3014,6 @@ CREATE TABLE IF NOT EXISTS commission_closings (
 CREATE INDEX IF NOT EXISTS commission_closings_clinic_period_idx ON commission_closings (clinic_id, period);
 
 ALTER TABLE commission_closings ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member_select" ON commission_closings;
-CREATE POLICY "clinic_member_select" ON commission_closings FOR SELECT TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── Fechar o mês de um dentista (service role) ──────────────
 -- O valor vem do cálculo no servidor. Devolve o id do fechamento.
@@ -2650,10 +3221,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS laboratories_clinic_name_uidx
   ON laboratories (clinic_id, lower(btrim(name)));
 
 ALTER TABLE laboratories ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member" ON laboratories;
-CREATE POLICY "clinic_member" ON laboratories FOR ALL TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()))
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── Colunas novas em prosthetics ────────────────────────────
 -- O texto antigo "laboratory" fica só para leitura de registros antigos.
@@ -2687,10 +3254,6 @@ CREATE TABLE IF NOT EXISTS prosthetic_events (
 CREATE INDEX IF NOT EXISTS prosthetic_events_prosthetic_idx ON prosthetic_events (prosthetic_id, created_at);
 
 ALTER TABLE prosthetic_events ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member" ON prosthetic_events;
-CREATE POLICY "clinic_member" ON prosthetic_events FOR ALL TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()))
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── Migração dos registros antigos ──────────────────────────
 
@@ -3100,10 +3663,6 @@ CREATE TABLE IF NOT EXISTS inventory_lots (
 CREATE INDEX IF NOT EXISTS inventory_lots_item_expires_idx ON inventory_lots (item_id, expires_at);
 
 ALTER TABLE inventory_lots ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member" ON inventory_lots;
-CREATE POLICY "clinic_member" ON inventory_lots FOR ALL TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()))
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── inventory_movements: colunas novas ──────────────────────
 
@@ -3128,10 +3687,6 @@ ALTER TABLE inventory_movements ALTER COLUMN clinic_id SET NOT NULL;
 CREATE INDEX IF NOT EXISTS inventory_movements_clinic_created_idx ON inventory_movements (clinic_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS inventory_movements_item_created_idx   ON inventory_movements (item_id, created_at DESC);
 
-DROP POLICY IF EXISTS "clinic_member" ON inventory_movements;
-CREATE POLICY "clinic_member" ON inventory_movements FOR ALL TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()))
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── Criar produto (service role) ────────────────────────────
 -- p_data: name, category, unit, min_quantity, ideal_quantity, supplier, tracks_expiry,
@@ -3645,10 +4200,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS inventory_kits_clinic_name_uidx
   ON inventory_kits (clinic_id, lower(btrim(name)));
 
 ALTER TABLE inventory_kits ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member" ON inventory_kits;
-CREATE POLICY "clinic_member" ON inventory_kits FOR ALL TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()))
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── Itens do kit ────────────────────────────────────────────
 
@@ -3664,10 +4215,6 @@ CREATE TABLE IF NOT EXISTS inventory_kit_items (
 CREATE INDEX IF NOT EXISTS inventory_kit_items_kit_idx ON inventory_kit_items (kit_id);
 
 ALTER TABLE inventory_kit_items ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member" ON inventory_kit_items;
-CREATE POLICY "clinic_member" ON inventory_kit_items FOR ALL TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()))
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── treatments: colunas novas ───────────────────────────────
 
@@ -4127,10 +4674,6 @@ CREATE INDEX IF NOT EXISTS cash_balances_clinic_date_idx
   ON cash_balances (clinic_id, balance_date DESC, created_at DESC);
 
 ALTER TABLE cash_balances ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member" ON cash_balances;
-CREATE POLICY "clinic_member" ON cash_balances FOR ALL TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()))
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── Despesas recorrentes ────────────────────────────────────
 -- start_month e end_month ficam sempre no dia 1 do mês; end_month nulo = sem fim.
@@ -4157,10 +4700,6 @@ CREATE TABLE IF NOT EXISTS expense_recurrences (
 CREATE INDEX IF NOT EXISTS expense_recurrences_clinic_idx ON expense_recurrences (clinic_id);
 
 ALTER TABLE expense_recurrences ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member" ON expense_recurrences;
-CREATE POLICY "clinic_member" ON expense_recurrences FOR ALL TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()))
-  WITH CHECK (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ── expenses: colunas novas ─────────────────────────────────
 -- recurrence_month: dia 1 do mês que a despesa representa. O índice único (não
@@ -4180,7 +4719,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS expenses_recurrence_month_uidx
 -- meses, sem passar de end_month. Cada M vira uma despesa 'pending' com os dados da
 -- recorrência e vencimento make_date(ano(M), mês(M), least(dia, último dia de M)).
 -- generated_until avança até o último M do intervalo: uma despesa apagada não volta.
--- Devolve quantas despesas foram criadas.
+-- Devolve quantas despesas foram criadas. Clínica bloqueada: não gera (devolve 0).
 
 CREATE OR REPLACE FUNCTION public.generate_recurring_expenses(
   p_clinic_id UUID
@@ -4196,6 +4735,11 @@ DECLARE
   v_n         INTEGER;
   v_total     INTEGER := 0;
 BEGIN
+  -- Clínica bloqueada (suspensa, cancelada ou teste vencido): não gera nada.
+  IF public.clinica_bloqueada(p_clinic_id) THEN
+    RETURN 0;
+  END IF;
+
   FOR v_rec IN
     SELECT * FROM expense_recurrences
     WHERE clinic_id = p_clinic_id
@@ -4494,9 +5038,6 @@ CREATE TABLE IF NOT EXISTS legacy_payments (
 CREATE INDEX IF NOT EXISTS legacy_payments_patient_idx ON legacy_payments (patient_id);
 
 ALTER TABLE legacy_payments ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "clinic_member_select" ON legacy_payments;
-CREATE POLICY "clinic_member_select" ON legacy_payments FOR SELECT TO authenticated
-  USING (clinic_id IN (SELECT public.user_clinic_ids()));
 
 -- ============================================================
 -- QUEM CANCELOU A CONSULTA (paciente ou dentista)
@@ -4534,3 +5075,664 @@ DROP TRIGGER IF EXISTS appointments_cancelled_by_clear ON appointments;
 CREATE TRIGGER appointments_cancelled_by_clear
   BEFORE INSERT OR UPDATE ON appointments
   FOR EACH ROW EXECUTE FUNCTION public.appointments_cancelled_by_clear();
+
+-- ── Policies por módulo e nível ────────────────────────────
+-- Cada tabela da clínica: leitura para quem lê algum dos módulos listados
+-- (clinicas_leitura) e escrita para quem escreve algum deles (clinicas_escrita).
+-- O nível vem de nivel_efetivo (Dono = write em tudo; vínculo inativo = nada).
+-- Tabelas sem escrita aqui são gravadas só pelo servidor (service role).
+-- Antes, todas as policies existentes destas tabelas são apagadas (inclusive as
+-- antigas "clinic_member*"), para não sobrar nenhuma liberando acesso por fora.
+-- Ficam como estão: tuss_procedures e glosa_reasons (leitura geral) e as tabelas
+-- sem policy (payment_connections, payment_customers, payment_events,
+-- whatsapp_connections, budget_links, ai_connections, ai_usage, import_links).
+
+DO $pol$
+DECLARE
+  t   TEXT;
+  pol RECORD;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'clinics',
+    'professionals',
+    'insurance_plans',
+    'patients',
+    'appointments',
+    'anamneses',
+    'evolutions',
+    'treatments',
+    'treatment_teeth',
+    'anamnesis_templates',
+    'documents',
+    'budgets',
+    'budget_items',
+    'budget_signatures',
+    'budget_events',
+    'payments',
+    'expenses',
+    'expense_recurrences',
+    'cash_balances',
+    'health_receipts',
+    'fiscal_invoices',
+    'commission_closings',
+    'legacy_payments',
+    'insurance_plan_procedures',
+    'insurance_guides',
+    'insurance_guide_items',
+    'insurance_batches',
+    'messages',
+    'conversations',
+    'message_settings',
+    'prosthetics',
+    'prosthetic_events',
+    'laboratories',
+    'inventory_items',
+    'inventory_lots',
+    'inventory_kits',
+    'inventory_kit_items',
+    'inventory_movements'
+  ] LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+    FOR pol IN
+      SELECT policyname FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = t
+    LOOP
+      EXECUTE format('DROP POLICY %I ON public.%I', pol.policyname, t);
+    END LOOP;
+  END LOOP;
+END $pol$;
+
+-- clinics: todos da clínica leem; só configuracoes altera (criação pelo cadastro).
+CREATE POLICY "clinics_ler" ON clinics FOR SELECT TO authenticated
+  USING (id IN (SELECT public.user_clinic_ids()));
+CREATE POLICY "clinics_alterar" ON clinics FOR UPDATE TO authenticated
+  USING (id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])))
+  WITH CHECK (id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+
+-- professionals: todos da clínica leem; configuracoes escreve
+CREATE POLICY "professionals_ler" ON professionals FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.user_clinic_ids()));
+CREATE POLICY "professionals_inserir" ON professionals FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+CREATE POLICY "professionals_alterar" ON professionals FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+CREATE POLICY "professionals_apagar" ON professionals FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+
+-- insurance_plans: todos da clínica leem; configuracoes ou convenios escreve
+CREATE POLICY "insurance_plans_ler" ON insurance_plans FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.user_clinic_ids()));
+CREATE POLICY "insurance_plans_inserir" ON insurance_plans FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes','convenios'])));
+CREATE POLICY "insurance_plans_alterar" ON insurance_plans FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes','convenios'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes','convenios'])));
+CREATE POLICY "insurance_plans_apagar" ON insurance_plans FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes','convenios'])));
+
+-- patients: leitura pacientes, agenda, orcamentos, financeiro, convenios, mensagens, protese, prontuario; escrita pacientes, agenda
+CREATE POLICY "patients_ler" ON patients FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['pacientes','agenda','orcamentos','financeiro','convenios','mensagens','protese','prontuario'])));
+CREATE POLICY "patients_inserir" ON patients FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes','agenda'])));
+CREATE POLICY "patients_alterar" ON patients FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes','agenda'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes','agenda'])));
+-- Sem policy de DELETE: paciente só é apagado por public.excluir_paciente (sem histórico).
+
+-- appointments: leitura agenda, pacientes, prontuario; escrita agenda
+CREATE POLICY "appointments_ler" ON appointments FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['agenda','pacientes','prontuario'])));
+CREATE POLICY "appointments_inserir" ON appointments FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['agenda'])));
+CREATE POLICY "appointments_alterar" ON appointments FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['agenda'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['agenda'])));
+CREATE POLICY "appointments_apagar" ON appointments FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['agenda'])));
+
+-- anamneses: leitura prontuario; escrita prontuario
+CREATE POLICY "anamneses_ler" ON anamneses FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['prontuario'])));
+CREATE POLICY "anamneses_inserir" ON anamneses FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])));
+CREATE POLICY "anamneses_alterar" ON anamneses FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])));
+CREATE POLICY "anamneses_apagar" ON anamneses FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])));
+
+-- evolutions: leitura prontuario; escrita prontuario
+CREATE POLICY "evolutions_ler" ON evolutions FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['prontuario'])));
+CREATE POLICY "evolutions_inserir" ON evolutions FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])));
+CREATE POLICY "evolutions_alterar" ON evolutions FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])));
+CREATE POLICY "evolutions_apagar" ON evolutions FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario'])));
+
+-- treatments: leitura prontuario, orcamentos, financeiro, convenios; escrita prontuario, orcamentos
+CREATE POLICY "treatments_ler" ON treatments FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['prontuario','orcamentos','financeiro','convenios'])));
+CREATE POLICY "treatments_inserir" ON treatments FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos'])));
+CREATE POLICY "treatments_alterar" ON treatments FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos'])));
+CREATE POLICY "treatments_apagar" ON treatments FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos'])));
+
+-- anamnesis_templates: leitura prontuario, configuracoes; escrita configuracoes
+CREATE POLICY "anamnesis_templates_ler" ON anamnesis_templates FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['prontuario','configuracoes'])));
+CREATE POLICY "anamnesis_templates_inserir" ON anamnesis_templates FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+CREATE POLICY "anamnesis_templates_alterar" ON anamnesis_templates FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+CREATE POLICY "anamnesis_templates_apagar" ON anamnesis_templates FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['configuracoes'])));
+
+-- documents: leitura pacientes; escrita pacientes
+CREATE POLICY "documents_ler" ON documents FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['pacientes'])));
+CREATE POLICY "documents_inserir" ON documents FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes'])));
+CREATE POLICY "documents_alterar" ON documents FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes'])));
+CREATE POLICY "documents_apagar" ON documents FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['pacientes'])));
+
+-- budgets: leitura orcamentos, prontuario, financeiro; escrita orcamentos
+CREATE POLICY "budgets_ler" ON budgets FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['orcamentos','prontuario','financeiro'])));
+CREATE POLICY "budgets_inserir" ON budgets FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos'])));
+CREATE POLICY "budgets_alterar" ON budgets FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos'])));
+CREATE POLICY "budgets_apagar" ON budgets FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos'])));
+
+-- budget_signatures: leitura orcamentos, prontuario; escrita só pelo servidor
+CREATE POLICY "budget_signatures_ler" ON budget_signatures FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['orcamentos','prontuario'])));
+
+-- payments: leitura financeiro; escrita financeiro
+CREATE POLICY "payments_ler" ON payments FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+CREATE POLICY "payments_inserir" ON payments FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "payments_alterar" ON payments FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "payments_apagar" ON payments FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+
+-- expenses: leitura financeiro; escrita financeiro
+CREATE POLICY "expenses_ler" ON expenses FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+CREATE POLICY "expenses_inserir" ON expenses FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "expenses_alterar" ON expenses FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "expenses_apagar" ON expenses FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+
+-- expense_recurrences: leitura financeiro; escrita financeiro
+CREATE POLICY "expense_recurrences_ler" ON expense_recurrences FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+CREATE POLICY "expense_recurrences_inserir" ON expense_recurrences FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "expense_recurrences_alterar" ON expense_recurrences FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "expense_recurrences_apagar" ON expense_recurrences FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+
+-- cash_balances: leitura financeiro; escrita financeiro
+CREATE POLICY "cash_balances_ler" ON cash_balances FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+CREATE POLICY "cash_balances_inserir" ON cash_balances FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "cash_balances_alterar" ON cash_balances FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+CREATE POLICY "cash_balances_apagar" ON cash_balances FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+
+-- fiscal_invoices: leitura financeiro; escrita só pelo servidor
+CREATE POLICY "fiscal_invoices_ler" ON fiscal_invoices FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+
+-- commission_closings: leitura financeiro; escrita só pelo servidor
+CREATE POLICY "commission_closings_ler" ON commission_closings FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+
+-- legacy_payments: leitura financeiro; escrita só pelo servidor
+CREATE POLICY "legacy_payments_ler" ON legacy_payments FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+
+-- insurance_plan_procedures: prontuario e orcamentos também leem porque a aba Tratamentos do
+-- paciente busca e mostra o procedimento da tabela do convênio ao lançar um tratamento.
+CREATE POLICY "insurance_plan_procedures_ler" ON insurance_plan_procedures FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['convenios','configuracoes','prontuario','orcamentos'])));
+CREATE POLICY "insurance_plan_procedures_inserir" ON insurance_plan_procedures FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['convenios'])));
+CREATE POLICY "insurance_plan_procedures_alterar" ON insurance_plan_procedures FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['convenios'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['convenios'])));
+CREATE POLICY "insurance_plan_procedures_apagar" ON insurance_plan_procedures FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['convenios'])));
+
+-- insurance_guides: leitura convenios; escrita só pelo servidor
+CREATE POLICY "insurance_guides_ler" ON insurance_guides FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['convenios'])));
+
+-- insurance_guide_items: leitura convenios; escrita só pelo servidor
+CREATE POLICY "insurance_guide_items_ler" ON insurance_guide_items FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['convenios'])));
+
+-- insurance_batches: leitura convenios; escrita só pelo servidor
+CREATE POLICY "insurance_batches_ler" ON insurance_batches FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['convenios'])));
+
+-- messages: agenda e financeiro também leem porque a Agenda mostra a confirmação e o cancelamento
+-- pelo WhatsApp de cada consulta e o A receber mostra quando a cobrança foi enviada.
+CREATE POLICY "messages_ler" ON messages FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['mensagens','agenda','financeiro'])));
+
+-- conversations: leitura mensagens; escrita só pelo servidor
+CREATE POLICY "conversations_ler" ON conversations FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['mensagens'])));
+
+-- prosthetics: leitura protese; escrita protese
+CREATE POLICY "prosthetics_ler" ON prosthetics FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['protese'])));
+CREATE POLICY "prosthetics_inserir" ON prosthetics FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+CREATE POLICY "prosthetics_alterar" ON prosthetics FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+CREATE POLICY "prosthetics_apagar" ON prosthetics FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+
+-- prosthetic_events: leitura protese; escrita protese
+CREATE POLICY "prosthetic_events_ler" ON prosthetic_events FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['protese'])));
+CREATE POLICY "prosthetic_events_inserir" ON prosthetic_events FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+CREATE POLICY "prosthetic_events_alterar" ON prosthetic_events FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+CREATE POLICY "prosthetic_events_apagar" ON prosthetic_events FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+
+-- laboratories: leitura protese, configuracoes; escrita protese
+CREATE POLICY "laboratories_ler" ON laboratories FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['protese','configuracoes'])));
+CREATE POLICY "laboratories_inserir" ON laboratories FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+CREATE POLICY "laboratories_alterar" ON laboratories FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+CREATE POLICY "laboratories_apagar" ON laboratories FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['protese'])));
+
+-- inventory_items: leitura estoque; escrita estoque
+CREATE POLICY "inventory_items_ler" ON inventory_items FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['estoque'])));
+CREATE POLICY "inventory_items_inserir" ON inventory_items FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_items_alterar" ON inventory_items FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_items_apagar" ON inventory_items FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+
+-- inventory_lots: leitura estoque; escrita estoque
+CREATE POLICY "inventory_lots_ler" ON inventory_lots FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['estoque'])));
+CREATE POLICY "inventory_lots_inserir" ON inventory_lots FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_lots_alterar" ON inventory_lots FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_lots_apagar" ON inventory_lots FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+
+-- inventory_kits: leitura estoque; escrita estoque
+CREATE POLICY "inventory_kits_ler" ON inventory_kits FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['estoque'])));
+CREATE POLICY "inventory_kits_inserir" ON inventory_kits FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_kits_alterar" ON inventory_kits FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_kits_apagar" ON inventory_kits FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+
+-- inventory_kit_items: leitura estoque; escrita estoque
+CREATE POLICY "inventory_kit_items_ler" ON inventory_kit_items FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['estoque'])));
+CREATE POLICY "inventory_kit_items_inserir" ON inventory_kit_items FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_kit_items_alterar" ON inventory_kit_items FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+CREATE POLICY "inventory_kit_items_apagar" ON inventory_kit_items FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque'])));
+
+-- treatment_teeth: pelo registro pai (treatments); leitura prontuario, orcamentos; escrita prontuario, orcamentos
+CREATE POLICY "treatment_teeth_ler" ON treatment_teeth FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM treatments x WHERE x.id = treatment_teeth.treatment_id
+                 AND x.clinic_id IN (SELECT public.clinicas_leitura(ARRAY['prontuario','orcamentos']))));
+CREATE POLICY "treatment_teeth_inserir" ON treatment_teeth FOR INSERT TO authenticated
+  WITH CHECK (EXISTS (SELECT 1 FROM treatments x WHERE x.id = treatment_teeth.treatment_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos']))));
+CREATE POLICY "treatment_teeth_alterar" ON treatment_teeth FOR UPDATE TO authenticated
+  USING (EXISTS (SELECT 1 FROM treatments x WHERE x.id = treatment_teeth.treatment_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos']))))
+  WITH CHECK (EXISTS (SELECT 1 FROM treatments x WHERE x.id = treatment_teeth.treatment_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos']))));
+CREATE POLICY "treatment_teeth_apagar" ON treatment_teeth FOR DELETE TO authenticated
+  USING (EXISTS (SELECT 1 FROM treatments x WHERE x.id = treatment_teeth.treatment_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['prontuario','orcamentos']))));
+
+-- budget_items: pelo registro pai (budgets); leitura orcamentos, prontuario, financeiro; escrita orcamentos
+CREATE POLICY "budget_items_ler" ON budget_items FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM budgets x WHERE x.id = budget_items.budget_id
+                 AND x.clinic_id IN (SELECT public.clinicas_leitura(ARRAY['orcamentos','prontuario','financeiro']))));
+CREATE POLICY "budget_items_inserir" ON budget_items FOR INSERT TO authenticated
+  WITH CHECK (EXISTS (SELECT 1 FROM budgets x WHERE x.id = budget_items.budget_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos']))));
+CREATE POLICY "budget_items_alterar" ON budget_items FOR UPDATE TO authenticated
+  USING (EXISTS (SELECT 1 FROM budgets x WHERE x.id = budget_items.budget_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos']))))
+  WITH CHECK (EXISTS (SELECT 1 FROM budgets x WHERE x.id = budget_items.budget_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos']))));
+CREATE POLICY "budget_items_apagar" ON budget_items FOR DELETE TO authenticated
+  USING (EXISTS (SELECT 1 FROM budgets x WHERE x.id = budget_items.budget_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos']))));
+
+-- inventory_movements: pelo produto (inventory_items), que tem de ser da mesma clínica do movimento.
+CREATE POLICY "inventory_movements_ler" ON inventory_movements FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM inventory_items x WHERE x.id = inventory_movements.item_id
+                 AND x.clinic_id = inventory_movements.clinic_id
+                 AND x.clinic_id IN (SELECT public.clinicas_leitura(ARRAY['estoque']))));
+CREATE POLICY "inventory_movements_inserir" ON inventory_movements FOR INSERT TO authenticated
+  WITH CHECK (EXISTS (SELECT 1 FROM inventory_items x WHERE x.id = inventory_movements.item_id
+                 AND x.clinic_id = inventory_movements.clinic_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque']))));
+CREATE POLICY "inventory_movements_alterar" ON inventory_movements FOR UPDATE TO authenticated
+  USING (EXISTS (SELECT 1 FROM inventory_items x WHERE x.id = inventory_movements.item_id
+                 AND x.clinic_id = inventory_movements.clinic_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque']))))
+  WITH CHECK (EXISTS (SELECT 1 FROM inventory_items x WHERE x.id = inventory_movements.item_id
+                 AND x.clinic_id = inventory_movements.clinic_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque']))));
+CREATE POLICY "inventory_movements_apagar" ON inventory_movements FOR DELETE TO authenticated
+  USING (EXISTS (SELECT 1 FROM inventory_items x WHERE x.id = inventory_movements.item_id
+                 AND x.clinic_id = inventory_movements.clinic_id
+                 AND x.clinic_id IN (SELECT public.clinicas_escrita(ARRAY['estoque']))));
+
+-- budget_events: orcamentos lê; o usuário só registra contato feito por ele (o resto é do servidor).
+CREATE POLICY "budget_events_ler" ON budget_events FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['orcamentos'])));
+CREATE POLICY "budget_events_inserir" ON budget_events FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['orcamentos'])) AND type = 'contact' AND created_by = auth.uid());
+
+-- health_receipts: financeiro lê, emite (para lançamento da mesma clínica) e apaga.
+CREATE POLICY "health_receipts_ler" ON health_receipts FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])));
+CREATE POLICY "health_receipts_inserir" ON health_receipts FOR INSERT TO authenticated
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro']))
+              AND EXISTS (SELECT 1 FROM payments p
+                          WHERE p.id = payment_id AND p.clinic_id = health_receipts.clinic_id));
+CREATE POLICY "health_receipts_apagar" ON health_receipts FOR DELETE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])));
+
+-- message_settings: mensagens lê e altera (as linhas nascem no cadastro). pacientes também lê
+-- porque o envio de WhatsApp pela ficha do paciente usa os modelos de mensagem.
+CREATE POLICY "message_settings_ler" ON message_settings FOR SELECT TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_leitura(ARRAY['mensagens','pacientes'])));
+CREATE POLICY "message_settings_alterar" ON message_settings FOR UPDATE TO authenticated
+  USING (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['mensagens'])))
+  WITH CHECK (clinic_id IN (SELECT public.clinicas_escrita(ARRAY['mensagens'])));
+
+-- Storage anneOdonto (documentos do paciente, pasta = clinic_id): pacientes.
+-- Só as policies deste bucket são trocadas; as demais de storage.objects ficam.
+DROP POLICY IF EXISTS "anneOdonto_select" ON storage.objects;
+DROP POLICY IF EXISTS "anneOdonto_insert" ON storage.objects;
+DROP POLICY IF EXISTS "anneOdonto_delete" ON storage.objects;
+DROP POLICY IF EXISTS "anneOdonto_ler" ON storage.objects;
+DROP POLICY IF EXISTS "anneOdonto_inserir" ON storage.objects;
+DROP POLICY IF EXISTS "anneOdonto_apagar" ON storage.objects;
+CREATE POLICY "anneOdonto_ler" ON storage.objects FOR SELECT TO authenticated
+  USING (bucket_id = 'anneOdonto'
+         AND (storage.foldername(name))[1] IN (SELECT public.clinicas_leitura(ARRAY['pacientes'])::text));
+CREATE POLICY "anneOdonto_inserir" ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'anneOdonto'
+         AND (storage.foldername(name))[1] IN (SELECT public.clinicas_escrita(ARRAY['pacientes'])::text));
+CREATE POLICY "anneOdonto_apagar" ON storage.objects FOR DELETE TO authenticated
+  USING (bucket_id = 'anneOdonto'
+         AND (storage.foldername(name))[1] IN (SELECT public.clinicas_escrita(ARRAY['pacientes'])::text));
+
+-- Storage expense-receipts (comprovantes de despesa, pasta = clinic_id): financeiro.
+-- Só as policies deste bucket são trocadas; as demais de storage.objects ficam.
+DROP POLICY IF EXISTS "expense_receipts_select" ON storage.objects;
+DROP POLICY IF EXISTS "expense_receipts_insert" ON storage.objects;
+DROP POLICY IF EXISTS "expense_receipts_delete" ON storage.objects;
+DROP POLICY IF EXISTS "expense_receipts_ler" ON storage.objects;
+DROP POLICY IF EXISTS "expense_receipts_inserir" ON storage.objects;
+DROP POLICY IF EXISTS "expense_receipts_apagar" ON storage.objects;
+CREATE POLICY "expense_receipts_ler" ON storage.objects FOR SELECT TO authenticated
+  USING (bucket_id = 'expense-receipts'
+         AND (storage.foldername(name))[1] IN (SELECT public.clinicas_leitura(ARRAY['financeiro'])::text));
+CREATE POLICY "expense_receipts_inserir" ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'expense-receipts'
+         AND (storage.foldername(name))[1] IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])::text));
+CREATE POLICY "expense_receipts_apagar" ON storage.objects FOR DELETE TO authenticated
+  USING (bucket_id = 'expense-receipts'
+         AND (storage.foldername(name))[1] IN (SELECT public.clinicas_escrita(ARRAY['financeiro'])::text));
+
+-- Aviso: outra policy de storage.objects que cite estes buckets (criada pelo painel, por
+-- exemplo) continuaria valendo ao lado das de cima. Este bloco só lista; não apaga nada.
+DO $avs$
+DECLARE v_outras TEXT;
+BEGIN
+  SELECT string_agg(policyname, ', ' ORDER BY policyname) INTO v_outras
+  FROM pg_policies
+  WHERE schemaname = 'storage' AND tablename = 'objects'
+    AND policyname NOT IN ('anneOdonto_ler','anneOdonto_inserir','anneOdonto_apagar',
+                           'expense_receipts_ler','expense_receipts_inserir','expense_receipts_apagar')
+    AND (COALESCE(qual, '') || ' ' || COALESCE(with_check, '')) ~ '(anneOdonto|expense-receipts)';
+  IF v_outras IS NOT NULL THEN
+    RAISE NOTICE 'Atenção: outras policies de storage.objects citam anneOdonto ou expense-receipts e continuam valendo: %. Confira e apague as que não servem mais.', v_outras;
+  END IF;
+END $avs$;
+
+
+-- ============================================================
+-- PLANOS: LIMITE DE PROFISSIONAIS, COLUNAS DE CLINICS E FUNDADORA
+-- (igual ao fim de supabase/2026-12-01-planos-admin.sql)
+-- ============================================================
+
+-- ── Limite de profissionais do plano ────────────────────────
+-- Conta as linhas de professionals da clínica (quem tem agenda). max_professionals
+-- nulo (ou clínica sem plano) = sem limite. Trava a linha da clínica para dois
+-- cadastros ao mesmo tempo não passarem do limite.
+
+CREATE OR REPLACE FUNCTION public.professionals_limite()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public
+AS $fn$
+DECLARE
+  v_max INTEGER;
+BEGIN
+  SELECT pl.max_professionals INTO v_max
+  FROM clinics c
+  JOIN plans pl ON pl.id = c.plan_id
+  WHERE c.id = NEW.clinic_id
+  FOR UPDATE OF c;
+
+  IF v_max IS NOT NULL
+     AND (SELECT count(*) FROM professionals WHERE clinic_id = NEW.clinic_id) >= v_max THEN
+    RAISE EXCEPTION 'LIMITE_PROFISSIONAIS'
+      USING HINT = format('O plano permite até %s dentistas.', v_max);
+  END IF;
+
+  RETURN NEW;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.professionals_limite() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS professionals_limite ON professionals;
+CREATE TRIGGER professionals_limite
+  BEFORE INSERT ON professionals
+  FOR EACH ROW EXECUTE FUNCTION public.professionals_limite();
+
+-- Nulo = opção desligada; preenchido = desde quando a clínica ligou o fechamento.
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS auto_close_since TIMESTAMPTZ;
+
+-- ── Colunas de clinics que o usuário altera ─────────────────
+-- Só as que o app grava (COLUNAS_CLINICA_EDITAVEIS em src/lib/plataforma/clinica.ts;
+-- há um teste). Plano, situação e cobrança ficam só para o servidor.
+
+REVOKE UPDATE ON TABLE clinics FROM PUBLIC, anon, authenticated;
+GRANT UPDATE (name, cnpj, phone, address, budget_validity_days, messaging_config, card_rates, auto_close_since) ON clinics TO authenticated;
+
+-- ── Plano Fundadora e clínicas que já existiam ──────────────
+-- Fundadora: não público, todos os módulos, preço 0, sem limite, sem teste.
+-- As clínicas de antes deste arquivo (sem plano, em_teste e sem data de teste, que é
+-- como a coluna nova as deixa) passam para a Fundadora, ativas. Cadastro novo sempre
+-- tem trial_ends_at, então rodar de novo não muda nada.
+
+DO $fund$
+DECLARE
+  v_fundadora UUID;
+  v_n         INTEGER;
+BEGIN
+  INSERT INTO plans (name, description, price_cents, max_professionals, trial_days, modules, public, active, sort_order)
+  VALUES ('Fundadora', 'Clínicas que já usavam o sistema antes dos planos.', 0, NULL, 0,
+          ARRAY['convenios','mensagens','agente_ia','protese','estoque']::TEXT[], false, true, 0)
+  ON CONFLICT ((lower(name))) DO NOTHING;
+
+  SELECT id INTO v_fundadora FROM plans WHERE lower(name) = 'fundadora';
+
+  UPDATE clinics SET plan_id = v_fundadora, status = 'ativa'
+  WHERE plan_id IS NULL AND status = 'em_teste' AND trial_ends_at IS NULL;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+
+  RAISE NOTICE 'Planos: % clínica(s) passaram para o plano Fundadora (ativa).', v_n;
+END $fund$;
+
+-- ============================================================
+-- Fluxo de atendimento (chegada, atendimento, saída)
+-- ============================================================
+-- ── Horários da consulta e opção de fechar o dia ────────────
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS arrived_at TIMESTAMPTZ;
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ;
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS finished_at TIMESTAMPTZ;
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS checked_out_at TIMESTAMPTZ;
+
+-- ── Carimbo de chegada e início (só se ainda vazios) ────────
+CREATE OR REPLACE FUNCTION public.appointments_stamp_times()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $fn$
+BEGIN
+  IF NEW.status = 'waiting' AND NEW.arrived_at IS NULL THEN
+    NEW.arrived_at := now();
+  END IF;
+  IF NEW.status = 'in_progress' AND NEW.started_at IS NULL THEN
+    NEW.started_at := now();
+  END IF;
+  -- Fim e saída: o app manda o momento, mas vale o relógio do servidor (o do
+  -- computador de quem clica pode estar errado). Só quando passam de vazio a preenchido.
+  IF NEW.finished_at IS NOT NULL AND (TG_OP = 'INSERT' OR OLD.finished_at IS NULL) THEN
+    NEW.finished_at := now();
+  END IF;
+  IF NEW.checked_out_at IS NOT NULL AND (TG_OP = 'INSERT' OR OLD.checked_out_at IS NULL) THEN
+    NEW.checked_out_at := now();
+  END IF;
+  RETURN NEW;
+END;
+$fn$;
+
+DROP TRIGGER IF EXISTS appointments_stamp_times ON appointments;
+CREATE TRIGGER appointments_stamp_times
+  BEFORE INSERT OR UPDATE ON appointments
+  FOR EACH ROW EXECUTE FUNCTION public.appointments_stamp_times();
+
+-- ── Fechamento do dia ───────────────────────────────────────
+-- Para cada clínica com a opção ligada, consultas de dias anteriores (no fuso da clínica)
+-- e posteriores ao momento em que ligou: quem não veio vira falta; quem ficou
+-- aguardando/em atendimento vira concluída.
+CREATE OR REPLACE FUNCTION public.fechar_dia_atendimentos()
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $fn$
+DECLARE
+  c       RECORD;
+  v_tz    TEXT;
+  v_hoje  DATE;
+BEGIN
+  FOR c IN SELECT id, messaging_config, auto_close_since FROM clinics WHERE auto_close_since IS NOT NULL LOOP
+    -- Uma clínica com problema não pode travar o fechamento das outras.
+    BEGIN
+      v_tz := COALESCE(NULLIF(c.messaging_config->>'timezone', ''), 'America/Sao_Paulo');
+      IF NOT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = v_tz) THEN
+        v_tz := 'America/Sao_Paulo';
+      END IF;
+      v_hoje := (now() AT TIME ZONE v_tz)::date;
+
+      UPDATE appointments SET status = 'no_show'
+       WHERE clinic_id = c.id AND status IN ('scheduled','confirmed')
+         AND start_time >= c.auto_close_since
+         AND (start_time AT TIME ZONE v_tz)::date < v_hoje;
+
+      UPDATE appointments SET status = 'completed', finished_at = COALESCE(finished_at, now())
+       WHERE clinic_id = c.id AND status IN ('waiting','in_progress')
+         AND start_time >= c.auto_close_since
+         AND (start_time AT TIME ZONE v_tz)::date < v_hoje;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'fechar_dia_atendimentos: clínica % ignorada: %', c.id, SQLERRM;
+    END;
+  END LOOP;
+END;
+$fn$;
+
+REVOKE EXECUTE ON FUNCTION public.fechar_dia_atendimentos() FROM PUBLIC, anon, authenticated;
+
+-- ── Ligar o fechamento: o servidor carimba "agora" ──────────
+-- Quem liga (ou muda) a opção não escolhe a data: assim não dá para marcar o passado
+-- e transformar o histórico em faltas.
+CREATE OR REPLACE FUNCTION public.clinics_stamp_auto_close()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $fn$
+BEGIN
+  IF NEW.auto_close_since IS NOT NULL
+     AND (TG_OP = 'INSERT' OR OLD.auto_close_since IS DISTINCT FROM NEW.auto_close_since) THEN
+    NEW.auto_close_since := now();
+  END IF;
+  RETURN NEW;
+END;
+$fn$;
+
+DROP TRIGGER IF EXISTS clinics_stamp_auto_close ON clinics;
+CREATE TRIGGER clinics_stamp_auto_close
+  BEFORE INSERT OR UPDATE ON clinics
+  FOR EACH ROW EXECUTE FUNCTION public.clinics_stamp_auto_close();
+
+-- Pagamentos ligados a uma consulta (bloco Pagamento da saída).
+CREATE INDEX IF NOT EXISTS payments_appointment_idx ON payments (appointment_id) WHERE appointment_id IS NOT NULL;

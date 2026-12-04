@@ -7,7 +7,7 @@ const update = vi.fn()
 let linha: { status: string; imported_from: string | null } | null = null
 
 vi.mock('@/lib/auth/currentClinic', () => ({
-  getCurrentClinic: async () => ({ clinicId: 'c1', userId: 'u1' }),
+  getAcesso: async () => (await import('../acessoFalso')).acessoFalso({ clinicId: 'c1' }),
 }))
 vi.mock('@/lib/orcamentos/aprovacao', () => ({
   IMPORTED_READ_ONLY: 'Orçamento importado é somente leitura.',

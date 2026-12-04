@@ -7,7 +7,7 @@ import { todayYmd } from '@/lib/messaging/time'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  return withClinic('convenios pendencias GET', async ({ clinicId, admin }) => {
+  return withClinic('convenios pendencias GET', { modulo: 'convenios', nivel: 'read' }, async ({ clinicId, admin }) => {
     const repo = createConveniosRepo(admin)
     // Monta os lotes antes: item pronto entra no lote e o prazo do lote vira alerta
     // mesmo que ninguém abra a aba Lotes.

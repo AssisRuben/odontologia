@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import { Plus, X, ChevronDown, ChevronUp, ClipboardList, Wand2, Loader2 } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -28,6 +29,7 @@ interface Props {
 }
 
 export function TabAnamneses({ patientId, clinicId }: Props) {
+  const podeEscrever = usePode('prontuario', 'write')
   const [anamneses, setAnamneses]   = useState<Anamnese[]>([])
   const [templates, setTemplates]   = useState<AnamnesisTemplate[]>([])
   const [loading, setLoading]       = useState(true)
@@ -57,10 +59,12 @@ export function TabAnamneses({ patientId, clinicId }: Props) {
     <div>
       <div className="flex items-center justify-between mb-4">
         <p className="text-sm text-tinta-3">{anamneses.length} anamnese(s) registrada(s)</p>
-        <button onClick={() => setShowModal(true)}
-          className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors">
-          <Plus className="w-4 h-4" /> Nova anamnese
-        </button>
+        {podeEscrever && (
+          <button onClick={() => setShowModal(true)}
+            className="flex items-center gap-1.5 px-4 h-9 bg-petroleo text-white text-sm font-medium rounded-lg hover:bg-petroleo-escuro transition-colors">
+            <Plus className="w-4 h-4" /> Nova anamnese
+          </button>
+        )}
       </div>
 
       {anamneses.length === 0 ? (

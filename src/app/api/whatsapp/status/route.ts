@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getCurrentClinic } from '@/lib/auth/currentClinic'
+import { exigirAcesso } from '@/lib/acesso/rota'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getProvider, type ConnectionStatus } from '@/lib/whatsapp'
 
@@ -8,12 +8,13 @@ export const dynamic = 'force-dynamic'
 export async function GET() {
   let current
   try {
-    current = await getCurrentClinic()
+    const guard = await exigirAcesso({ modulo: 'mensagens', nivel: 'read' })
+    if (!guard.ok) return guard.response
+    current = guard.acesso
   } catch (e) {
     console.error('[whatsapp/status] falha ao identificar a clínica:', (e as Error).message)
     return NextResponse.json({ error: 'Erro interno. Tente novamente.' }, { status: 500 })
   }
-  if (!current) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 })
 
   const admin = createAdminClient()
   const { data: row, error } = await admin

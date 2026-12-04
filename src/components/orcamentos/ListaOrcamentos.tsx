@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import { format, parseISO } from 'date-fns'
 import { formatCurrency } from '@/lib/utils'
 import { lostReasonLabel } from '@/lib/orcamentos/etapas'
@@ -30,6 +31,10 @@ interface Props {
 }
 
 export function ListaOrcamentos({ tab, rows, onChanged }: Props) {
+  const podeEscrever = usePode('orcamentos', 'write')
+  // Sem Financeiro o banco não devolve os pagamentos: some o "cobrado", em vez de mostrar zero.
+  const verFinanceiro = usePode('financeiro', 'read')
+  const cobrar = usePode('financeiro', 'write')
   const [contact, setContact] = useState<FunnelListRow | null>(null)
   const [decision, setDecision] = useState<{ row: FunnelListRow; mode: 'approve' | 'lose' } | null>(null)
   const [charge, setCharge] = useState<FunnelListRow | null>(null)
@@ -108,7 +113,7 @@ export function ListaOrcamentos({ tab, rows, onChanged }: Props) {
               {r.viewed_at && ` · visto em ${fmtDate(r.viewed_at)}`}
               {r.valid_until && (tab === 'enviados' || tab === 'paraLigar') && ` · vale até ${fmtDate(r.valid_until)}`}
               {r.decided_at && (tab === 'aprovados' || tab === 'perdidos') && ` · decidido em ${fmtDate(r.decided_at)}`}
-              {tab === 'aprovados' && ` · cobrado ${formatCurrency(r.charged)}`}
+              {tab === 'aprovados' && verFinanceiro && ` · cobrado ${formatCurrency(r.charged)}`}
               {tab === 'perdidos' && r.lost_reason && ` · motivo: ${lostReasonLabel(r.lost_reason)}`}
               {r.followup_at && tab === 'paraLigar' && ` · retorno em ${fmtDate(r.followup_at)}`}
             </p>
@@ -126,8 +131,8 @@ export function ListaOrcamentos({ tab, rows, onChanged }: Props) {
             )}
 
             <div className="flex flex-wrap gap-2 pt-1">
-              {tab === 'paraLigar' && <button className={btnPrimary} onClick={() => setContact(r)}>Registrar contato</button>}
-              {(tab === 'enviados' || tab === 'paraLigar') && (
+              {tab === 'paraLigar' && podeEscrever && <button className={btnPrimary} onClick={() => setContact(r)}>Registrar contato</button>}
+              {(tab === 'enviados' || tab === 'paraLigar') && podeEscrever && (
                 <>
                   <button className={btn} disabled={busy === r.id} onClick={() => resend(r)}>Reenviar</button>
                   <button className={btn} disabled={busy === r.id} onClick={() => copyLink(r)}>Copiar link</button>
@@ -135,11 +140,11 @@ export function ListaOrcamentos({ tab, rows, onChanged }: Props) {
               )}
               {tab === 'aprovados' && (
                 <>
-                  {toCharge > 0 && <button className={btnPrimary} onClick={() => setCharge(r)}>Gerar cobrança</button>}
+                  {toCharge > 0 && cobrar && <button className={btnPrimary} onClick={() => setCharge(r)}>Gerar cobrança</button>}
                   <a className={btn + ' inline-flex items-center'} href={`/api/orcamentos/${r.id}/comprovante`} target="_blank" rel="noreferrer">Comprovante</a>
                 </>
               )}
-              {tab === 'perdidos' && <button className={btn} disabled={busy === r.id} onClick={() => reopen(r)}>Reabrir</button>}
+              {tab === 'perdidos' && podeEscrever && <button className={btn} disabled={busy === r.id} onClick={() => reopen(r)}>Reabrir</button>}
             </div>
           </div>
         )

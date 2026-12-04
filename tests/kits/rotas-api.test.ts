@@ -10,6 +10,7 @@ vi.mock('@/lib/ia/rotas', async (orig) => ({
   ...(await orig<typeof import('@/lib/ia/rotas')>()),
   withClinic: async (
     _label: string,
+    _exige: unknown,
     run: (c: unknown) => Promise<{ status: number; body: unknown }>,
   ) => {
     const r = await run({ clinicId: CLINIC, userId: USER, admin: {} })

@@ -6,7 +6,7 @@ import timeGridPlugin from '@fullcalendar/timegrid'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import interactionPlugin from '@fullcalendar/interaction'
 import ptBRLocale from '@fullcalendar/core/locales/pt-br'
-import { Check, CheckCheck, Clock, MessageCircle } from 'lucide-react'
+import { Check, CheckCheck, CircleAlert, CircleDollarSign, Clock, MessageCircle } from 'lucide-react'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import type { Appointment } from '@/types'
@@ -21,6 +21,8 @@ interface CalendarioAgendaProps {
   currentDate: Date
   appointments: Appointment[]
   indicators?: Map<string, WhatsAppIndicator>
+  /** Marca de pagamento por consulta (só para quem vê o Financeiro). */
+  pagamentos?: Map<string, 'pago' | 'a_receber'>
   onDateClick: (date: Date, hour: string) => void
   onEventClick: (appointment: Appointment, rect: DOMRect) => void
   /** Mostra o retângulo de 15 min ao passar o mouse (só para quem pode marcar consultas). */
@@ -38,6 +40,7 @@ export function CalendarioAgenda({
   currentDate,
   appointments,
   indicators,
+  pagamentos,
   onDateClick,
   onEventClick,
   podeMarcar,
@@ -218,6 +221,7 @@ export function CalendarioAgenda({
           const mins = (end.getTime() - start.getTime()) / 60000
           const compact = mins <= 30
           const indicator = indicators?.get(apt.id)
+          const pagamento = pagamentos?.get(apt.id)
 
           const plano = apt.patient?.insurance_plan?.name
 
@@ -258,6 +262,13 @@ export function CalendarioAgenda({
                   </span>
                 )}
                 {eventInfo.event.title}
+                {pagamento && (
+                  <span title={pagamento === 'pago' ? 'Pago' : 'A receber'} style={{ display: 'inline-flex', verticalAlign: 'middle', marginLeft: 4 }}>
+                    {pagamento === 'pago'
+                      ? <CircleDollarSign size={13} strokeWidth={2.5} aria-label="Pago" />
+                      : <CircleAlert size={13} strokeWidth={2.5} aria-label="A receber" />}
+                  </span>
+                )}
               </div>
 
               {/* horário; plano só nos blocos maiores */}

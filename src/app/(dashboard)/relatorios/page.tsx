@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useClinicStore } from '@/store/clinicStore'
 import { mesAnterior, mesDe, rotuloMes } from '@/lib/comissoes/periodo'
 import { todayYmd } from '@/lib/messaging/time'
-import type { Painel } from '@/lib/indicadores/painel'
+import type { PainelResposta } from '@/lib/indicadores/painel'
 import { brl } from '@/components/financeiro/formatoComissao'
 import CartaoIndicador, { pctInteiro } from '@/components/relatorios/CartaoIndicador'
 import MiniGrafico from '@/components/relatorios/MiniGrafico'
@@ -29,7 +29,7 @@ export default function RelatoriosPage() {
   const [mes, setMes] = useState(mesAtual)
   const [dentista, setDentista] = useState('')
   const [profissionais, setProfissionais] = useState<{ id: string; name: string }[]>([])
-  const [dados, setDados] = useState<Painel | null>(null)
+  const [dados, setDados] = useState<PainelResposta | null>(null)
   const [erro, setErro] = useState('')
   const seq = useRef(0)
 
@@ -62,7 +62,7 @@ export default function RelatoriosPage() {
         return
       }
       setErro('')
-      setDados(json as Painel)
+      setDados(json as PainelResposta)
     } catch {
       if (mine === seq.current) setErro('Não foi possível carregar os indicadores. Verifique a conexão.')
     }
@@ -125,8 +125,8 @@ export default function RelatoriosPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <CartaoIndicador titulo="Comparecimento" valor={pctInteiro(c.comparecimento.valor)} variacao={c.comparecimento.variacao} />
             <CartaoIndicador titulo="Faltas" valor={num(c.faltas.valor ?? 0)} variacao={c.faltas.variacao} altaEhRuim />
-            <CartaoIndicador titulo="Recebido" valor={brl(c.recebido.valor ?? 0)} variacao={c.recebido.variacao} nota={filtrado ? GERAL : undefined} />
-            <CartaoIndicador titulo="Ticket médio" valor={c.ticket.valor === null ? '—' : brl(c.ticket.valor)} variacao={c.ticket.variacao} nota={filtrado ? GERAL : undefined} />
+            {c.recebido && <CartaoIndicador titulo="Recebido" valor={brl(c.recebido.valor ?? 0)} variacao={c.recebido.variacao} nota={filtrado ? GERAL : undefined} />}
+            {c.ticket && <CartaoIndicador titulo="Ticket médio" valor={c.ticket.valor === null ? '—' : brl(c.ticket.valor)} variacao={c.ticket.variacao} nota={filtrado ? GERAL : undefined} />}
             <CartaoIndicador titulo="Aprovação de orçamentos" valor={pctInteiro(c.aprovacao.valor)} variacao={c.aprovacao.variacao} />
             <CartaoIndicador titulo="Pacientes novos" valor={num(c.novos.valor ?? 0)} variacao={c.novos.variacao} nota={filtrado ? GERAL : undefined} />
           </div>
@@ -135,15 +135,19 @@ export default function RelatoriosPage() {
           </p>
 
           <BlocoAgenda agenda={dados.agenda} />
-          <BlocoFinanceiro financeiro={dados.financeiro} />
+          {dados.financeiro && <BlocoFinanceiro financeiro={dados.financeiro} />}
           <BlocoOrcamentos orcamentos={dados.orcamentos} />
 
           <section className="space-y-3">
             <h2 className="text-base font-semibold text-tinta">Tendência (6 meses)</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               <MiniGrafico titulo="Comparecimento" pontos={dados.tendencia.map((t) => ({ mes: t.mes, valor: t.comparecimento }))} formato={pctInteiro} />
-              <MiniGrafico titulo="Recebido" pontos={dados.tendencia.map((t) => ({ mes: t.mes, valor: t.recebidoCentavos }))} formato={brl} nota={filtrado ? GERAL : undefined} />
-              <MiniGrafico titulo="Ticket médio" pontos={dados.tendencia.map((t) => ({ mes: t.mes, valor: t.ticketCentavos }))} formato={brl} nota={filtrado ? GERAL : undefined} />
+              {dados.tendencia.every((t) => t.recebidoCentavos !== undefined) && (
+                <MiniGrafico titulo="Recebido" pontos={dados.tendencia.map((t) => ({ mes: t.mes, valor: t.recebidoCentavos ?? null }))} formato={brl} nota={filtrado ? GERAL : undefined} />
+              )}
+              {dados.tendencia.every((t) => t.ticketCentavos !== undefined) && (
+                <MiniGrafico titulo="Ticket médio" pontos={dados.tendencia.map((t) => ({ mes: t.mes, valor: t.ticketCentavos ?? null }))} formato={brl} nota={filtrado ? GERAL : undefined} />
+              )}
               <MiniGrafico titulo="Aprovação de orçamentos" pontos={dados.tendencia.map((t) => ({ mes: t.mes, valor: t.aprovacao }))} formato={pctInteiro} />
               <MiniGrafico titulo="Pacientes novos" pontos={dados.tendencia.map((t) => ({ mes: t.mes, valor: t.novos }))} formato={num} nota={filtrado ? GERAL : undefined} />
             </div>

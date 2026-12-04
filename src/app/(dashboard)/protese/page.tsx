@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { Plus } from 'lucide-react'
 import { useClinicStore } from '@/store/clinicStore'
+import { usePode } from '@/lib/acesso/tela'
 import type { Prosthetic, ProstheticStatus } from '@/types'
 import { ETAPAS } from '@/lib/protese/etapas'
 import { diasDeAtraso } from '@/lib/protese/atraso'
@@ -15,6 +16,7 @@ const selectCls = 'h-9 px-2 rounded-lg border border-linha text-sm bg-white text
 
 export default function ProtesePage() {
   const { clinicId, loading: clinicLoading } = useClinicStore()
+  const podeEscrever = usePode('protese', 'write')
   const [items, setItems] = useState<Prosthetic[]>([])
   const [hojeYmd, setHojeYmd] = useState('')
   const [loading, setLoading] = useState(true)
@@ -126,12 +128,14 @@ export default function ProtesePage() {
             Só atrasadas
           </label>
         </div>
-        <button onClick={() => setModal({})}
-          className="order-2 sm:order-3 flex items-center gap-2 px-3 sm:px-4 py-2 bg-petroleo text-white rounded-lg text-sm font-medium hover:bg-petroleo-escuro transition-colors shrink-0">
-          <Plus className="w-4 h-4" />
-          <span className="hidden sm:inline">Nova solicitação</span>
-          <span className="sm:hidden">Nova</span>
-        </button>
+        {podeEscrever && (
+          <button onClick={() => setModal({})}
+            className="order-2 sm:order-3 flex items-center gap-2 px-3 sm:px-4 py-2 bg-petroleo text-white rounded-lg text-sm font-medium hover:bg-petroleo-escuro transition-colors shrink-0">
+            <Plus className="w-4 h-4" />
+            <span className="hidden sm:inline">Nova solicitação</span>
+            <span className="sm:hidden">Nova</span>
+          </button>
+        )}
       </div>
 
       <div className="flex-1 overflow-x-auto p-3 sm:p-6">

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { getCurrentClinic } from '@/lib/auth/currentClinic'
+import { exigirAcesso } from '@/lib/acesso/rota'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { todayYmd } from '@/lib/messaging/time'
 import { buildFunnel } from '@/lib/orcamentos/funil'
@@ -14,12 +14,13 @@ export const dynamic = 'force-dynamic'
 export async function GET(req: NextRequest) {
   let current
   try {
-    current = await getCurrentClinic()
+    const guard = await exigirAcesso({ modulo: 'orcamentos', nivel: 'read' })
+    if (!guard.ok) return guard.response
+    current = guard.acesso
   } catch (e) {
     console.error('[orcamentos/funil] falha ao identificar a clínica:', (e as Error).message)
     return NextResponse.json({ error: 'Erro interno. Tente novamente.' }, { status: 500 })
   }
-  if (!current) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 })
 
   const q = parseFunnelQuery(req.nextUrl.searchParams)
   if (!q.ok) return NextResponse.json({ error: q.error }, { status: q.status })

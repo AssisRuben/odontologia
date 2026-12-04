@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import { AlertTriangle, FileText, MoreVertical, X } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
 import { PAYMENT_METHOD_LABELS } from '@/types'
@@ -21,6 +22,8 @@ interface Props {
   onChanged: () => void | Promise<void>
   /** Conteúdo extra logo abaixo das informações de cada linha. */
   extra?: (p: Payment) => React.ReactNode
+  /** Consulta a ligar ao pagamento quando ele é marcado como pago. */
+  appointmentId?: string
 }
 
 interface NfseInfo { enabled: boolean | null; description: string; invalidKey: boolean }
@@ -113,7 +116,9 @@ function reaisInput(amount: number): string {
   return fromCents(Math.round(amount * 100)).toFixed(2).replace('.', ',')
 }
 
-export default function ListaPagamentos({ payments, invoices, showPatient, onChanged, extra }: Props) {
+export default function ListaPagamentos({ payments, invoices, showPatient, onChanged, extra, appointmentId }: Props) {
+  // Quem só vê o Financeiro não tem o menu de ações (receber, cancelar, nota...).
+  const podeEscrever = usePode('financeiro', 'write')
   const [dialog, setDialog] = useState<Dialog | null>(null)
   // Menu de ações aberto: pagamento e retângulo do botão que o abriu
   const [menu, setMenu] = useState<{ id: string; ancora: DOMRect } | null>(null)
@@ -259,7 +264,7 @@ export default function ListaPagamentos({ payments, invoices, showPatient, onCha
           const inv = invoiceByPayment.get(p.id)
           const creating = p.provider_state === 'creating'
           const paidAt = fromDbPaidAt(p.paid_at ?? null)
-          const hasItems = menuItems(p, inv).length > 0
+          const hasItems = podeEscrever && menuItems(p, inv).length > 0
           const patientName = (p.patient as { name?: string } | undefined)?.name
           return (
             <div key={p.id} className="px-4 sm:px-5 py-3 hover:bg-porcelana-2 transition-colors">
@@ -342,7 +347,8 @@ export default function ListaPagamentos({ payments, invoices, showPatient, onCha
         <ReceiveDialog p={dialog.p} busy={busy} error={dialogError} onClose={() => setDialog(null)}
           onSubmit={(b, err) => {
             if (err) { setDialogError(err); return }
-            void inDialog(`/api/payments/${dialog.p.id}/receive`, 'Pagamento registrado', b)
+            void inDialog(`/api/payments/${dialog.p.id}/receive`, 'Pagamento registrado',
+              appointmentId ? { ...b, appointmentId } : b)
           }} />
       )}
       {dialog?.kind === 'cancel' && (

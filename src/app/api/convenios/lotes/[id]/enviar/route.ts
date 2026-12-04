@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest, ctx: RouteContext<'/api/convenios/lotes/[id]/enviar'>) {
   const { id } = await ctx.params
-  return withClinic('convenios lotes enviar POST', async ({ clinicId, admin }) => {
+  return withClinic('convenios lotes enviar POST', { modulo: 'convenios', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return { status: 422, body: { error: 'Identificador inválido' } }
     const body = await req.json().catch(() => null)
     const p = parseEnvio(body)

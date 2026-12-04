@@ -1,23 +1,34 @@
 'use client'
 
-import { useState } from 'react'
+import { use, useState } from 'react'
 import Link from 'next/link'
 import { LogoDente } from '@/components/layout/LogoDente'
 import { useRouter } from 'next/navigation'
 import { Eye, EyeOff } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
-export default function LoginPage() {
+const MSG_NAO_CONFIRMADO = 'Confirme seu e-mail pelo link que enviamos antes de entrar.'
+const MSG_LINK = 'O link de confirmação expirou ou já foi usado. Entre com seu e-mail e senha ou peça um novo link.'
+const MSG_REENVIO = 'Se o e-mail estiver cadastrado, enviamos um novo link.'
+
+export default function LoginPage({ searchParams }: { searchParams: Promise<{ erro?: string | string[] }> }) {
+  const { erro } = use(searchParams)
   const router = useRouter()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [error, setError] = useState('')
+  const linkInvalido = erro === 'link'
+  const [error, setError] = useState(linkInvalido ? MSG_LINK : '')
+  const [naoConfirmado, setNaoConfirmado] = useState(false)
+  const [reenvio, setReenvio] = useState('')
+  const [reenviando, setReenviando] = useState(false)
   const [loading, setLoading] = useState(false)
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setError('')
+    setReenvio('')
+    setNaoConfirmado(false)
     setLoading(true)
 
     const supabase = createClient()
@@ -32,8 +43,9 @@ export default function LoginPage() {
     }
 
     if (error) {
-      if (error.message.toLowerCase().includes('email not confirmed')) {
-        setError('E-mail não confirmado. Verifique sua caixa de entrada e clique no link de confirmação.')
+      if ((error as { code?: string }).code === 'email_not_confirmed' || error.message.toLowerCase().includes('email not confirmed')) {
+        setError(MSG_NAO_CONFIRMADO)
+        setNaoConfirmado(true)
       } else if (error.message.toLowerCase().includes('invalid login credentials')) {
         setError('E-mail ou senha incorretos.')
       } else if (error.message.toLowerCase().includes('failed to fetch')) {
@@ -47,6 +59,19 @@ export default function LoginPage() {
 
     router.push('/agenda')
     router.refresh()
+  }
+
+  async function reenviar() {
+    setReenvio('')
+    setReenviando(true)
+    try {
+      // resposta sempre neutra: não revela se o e-mail tem cadastro
+      await createClient().auth.resend({ type: 'signup', email: email.trim() })
+    } catch {
+      // sem conexão: a mesma resposta neutra
+    }
+    setReenvio(MSG_REENVIO)
+    setReenviando(false)
   }
 
   return (
@@ -100,6 +125,20 @@ export default function LoginPage() {
               <div className="p-3 rounded-lg bg-red-50 text-red-600 text-sm">{error}</div>
             )}
 
+            {(naoConfirmado || linkInvalido) && (
+              <div>
+                <button
+                  type="button"
+                  onClick={reenviar}
+                  disabled={reenviando || !email.trim()}
+                  className="text-sm text-petroleo font-medium hover:underline disabled:opacity-50"
+                >
+                  Reenviar e-mail de confirmação
+                </button>
+                {reenvio && <p className="mt-2 text-sm text-tinta-3">{reenvio}</p>}
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={loading}
@@ -111,7 +150,7 @@ export default function LoginPage() {
 
           <p className="text-center text-sm text-tinta-3 mt-6">
             Não tem uma conta?{' '}
-            <Link href="/register" className="text-petroleo font-medium hover:underline">
+            <Link href="/cadastro" className="text-petroleo font-medium hover:underline">
               Criar conta
             </Link>
           </p>

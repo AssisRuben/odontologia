@@ -8,7 +8,7 @@ import { mesEncerrado, mesValido } from '@/lib/comissoes/periodo'
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
-  return withClinic('comissoes GET', async ({ clinicId, admin }) => {
+  return withClinic('comissoes GET', { modulo: 'financeiro', nivel: 'read' }, async ({ clinicId, admin }) => {
     const mes = new URL(req.url).searchParams.get('mes')
     if (!mesValido(mes)) return { status: 422, body: { error: 'Mês inválido' } }
     const hoje = todayYmd(new Date(), 'America/Sao_Paulo')

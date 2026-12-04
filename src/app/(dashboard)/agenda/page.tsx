@@ -1,14 +1,15 @@
 'use client'
 
-import { Suspense, useState, useEffect, useCallback, useMemo } from 'react'
+import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { ChevronLeft, ChevronRight, Plus, SlidersHorizontal, X, PanelRightClose, PanelRightOpen, MessageCircleOff } from 'lucide-react'
 import { format, addWeeks, subWeeks, addDays, subDays, addMonths, subMonths, startOfWeek, startOfDay } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { createClient } from '@/lib/supabase/client'
 import { lerTudo } from '@/lib/supabase/lerTudo'
 import { useClinicStore } from '@/store/clinicStore'
+import { usePode } from '@/lib/acesso/tela'
 import { MiniCalendario } from '@/components/agenda/MiniCalendario'
 import { LegendaSituacao } from '@/components/agenda/LegendaSituacao'
 import { CalendarioAgenda } from '@/components/agenda/CalendarioAgenda'
@@ -16,11 +17,24 @@ import { ModalNovaConsulta } from '@/components/agenda/ModalNovaConsulta'
 import { PopoverConsulta } from '@/components/agenda/PopoverConsulta'
 import { ModalEditarConsulta } from '@/components/agenda/ModalEditarConsulta'
 import { ModalEvolucao } from '@/components/agenda/ModalEvolucao'
+import { ModalSaida } from '@/components/atendimento/ModalSaida'
+import { AvisoDesfazer } from '@/components/atendimento/AvisoDesfazer'
 import { useWhatsAppStatus, formatNoticeTime } from '@/components/agenda/useWhatsAppStatus'
-import { aConfirmarHoje, aguardandoHoje } from '@/lib/agenda/aguardando'
+import { useAgora } from '@/components/agenda/useAgora'
+import { usePagamentosDasConsultas } from '@/components/agenda/usePagamentosDasConsultas'
+import { aConfirmarHoje, aguardandoHoje, emAtendimentoHoje, naSaidaHoje } from '@/lib/agenda/aguardando'
+import { acaoDoParametroFinalizar, corEspera, dataDoRetorno, minutosDesde, patchAoFinalizar, patchDaAcao, patchDesfazer, proximoPassoAoFinalizar, textoHa, type AcaoFluxo } from '@/lib/agenda/fluxo'
 import { formatHora, todayYmd } from '@/lib/messaging/time'
 import type { Appointment, Professional, Patient, InsurancePlan } from '@/types'
 import { cn } from '@/lib/utils'
+
+type Retorno = { data: string; motivo: string; professionalId: string }
+
+const TEXTO_DESFAZER: Partial<Record<AcaoFluxo, string>> = {
+  chegou: 'Paciente na sala de espera.',
+  finalizar: 'Atendimento finalizado.',
+  saida: 'Saída concluída.',
+}
 
 function dataInicial(raw: string | null): Date {
   const m = raw ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw) : null
@@ -33,6 +47,9 @@ type Janela = { de: Date; ate: Date }
 
 const SELECT_CONSULTA = '*, patient:patients(*, insurance_plan:insurance_plans(*)), professional:professionals(*)'
 const LOTE_IDS = 200
+
+// Cor do contador de espera (tokens já usados na agenda: neutro, tom de "Agendado" e tom de "Cancelado").
+const CLASSE_ESPERA = { neutro: 'text-tinta-4', atencao: 'text-[#6A4A0C]', alerta: 'text-[#9C1717]' } as const
 
 /** Semana da data com um mês de folga para cada lado. */
 function janelaDe(data: Date): Janela {
@@ -109,7 +126,13 @@ export default function AgendaPage() {
 
 function AgendaConteudo() {
   const searchParams = useSearchParams()
+  const router = useRouter()
+  const pathname = usePathname()
   const { clinicId, loading: clinicLoading } = useClinicStore()
+  const editarAgenda = usePode('agenda', 'write')
+  const escreverProntuario = usePode('prontuario', 'write')
+  const verFinanceiro = usePode('financeiro', 'read')
+  const cadastrarPaciente = usePode('pacientes', 'write')
   const [view, setView] = useState<'timeGridWeek' | 'timeGridDay'>('timeGridWeek')
 
   // Auto-switch para dia em mobile
@@ -152,7 +175,20 @@ function AgendaConteudo() {
 
   const [evolutionApt, setEvolutionApt] = useState<Appointment | null>(null)
 
+  // Fluxo do atendimento: pergunta da evolução, tela de saída, aviso com desfazer.
+  const [perguntaEvolucao, setPerguntaEvolucao] = useState<Appointment | null>(null)
+  // Consulta cujo Finalizar abriu a evolução; ref porque onSaved e onClose do modal podem vir no mesmo instante.
+  const evolucaoDoFinalizar = useRef<Appointment | null>(null)
+  const [saida, setSaida] = useState<{ apt: Appointment; retorno: Retorno | null } | null>(null)
+  const [aviso, setAviso] = useState<{ id: number; acao: AcaoFluxo; antes: Appointment } | null>(null)
+  const [erroFluxo, setErroFluxo] = useState('')
+
   const [reloadKey, setReloadKey] = useState(0)
+  const [marcasKey, setMarcasKey] = useState(0)
+  const recarregar = useCallback(() => setReloadKey((k) => k + 1), [])
+  const mostrarDesfazer = useCallback((acao: AcaoFluxo, antes: Appointment) => {
+    setAviso({ id: Date.now(), acao, antes })
+  }, [])
   const [dismissedNoticeKey, setDismissedNoticeKey] = useState('')
   const [janela, setJanela] = useState<Janela>(() => janelaDe(currentDate))
   const [cargaConsultas, setCargaConsultas] = useState<{ chave: string; erro: boolean }>({ chave: '', erro: false })
@@ -160,6 +196,119 @@ function AgendaConteudo() {
   const openPopover = useCallback((apt: Appointment, rect: DOMRect) => {
     setPopover({ apt, rect })
   }, [])
+
+  async function gravarConsulta(id: string, patch: Partial<Appointment>): Promise<boolean> {
+    setErroFluxo('')
+    const { error } = await createClient().from('appointments').update(patch).eq('id', id)
+    if (error) {
+      console.error('[agenda] erro ao gravar passo do atendimento:', error)
+      setErroFluxo('Não foi possível mudar a situação da consulta. Tente de novo.')
+      return false
+    }
+    return true
+  }
+
+  // Iniciar: em atendimento e vai para o prontuário. Sem aviso de desfazer: a agenda sai da tela na hora.
+  async function iniciar(apt: Appointment) {
+    if (!(await gravarConsulta(apt.id, patchDaAcao('iniciar', new Date())))) return
+    if (apt.patient_id) router.push(`/pacientes/${apt.patient_id}`)
+    else recarregar()
+  }
+
+  // Depois da pergunta da evolução (respondida ou pulada): saída para quem vê o Financeiro; senão a recepção faz depois.
+  function continuarFinalizar(apt: Appointment, retorno: Retorno | null) {
+    if (proximoPassoAoFinalizar({ temEvolucao: true, podeProntuario: escreverProntuario, podeFinanceiro: verFinanceiro }) === 'abrir_saida') {
+      setSaida({ apt, retorno })
+    } else if (retorno) {
+      abrirNovaConsulta({ date: dataDoRetorno(retorno.data), patientId: apt.patient_id, professionalId: retorno.professionalId, notes: `Retorno: ${retorno.motivo}` })
+    }
+    recarregar()
+  }
+
+  // Esc, clique no fundo e "Pular" fazem o mesmo: segue o fluxo sem evolução.
+  function pularEvolucao(apt: Appointment) {
+    setPerguntaEvolucao(null)
+    continuarFinalizar(apt, null)
+  }
+
+  useEffect(() => {
+    if (!perguntaEvolucao) return
+    const apt = perguntaEvolucao
+    function aoTeclar(e: KeyboardEvent) {
+      if (e.key === 'Escape') pularEvolucao(apt)
+    }
+    window.addEventListener('keydown', aoTeclar)
+    return () => window.removeEventListener('keydown', aoTeclar)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [perguntaEvolucao])
+
+  async function finalizar(apt: Appointment) {
+    const patch = patchAoFinalizar(apt, new Date())
+    if (patch) {
+      if (!(await gravarConsulta(apt.id, patch))) return
+      mostrarDesfazer('finalizar', apt)
+    }
+    const finalizada = { ...apt, ...patch }
+    let temEvolucao = true
+    if (escreverProntuario && clinicId) {
+      const { count, error } = await createClient()
+        .from('evolutions')
+        .select('id', { count: 'exact', head: true })
+        .eq('clinic_id', clinicId)
+        .eq('appointment_id', apt.id)
+      // Na dúvida não pergunta: nenhum passo é obrigatório.
+      temEvolucao = !!error || (count ?? 0) > 0
+    }
+    const passo = proximoPassoAoFinalizar({ temEvolucao, podeProntuario: escreverProntuario, podeFinanceiro: verFinanceiro })
+    if (passo === 'perguntar_evolucao') setPerguntaEvolucao(finalizada)
+    else if (passo === 'abrir_saida') setSaida({ apt: finalizada, retorno: null })
+    recarregar()
+  }
+
+  async function desfazer(a: { acao: AcaoFluxo; antes: Appointment }) {
+    setAviso(null)
+    if (a.acao === 'finalizar') {
+      // Volta para antes de finalizar: o resto do fluxo deixa de fazer sentido.
+      setPerguntaEvolucao(null)
+      setSaida(null)
+      evolucaoDoFinalizar.current = null
+    }
+    if (await gravarConsulta(a.antes.id, patchDesfazer(a.acao, a.antes))) recarregar()
+  }
+
+  // ?finalizar=<id> (vindo do prontuário): uma vez por id, tira o parâmetro da URL e, conforme a situação, finaliza ou abre a saída.
+  const finalizarId = searchParams.get('finalizar')
+  const finalizarFeito = useRef<string | null>(null)
+  useEffect(() => {
+    if (!finalizarId || !clinicId || clinicLoading || finalizarFeito.current === finalizarId) return
+    finalizarFeito.current = finalizarId
+    const resto = new URLSearchParams(searchParams.toString())
+    resto.delete('finalizar')
+    const qs = resto.toString()
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+    if (!editarAgenda) return
+    void (async () => {
+      const { data, error } = await createClient()
+        .from('appointments')
+        .select(SELECT_CONSULTA)
+        .eq('clinic_id', clinicId)
+        .eq('id', finalizarId)
+        .maybeSingle()
+      if (error || !data) {
+        setErroFluxo('Não foi possível abrir a consulta para finalizar.')
+        return
+      }
+      const apt = data as Appointment
+      const acao = acaoDoParametroFinalizar(apt)
+      if (acao === 'finalizar') await finalizar(apt)
+      else if (acao === 'saida') {
+        if (verFinanceiro) setSaida({ apt, retorno: null })
+        else recarregar()
+      }
+    })()
+    // finalizar muda a cada render; o ref garante uma execução por id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finalizarId, clinicId, clinicLoading, editarAgenda])
 
   // Navegou além da folga: centraliza a janela na data atual (ajuste durante o render).
   const inicioVisivel = startOfWeek(currentDate)
@@ -238,10 +387,39 @@ function AgendaConteudo() {
   }, [filteredAppointments, view, currentDate])
   const { indicators, cancelNotices, tz: clinicTz } = useWhatsAppStatus(visibleAppointments, appointments)
 
-  // Sala de espera: só hoje e do profissional selecionado.
-  const agora = new Date()
+  // Painel do dia: só hoje e do profissional selecionado; o relógio atualiza o "há N min" a cada minuto.
+  const agora = useAgora()
   const hojeYmd = todayYmd(agora, clinicTz)
   const waitingToday = aguardandoHoje(appointments, hojeYmd, clinicTz, selectedProfessional?.id)
+  const emAtendimento = emAtendimentoHoje(appointments, hojeYmd, clinicTz, selectedProfessional?.id)
+  const naSaidaLista = naSaidaHoje(appointments, hojeYmd, clinicTz, selectedProfessional?.id)
+  const idsVisiveis = visibleAppointments.map((a) => a.id)
+  const pagamentos = usePagamentosDasConsultas(idsVisiveis, verFinanceiro, hojeYmd, reloadKey + marcasKey)
+
+  // Sem tempo real: ao voltar para a aba (depois de 30 s ou mais fora), atualiza só as consultas e as marcas
+  // de pagamento, sem remontar a agenda (a rolagem fica) e sem baixar os cadastros de novo.
+  const janelaRef = useRef(janela)
+  useEffect(() => { janelaRef.current = janela }, [janela])
+  useEffect(() => {
+    if (!clinicId) return
+    let saiuEm: number | null = null
+    let ativo = true
+    const aoMudar = () => {
+      if (document.visibilityState === 'hidden') { saiuEm = Date.now(); return }
+      if (saiuEm == null || Date.now() - saiuEm < 30_000) return
+      saiuEm = null
+      carregarConsultas(clinicId, janelaRef.current).then(
+        (lista) => {
+          if (!ativo) return
+          setAgendaState(prev => ({ appointments: lista, version: prev.version }))
+          setMarcasKey((k) => k + 1)
+        },
+        (e) => console.error('[agenda] erro ao atualizar consultas ao voltar para a aba:', e),
+      )
+    }
+    document.addEventListener('visibilitychange', aoMudar)
+    return () => { ativo = false; document.removeEventListener('visibilitychange', aoMudar) }
+  }, [clinicId])
   // Falta confirmar: consultas de hoje ainda "Agendadas" e que não passaram.
   const aConfirmar = aConfirmarHoje(appointments, hojeYmd, clinicTz, agora, selectedProfessional?.id)
 
@@ -301,7 +479,66 @@ function AgendaConteudo() {
                 key={apt.id}
                 apt={apt}
                 cor={{ bg: '#ECE7FA', fg: '#43348A' }}
-                detalhe={`${formatHora(new Date(apt.start_time), clinicTz)}${!selectedProfessional && apt.professional?.name ? `, com ${primeiroNome(apt.professional.name)}` : ''}`}
+                detalhe={<TempoNoPainel iso={apt.arrived_at} rotulo="Chegou" agora={agora} fuso={clinicTz} comCor sufixo={!selectedProfessional && apt.professional?.name ? `, com ${primeiroNome(apt.professional.name)}` : ''} />}
+                acao={editarAgenda ? { rotulo: 'Iniciar', onClick: () => void iniciar(apt) } : undefined}
+                onClick={(el) => { setSidebarOpen(false); openNoticeAppointment(apt, el) }}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Em atendimento */}
+      <section className="bg-white rounded-xl ring-1 ring-linha p-4">
+        <h3 className="font-display text-base font-semibold text-tinta flex items-center gap-2">
+          Em atendimento
+          {emAtendimento.length > 0 && (
+            <span className="font-sans text-xs font-semibold rounded-full px-2 py-px bg-[#DDF5E7] text-[#0B3D22] tabular-nums">
+              {emAtendimento.length}
+            </span>
+          )}
+        </h3>
+        <p className="text-[13px] text-tinta-4 mb-1">Na cadeira agora</p>
+        {emAtendimento.length === 0 ? (
+          <p className="text-sm text-tinta-3 pt-1">Ninguém em atendimento.</p>
+        ) : (
+          <ul>
+            {emAtendimento.map((apt) => (
+              <PainelLinha
+                key={apt.id}
+                apt={apt}
+                cor={{ bg: '#DDF5E7', fg: '#0B3D22' }}
+                detalhe={<TempoNoPainel iso={apt.started_at} rotulo="Começou" agora={agora} fuso={clinicTz} sufixo={!selectedProfessional && apt.professional?.name ? `, com ${primeiroNome(apt.professional.name)}` : ''} />}
+                acao={editarAgenda ? { rotulo: 'Finalizar', onClick: () => void finalizar(apt) } : undefined}
+                onClick={(el) => { setSidebarOpen(false); openNoticeAppointment(apt, el) }}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Na saída */}
+      <section className="bg-white rounded-xl ring-1 ring-linha p-4">
+        <h3 className="font-display text-base font-semibold text-tinta flex items-center gap-2">
+          Na saída
+          {naSaidaLista.length > 0 && (
+            <span className="font-sans text-xs font-semibold rounded-full px-2 py-px bg-porcelana-2 text-tinta-2 tabular-nums">
+              {naSaidaLista.length}
+            </span>
+          )}
+        </h3>
+        <p className="text-[13px] text-tinta-4 mb-1">Finalizadas hoje, falta concluir a saída</p>
+        {naSaidaLista.length === 0 ? (
+          <p className="text-sm text-tinta-3 pt-1">Nenhuma saída pendente.</p>
+        ) : (
+          <ul>
+            {naSaidaLista.map((apt) => (
+              <PainelLinha
+                key={apt.id}
+                apt={apt}
+                cor={{ bg: '#E6E9EA', fg: '#4B5A60' }}
+                detalhe={`${formatHora(new Date(apt.start_time), clinicTz)}${apt.procedure ? `, ${apt.procedure}` : ''}`}
+                acao={editarAgenda ? { rotulo: 'Fazer saída', onClick: () => setSaida({ apt, retorno: null }) } : undefined}
                 onClick={(el) => { setSidebarOpen(false); openNoticeAppointment(apt, el) }}
               />
             ))}
@@ -388,14 +625,16 @@ function AgendaConteudo() {
               <p className="text-sm text-tinta-3 truncate">{subtitulo}</p>
             </div>
 
-            <button
-              onClick={() => abrirNovaConsulta({ date: new Date() })}
-              className="flex items-center gap-1.5 h-10 px-3 md:px-4 bg-petroleo text-white rounded-[10px] text-sm font-semibold hover:bg-petroleo-escuro transition-colors shrink-0"
-            >
-              <Plus className="w-4 h-4" strokeWidth={2.4} />
-              <span className="hidden sm:inline">Nova consulta</span>
-              <span className="sm:hidden">Nova</span>
-            </button>
+            {editarAgenda && (
+              <button
+                onClick={() => abrirNovaConsulta({ date: new Date() })}
+                className="flex items-center gap-1.5 h-10 px-3 md:px-4 bg-petroleo text-white rounded-[10px] text-sm font-semibold hover:bg-petroleo-escuro transition-colors shrink-0"
+              >
+                <Plus className="w-4 h-4" strokeWidth={2.4} />
+                <span className="hidden sm:inline">Nova consulta</span>
+                <span className="sm:hidden">Nova</span>
+              </button>
+            )}
 
             {/* Celular: abre o painel (sala de espera, confirmar, profissionais, calendário) */}
             <button
@@ -409,22 +648,28 @@ function AgendaConteudo() {
               )}
             </button>
 
-            {/* Computador: mostra/esconde o painel da direita */}
+            {/* Computador: mostra/esconde o painel do dia, à direita de Nova consulta.
+                Com o painel escondido, mostra quantos estão na sala de espera e quantas faltam confirmar. */}
             <button
               onClick={alternarPainelAgenda}
-              title={sidebarCollapsed ? 'Mostrar painel do dia' : 'Esconder painel do dia'}
-              aria-label={
-                sidebarCollapsed
-                  ? `Mostrar painel do dia${waitingToday.length + aConfirmar.length > 0 ? ' (há pacientes aguardando ou consultas a confirmar)' : ''}`
-                  : 'Esconder painel do dia'
-              }
               aria-expanded={!sidebarCollapsed}
-              className="hidden md:grid relative w-10 h-10 place-items-center rounded-[10px] bg-white ring-1 ring-inset ring-linha text-tinta-3 hover:text-tinta shrink-0 transition-colors"
+              aria-label={`${sidebarCollapsed ? 'Mostrar' : 'Esconder'} painel do dia${waitingToday.length > 0 ? `, ${waitingToday.length} na sala de espera` : ''}${aConfirmar.length > 0 ? `, ${aConfirmar.length} a confirmar` : ''}`}
+              className={cn(
+                'hidden md:flex items-center gap-1.5 h-10 px-3 rounded-[10px] text-sm font-semibold ring-1 ring-inset shrink-0 transition-colors',
+                sidebarCollapsed ? 'bg-white text-tinta ring-linha hover:ring-petroleo/40' : 'bg-[#DFE6E7] text-tinta ring-transparent',
+              )}
             >
               {sidebarCollapsed ? <PanelRightOpen className="w-4 h-4" /> : <PanelRightClose className="w-4 h-4" />}
-              {/* Painel escondido: avisa que há gente na sala de espera ou consulta por confirmar */}
-              {sidebarCollapsed && waitingToday.length + aConfirmar.length > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-gengiva ring-2 ring-white" />
+              Painel do dia
+              {sidebarCollapsed && waitingToday.length > 0 && (
+                <span title="Na sala de espera" className="text-xs font-semibold rounded-full px-1.5 py-px bg-[#ECE7FA] text-[#43348A] tabular-nums">
+                  {waitingToday.length}
+                </span>
+              )}
+              {sidebarCollapsed && aConfirmar.length > 0 && (
+                <span title="Falta confirmar" className="text-xs font-semibold rounded-full px-1.5 py-px bg-[#FFF5E1] text-[#6A4A0C] tabular-nums">
+                  {aConfirmar.length}
+                </span>
               )}
             </button>
           </div>
@@ -514,6 +759,15 @@ function AgendaConteudo() {
           </div>
         )}
 
+        {erroFluxo && (
+          <div role="alert" className="mx-3 md:mx-6 mb-3 rounded-xl bg-red-50 ring-1 ring-red-200 px-3 py-2 flex items-center justify-between gap-2 text-sm text-red-700">
+            <span>{erroFluxo}</span>
+            <button onClick={() => setErroFluxo('')} title="Dispensar aviso" className="p-1 rounded-md hover:bg-red-100 shrink-0">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         {erroConsultas && (
           <div role="alert" className="mx-3 md:mx-6 mb-3 rounded-xl bg-red-50 ring-1 ring-red-200 px-3 py-2 flex items-center justify-between gap-2 text-sm text-red-700">
             <span>Não foi possível carregar as consultas deste período.</span>
@@ -537,9 +791,10 @@ function AgendaConteudo() {
               currentDate={currentDate}
               appointments={filteredAppointments}
               indicators={indicators}
-              onDateClick={(date, hour) => abrirNovaConsulta({ date, hour })}
+              pagamentos={pagamentos}
+              onDateClick={(date, hour) => { if (editarAgenda) abrirNovaConsulta({ date, hour }) }}
               onEventClick={openPopover}
-              podeMarcar
+              podeMarcar={editarAgenda}
             />
           </div>
         </div>
@@ -578,6 +833,18 @@ function AgendaConteudo() {
         />
       )}
 
+      {saida && clinicId && (
+        <ModalSaida
+          appointment={saida.apt}
+          clinicId={clinicId}
+          retornoSugerido={saida.retorno}
+          fuso={clinicTz}
+          onClose={() => { setSaida(null); recarregar() }}
+          onConcluida={() => { mostrarDesfazer('saida', saida.apt); setSaida(null); recarregar() }}
+          onAgendarRetorno={(o) => abrirNovaConsulta(o)}
+        />
+      )}
+
       {clinicId && (
         <ModalNovaConsulta
           open={modalOpen}
@@ -592,7 +859,7 @@ function AgendaConteudo() {
           professionals={professionals}
           patients={patients}
           insurancePlans={insurancePlans}
-          podeCadastrarPaciente
+          podeCadastrarPaciente={cadastrarPaciente}
           onPacienteCriado={(novo) => setPatients((ps) => [...ps, novo].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')))}
         />
       )}
@@ -604,8 +871,12 @@ function AgendaConteudo() {
           onClose={() => setPopover(null)}
           onEdit={(apt) => { setPopover(null); setEditingApt(apt) }}
           onAddEvolucao={() => { setPopover(null); setEvolutionApt(popover.apt) }}
-          onStatusChanged={() => setReloadKey(k => k + 1)}
+          onStatusChanged={(feito) => { if (feito) mostrarDesfazer(feito.acao, feito.antes); recarregar() }}
+          onIniciar={(apt) => void iniciar(apt)}
+          onFinalizar={(apt) => void finalizar(apt)}
+          onSaida={(apt) => setSaida({ apt, retorno: null })}
           whatsapp={indicators.get(popover.apt.id)}
+          pagamento={pagamentos.get(popover.apt.id)}
         />
       )}
 
@@ -619,26 +890,73 @@ function AgendaConteudo() {
         />
       )}
 
-      {evolutionApt && clinicId && (
+      {evolutionApt && clinicId && escreverProntuario && (
         <ModalEvolucao
           open={true}
           appointment={evolutionApt}
           professionals={professionals}
           clinicId={clinicId}
-          onClose={() => setEvolutionApt(null)}
+          onClose={() => {
+            setEvolutionApt(null)
+            // Fechou sem salvar durante o Finalizar: segue o fluxo sem retorno.
+            const doFinalizar = evolucaoDoFinalizar.current
+            evolucaoDoFinalizar.current = null
+            if (doFinalizar) continuarFinalizar(doFinalizar, null)
+          }}
           onSaved={(retorno) => {
             const apt = evolutionApt
             setEvolutionApt(null)
-            if (retorno) {
-              const [y, m, d] = retorno.data.split('-').map(Number)
+            const doFinalizar = evolucaoDoFinalizar.current
+            evolucaoDoFinalizar.current = null
+            if (doFinalizar) {
+              // No Finalizar o retorno vai para a tela de saída (ou para a Nova consulta, se a saída não abrir).
+              continuarFinalizar(doFinalizar, retorno)
+            } else if (retorno) {
               abrirNovaConsulta({
-                date: new Date(y, m - 1, d),
+                date: dataDoRetorno(retorno.data),
                 patientId: apt.patient_id,
                 professionalId: retorno.professionalId,
                 notes: `Retorno: ${retorno.motivo}`,
               })
             }
           }}
+        />
+      )}
+
+      {perguntaEvolucao && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4"
+          onClick={(e) => { if (e.target === e.currentTarget) pularEvolucao(perguntaEvolucao) }}
+        >
+          <div role="dialog" aria-modal="true" aria-labelledby="pergunta-evolucao" className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl space-y-4">
+            <p id="pergunta-evolucao" className="text-sm text-tinta">Registrar evolução agora?</p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => pularEvolucao(perguntaEvolucao)}
+                className="px-4 py-2 rounded-lg border border-linha text-sm text-tinta hover:bg-porcelana-2"
+              >
+                Pular
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => { evolucaoDoFinalizar.current = perguntaEvolucao; setEvolutionApt(perguntaEvolucao); setPerguntaEvolucao(null) }}
+                className="px-4 py-2 rounded-lg bg-petroleo text-white text-sm font-medium hover:bg-petroleo-escuro"
+              >
+                Registrar evolução
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {aviso && TEXTO_DESFAZER[aviso.acao] && (
+        <AvisoDesfazer
+          key={aviso.id}
+          texto={TEXTO_DESFAZER[aviso.acao]!}
+          onDesfazer={() => void desfazer(aviso)}
+          onFim={() => setAviso(null)}
         />
       )}
     </div>
@@ -677,18 +995,20 @@ function IniciaisProf({ prof }: { prof: Professional }) {
 }
 
 /** Linha de paciente nos cartões do painel do dia. */
-function PainelLinha({ apt, cor, detalhe, onClick }: {
+function PainelLinha({ apt, cor, detalhe, acao, onClick }: {
   apt: Appointment
   cor: { bg: string; fg: string }
-  detalhe: string
+  detalhe: React.ReactNode
+  /** Botão do passo seguinte (só para quem escreve na agenda). */
+  acao?: { rotulo: string; onClick: () => void }
   onClick: (el: HTMLElement) => void
 }) {
   const nome = apt.patient?.name || 'Paciente'
   return (
-    <li className="border-t border-porcelana first:border-t-0">
+    <li className="border-t border-porcelana first:border-t-0 flex items-center gap-2">
       <button
         onClick={(e) => onClick(e.currentTarget)}
-        className="w-full flex items-center gap-2.5 py-2 text-left rounded-md hover:bg-porcelana-2 transition-colors"
+        className="min-w-0 flex-1 flex items-center gap-2.5 py-2 text-left rounded-md hover:bg-porcelana-2 transition-colors"
       >
         <span
           className="w-8 h-8 rounded-full grid place-items-center text-[11px] font-bold shrink-0"
@@ -702,6 +1022,36 @@ function PainelLinha({ apt, cor, detalhe, onClick }: {
           <span className="block text-[12.5px] text-tinta-4 truncate tabular-nums">{detalhe}</span>
         </span>
       </button>
+      {acao && (
+        <button
+          onClick={acao.onClick}
+          className="shrink-0 h-7 px-2.5 rounded-lg bg-petroleo text-white text-xs font-semibold hover:bg-petroleo-escuro transition-colors"
+        >
+          {acao.rotulo}
+        </button>
+      )}
     </li>
+  )
+}
+
+/** "Chegou 14:05 · há 12 min" (ou "—" sem horário); com `comCor`, o tempo muda de cor conforme a espera. */
+function TempoNoPainel({ iso, rotulo, agora, fuso, comCor, sufixo }: {
+  iso: string | null | undefined
+  rotulo: string
+  agora: Date
+  fuso: string
+  comCor?: boolean
+  sufixo?: string
+}) {
+  if (!iso) return <>—{sufixo}</>
+  const min = minutosDesde(iso, agora)
+  return (
+    <>
+      {rotulo} {formatHora(new Date(iso), fuso)} ·{' '}
+      <span className={cn(comCor ? CLASSE_ESPERA[corEspera(min)] : undefined, comCor && corEspera(min) !== 'neutro' && 'font-semibold')}>
+        {textoHa(min)}
+      </span>
+      {sufixo}
+    </>
   )
 }

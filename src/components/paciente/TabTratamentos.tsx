@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import { usePode } from '@/lib/acesso/tela'
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { Plus, X, ChevronDown, Pencil } from 'lucide-react'
@@ -9,12 +10,12 @@ import { formatCurrency } from '@/lib/utils'
 import { todayYmd } from '@/lib/messaging/time'
 import { ModalBaixaMaterial } from '@/components/kits/ModalBaixaMaterial'
 import { SecaoGuias } from '@/components/paciente/SecaoGuias'
-import { naTabela } from '@/lib/convenios/guias'
+import { seloDoTratamento, SELO_COLORS } from '@/lib/convenios/selo'
 import { dataValida } from '@/lib/convenios/cadastro'
 import { camposDaTroca, dataExecucaoValida, passoDaTroca } from '@/lib/tratamentos/trocaSituacao'
 import { MenuSituacaoTratamento } from '@/components/paciente/MenuSituacaoTratamento'
 import type {
-  Professional, InsurancePlan, Treatment, TreatmentStatus, InsuranceGuide, InsuranceGuideItem,
+  Professional, InsurancePlan, Treatment, TreatmentStatus, InsuranceGuide,
   InsurancePlanProcedure,
 } from '@/types'
 
@@ -40,36 +41,6 @@ const OPCOES_SITUACAO = (Object.keys(STATUS_CONFIG) as TreatmentStatus[]).map((v
 
 type ToothFaces = Record<number, Face[]>
 
-// ─── Selo da guia ─────────────────────────────────────────────────────────────
-
-type Selo = 'Fora da tabela' | 'Sem guia' | 'Aguardando autorização' | 'Autorizado' | 'Negado' | 'Em lote'
-
-const SELO_COLORS: Record<Selo, { color: string; bg: string }> = {
-  'Fora da tabela':         { color: '#5E6E75', bg: '#EEF2F2' },
-  'Sem guia':               { color: '#5E6E75', bg: '#EEF2F2' },
-  'Aguardando autorização': { color: '#F97316', bg: '#FFF7ED' },
-  'Autorizado':             { color: '#16A34A', bg: '#F0FDF4' },
-  'Negado':                 { color: '#EF4444', bg: '#FEF2F2' },
-  'Em lote':                { color: '#173B47', bg: '#E4EFF2' },
-}
-
-function seloDoTratamento(
-  t: Treatment, items: InsuranceGuideItem[], procById: Map<string, InsurancePlanProcedure>,
-): Selo {
-  if (!t.insurance_procedure_id || !naTabela(t.insurance_plan_id, procById.get(t.insurance_procedure_id))) {
-    return 'Fora da tabela'
-  }
-  const doTrat = items.filter((i) => i.treatment_id === t.id)
-  const ativo = doTrat.find((i) => i.active)
-  if (ativo) {
-    if (ativo.batch_id) return 'Em lote'
-    if (ativo.authorization === 'autorizado' || ativo.authorization === 'nao_exige') return 'Autorizado'
-    return 'Aguardando autorização'
-  }
-  const ultimo = doTrat.slice().sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
-  return ultimo?.authorization === 'negado' ? 'Negado' : 'Sem guia'
-}
-
 // ─── Main tab component ───────────────────────────────────────────────────────
 
 interface TabTratamentosProps {
@@ -79,6 +50,7 @@ interface TabTratamentosProps {
 }
 
 export function TabTratamentos({ patientId, clinicId, onTreatmentSaved }: TabTratamentosProps) {
+  const podeEscrever = usePode(['prontuario', 'orcamentos'], 'write')
   const [treatments, setTreatments]       = useState<Treatment[]>([])
   const [professionals, setProfessionals] = useState<Professional[]>([])
   const [insurancePlans, setInsurancePlans] = useState<InsurancePlan[]>([])
@@ -204,13 +176,15 @@ export function TabTratamentos({ patientId, clinicId, onTreatmentSaved }: TabTra
       <div className="bg-white rounded-xl border border-linha overflow-hidden">
         <div className="px-5 py-4 border-b border-linha flex items-center justify-between">
           <h3 className="text-sm font-semibold text-tinta">Tratamentos</h3>
-          <button
-            onClick={() => setModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-petroleo text-white text-xs font-medium hover:bg-petroleo-escuro transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Tratamento
-          </button>
+          {podeEscrever && (
+            <button
+              onClick={() => setModalOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-petroleo text-white text-xs font-medium hover:bg-petroleo-escuro transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Tratamento
+            </button>
+          )}
         </div>
 
         {loading ? (

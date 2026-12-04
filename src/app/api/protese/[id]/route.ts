@@ -11,7 +11,7 @@ const NAO_ENCONTRADO = { status: 404, body: { error: 'Trabalho não encontrado' 
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
-  return withClinic('protese PATCH', async ({ clinicId, admin }) => {
+  return withClinic('protese PATCH', { modulo: 'protese', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return NAO_ENCONTRADO
     const v = parseProtese(await req.json().catch(() => null))
     if (!v.ok) return { status: 422, body: { error: v.error } }
@@ -25,7 +25,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
 export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
-  return withClinic('protese DELETE', async ({ clinicId, admin }) => {
+  return withClinic('protese DELETE', { modulo: 'protese', nivel: 'write' }, async ({ clinicId, admin }) => {
     if (!isUuid(id)) return NAO_ENCONTRADO
     try {
       return { status: 200, body: await createProteseRepo(admin).excluir(clinicId, id) }
