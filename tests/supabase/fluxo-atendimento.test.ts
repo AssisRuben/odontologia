@@ -28,11 +28,15 @@ describe.each(['2026-12-03-fluxo-atendimento.sql', 'schema.sql'])('%s', (file) =
     expect(sql.slice(create, create + 120)).toContain('BEFORE INSERT OR UPDATE')
   })
 
-  it('o gatilho não mexe em finished_at', () => {
+  it('fim e saída usam o relógio do servidor, só ao passar de vazio a preenchido', () => {
     const start = sql.indexOf('FUNCTION public.appointments_stamp_times()')
     const end = sql.indexOf('$fn$;', sql.indexOf('$fn$', start) + 4)
     expect(start).toBeGreaterThan(-1)
-    expect(sql.slice(start, end)).not.toContain('finished_at')
+    const body = sql.slice(start, end)
+    expect(body).toContain("NEW.finished_at IS NOT NULL AND (TG_OP = 'INSERT' OR OLD.finished_at IS NULL)")
+    expect(body).toContain('NEW.finished_at := now()')
+    expect(body).toContain("NEW.checked_out_at IS NOT NULL AND (TG_OP = 'INSERT' OR OLD.checked_out_at IS NULL)")
+    expect(body).toContain('NEW.checked_out_at := now()')
   })
 
   it('fechamento só para clínicas com a opção e desde quando ligou', () => {
@@ -40,7 +44,7 @@ describe.each(['2026-12-03-fluxo-atendimento.sql', 'schema.sql'])('%s', (file) =
     expect(sql).toContain('start_time >= c.auto_close_since')
     expect(sql).toMatch(/status IN \('scheduled','confirmed'\)[\s\S]*'no_show'|'no_show'[\s\S]*status IN \('scheduled','confirmed'\)/)
     expect(sql).toContain("status IN ('waiting','in_progress')")
-    expect(sql).toContain('finished_at = COALESCE(finished_at, end_time)')
+    expect(sql).toContain('finished_at = COALESCE(finished_at, now())')
     expect(sql).toContain('REVOKE EXECUTE ON FUNCTION public.fechar_dia_atendimentos() FROM PUBLIC, anon, authenticated')
   })
 

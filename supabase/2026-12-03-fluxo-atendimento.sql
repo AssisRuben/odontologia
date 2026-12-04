@@ -34,6 +34,14 @@ BEGIN
   IF NEW.status = 'in_progress' AND NEW.started_at IS NULL THEN
     NEW.started_at := now();
   END IF;
+  -- Fim e saída: o app manda o momento, mas vale o relógio do servidor (o do
+  -- computador de quem clica pode estar errado). Só quando passam de vazio a preenchido.
+  IF NEW.finished_at IS NOT NULL AND (TG_OP = 'INSERT' OR OLD.finished_at IS NULL) THEN
+    NEW.finished_at := now();
+  END IF;
+  IF NEW.checked_out_at IS NOT NULL AND (TG_OP = 'INSERT' OR OLD.checked_out_at IS NULL) THEN
+    NEW.checked_out_at := now();
+  END IF;
   RETURN NEW;
 END;
 $fn$;
@@ -72,7 +80,7 @@ BEGIN
          AND start_time >= c.auto_close_since
          AND (start_time AT TIME ZONE v_tz)::date < v_hoje;
 
-      UPDATE appointments SET status = 'completed', finished_at = COALESCE(finished_at, end_time)
+      UPDATE appointments SET status = 'completed', finished_at = COALESCE(finished_at, now())
        WHERE clinic_id = c.id AND status IN ('waiting','in_progress')
          AND start_time >= c.auto_close_since
          AND (start_time AT TIME ZONE v_tz)::date < v_hoje;

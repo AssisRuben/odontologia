@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Check, X } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
 import { usePode } from '@/lib/acesso/tela'
 import { formatCurrency } from '@/lib/utils'
@@ -131,7 +132,7 @@ export function ModalSaida({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className={cn('absolute inset-0', cobranca ? 'bg-transparent' : 'bg-black/50')} onClick={onClose} />
       <div className="relative bg-white shadow-xl w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-xl sm:rounded-xl sm:mx-4 overflow-y-auto">
         <div className="flex items-center justify-between p-5 border-b border-linha">
           <div>
@@ -264,7 +265,7 @@ export function ModalSaida({
                 )}
               </Bloco>
 
-              <Bloco titulo="Dados do paciente" resolvido={faltando.length === 0}>
+              <Bloco titulo="Dados faltando" resolvido={faltando.length === 0}>
                 {faltando.length === 0
                   ? <p className="text-sm text-tinta-3">Telefone e CPF preenchidos.</p>
                   : <>
