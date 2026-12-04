@@ -9,10 +9,10 @@ import { ptBR } from 'date-fns/locale'
 import { createClient } from '@/lib/supabase/client'
 import { BarraVoz } from '@/components/ia/BarraVoz'
 import { useIaStatus } from '@/components/ia/useIaStatus'
-import { mesclarAnamnese, conflitosAnamnese, type IaAnamnese } from '@/lib/ia/anamnese/respostas'
+import { mesclarAnamnese, conflitosAnamnese, linhasNovas, type IaAnamnese } from '@/lib/ia/anamnese/respostas'
 import { appendText } from '@/lib/ia/texto'
 import { acharModelo, modeloPadrao, estadoOrganizacao } from '@/lib/ia/anamnese/modelo'
-import { useAlvoVoz, type AlvoVoz } from '@/store/vozStore'
+import { useAlvoVoz, useVozStore, type AlvoVoz } from '@/store/vozStore'
 import type { AnamnesisTemplate, AnamnesisQuestion } from '@/types'
 
 interface Anamnese {
@@ -40,6 +40,8 @@ export function TabAnamneses({ patientId, clinicId }: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [modeloInicialId, setModeloInicialId] = useState('')
   const [modalKey, setModalKey] = useState(0)
+  const showModalRef = useRef(false)
+  useEffect(() => { showModalRef.current = showModal }, [showModal])
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -69,8 +71,12 @@ export function TabAnamneses({ patientId, clinicId }: Props) {
   const modeloParam = searchParams.get('modelo')
   useEffect(() => {
     if (vozParam !== 'anamnese' || loading || !podeEscrever) return
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    abrirModal(modeloParam)
+    if (showModalRef.current) {
+      // Já aberto: não remonta (preserva o que foi ditado); só aplica o modelo pedido.
+      if (modeloParam) useVozStore.getState().alvo?.trocarModelo?.(modeloParam)
+    } else {
+      abrirModal(modeloParam)
+    }
     const params = new URLSearchParams(searchParams.toString())
     params.delete('voz')
     params.delete('modelo')
@@ -211,13 +217,19 @@ function ModalNovaAnamnese({ patientId, clinicId, templates, modeloInicialId, on
   useEffect(() => { notesRef.current = notes }, [notes])
   useEffect(() => { templateIdRef.current = selectedTemplateId }, [selectedTemplateId])
 
+  const preenchendoRef = useRef(false)
+  const savingRef = useRef(false)
+
   function trocarModelo(id: string) {
+    templateIdRef.current = id
     setSelectedTemplateId(id)
     setRespostas(RESPOSTAS_VAZIAS)
   }
 
   async function handlePreencher(): Promise<{ ok: boolean; mensagem?: string }> {
     const falhou = 'Não foi possível organizar agora. Tente de novo.'
+    if (preenchendoRef.current || savingRef.current) return { ok: false, mensagem: 'Aguarde, salvando…' }
+    preenchendoRef.current = true
     const ditadoEnviado = ditadoRef.current
     const templateEnviado = templateIdRef.current
     setErroIa('')
@@ -226,7 +238,7 @@ function ModalNovaAnamnese({ patientId, clinicId, templates, modeloInicialId, on
       const res = await fetch('/api/ia/anamnese/preencher', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ templateId: selectedTemplateId, texto: ditado }),
+        body: JSON.stringify({ templateId: templateEnviado, texto: ditadoEnviado }),
       })
       const j = await res.json().catch(() => ({}))
       if (!res.ok || typeof j.respostas !== 'object' || j.respostas === null) {
@@ -234,6 +246,8 @@ function ModalNovaAnamnese({ patientId, clinicId, templates, modeloInicialId, on
         setErroIa(msg)
         return { ok: false, mensagem: msg }
       }
+      // Modelo trocado enquanto a IA respondia: a resposta não vale mais.
+      if (templateIdRef.current !== templateEnviado) return { ok: false, mensagem: 'O modelo mudou durante o preenchimento. Tente de novo.' }
       const ia: IaAnamnese = {
         respostas: j.respostas,
         observacoes: typeof j.observacoes === 'string' ? j.observacoes : null,
@@ -246,20 +260,27 @@ function ModalNovaAnamnese({ patientId, clinicId, templates, modeloInicialId, on
           aiUsed: r.aiUsed || m.preenchidas.length > 0 || !!ia.observacoes,
         }
       })
-      const avisos = conflitosAnamnese(answersRef.current, ia, template?.questions ?? [])
+      const avisos = conflitosAnamnese(answersRef.current, ia, templates.find(t => t.id === templateEnviado)?.questions ?? [])
       const extra = [ia.observacoes, ...avisos].filter(Boolean).join('\n') || null
-      setNotes(n => mesclarAnamnese({}, n, { respostas: {}, observacoes: extra }).notes)
+      const novas = linhasNovas(notesRef.current, extra)
+      if (novas) {
+        notesRef.current = mesclarAnamnese({}, notesRef.current, { respostas: {}, observacoes: novas }).notes
+        setNotes(notesRef.current)
+      }
       organizadoRef.current = { ditado: ditadoEnviado, templateId: templateEnviado }
       return { ok: true }
     } catch {
       setErroIa(falhou)
       return { ok: false, mensagem: falhou }
     } finally {
+      preenchendoRef.current = false
       setPreenchendo(false)
     }
   }
 
   async function handleSave(): Promise<{ ok: boolean; mensagem?: string }> {
+    if (preenchendoRef.current || savingRef.current) return { ok: false, mensagem: 'Aguarde, salvando…' }
+    savingRef.current = true
     setSaving(true)
     setErroSalvar('')
     const supabase = createClient()
@@ -271,6 +292,7 @@ function ModalNovaAnamnese({ patientId, clinicId, templates, modeloInicialId, on
       notes: notes || null,
       ai_used: aiUsed,
     })
+    savingRef.current = false
     setSaving(false)
     if (error) {
       const msg = `Erro ao salvar: ${error.message}`
@@ -301,8 +323,7 @@ function ModalNovaAnamnese({ patientId, clinicId, templates, modeloInicialId, on
     cancelar: () => acoesRef.current.onClose(),
     trocarModelo: (nome) => {
       const t = acharModelo(acoesRef.current.templates, nome)
-      if (!t) return false
-      templateIdRef.current = t.id
+      if (!t || preenchendoRef.current) return false
       trocarModelo(t.id)
       return true
     },

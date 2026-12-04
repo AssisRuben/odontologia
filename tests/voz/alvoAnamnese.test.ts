@@ -18,3 +18,13 @@ describe('estadoOrganizacao', () => {
     expect(estadoOrganizacao('  ', null, 't1', null).precisaOrganizar).toBe(false)
   })
 })
+
+import { linhasNovas } from '@/lib/ia/anamnese/respostas'
+describe('linhasNovas', () => {
+  it('ignora linhas já presentes nas notas', () => {
+    expect(linhasNovas('a\nb', 'b\nc')).toBe('c')
+    expect(linhasNovas('a', 'a')).toBeNull()
+    expect(linhasNovas('', null)).toBeNull()
+    expect(linhasNovas('', 'x')).toBe('x')
+  })
+})
