@@ -10,11 +10,15 @@ const MAX_CODIGO = 20
 const LIMITE_NUMERIC = 99999999.995 // NUMERIC(10,2)
 const MAX_INT4 = 2147483647
 const PADRAO = Symbol('DEFAULT')
+// Separador entre etiquetas na coluna Etiquetas do export. É uma suposição: o export examinado
+// tinha uma etiqueta por consulta, então o separador não pôde ser conferido. Se outro export vier
+// com outro separador, troque aqui (vai como p_sep para converter_etiquetas_codental).
+export const SEPARADOR_ETIQUETAS = ','
 
 const ROTULOS = {
   convenio: 'convênio', procedimento: 'procedimento', paciente: 'paciente', consulta: 'consulta',
   orcamento: 'orçamento', item_orcamento: 'item de orçamento', tratamento: 'tratamento',
-  dente: 'dente', evolucao: 'evolução', historico: 'histórico', vinculo: 'vínculo', mensagem: 'mensagem',
+  dente: 'dente', evolucao: 'evolução', historico: 'histórico', vinculo: 'vínculo', mensagem: 'mensagem', etiquetas: 'etiquetas',
 }
 
 const STATUS = {
@@ -593,6 +597,23 @@ export async function gravarPlano(cliente, plano, opts) {
       )
       : { rowCount: 0 }
 
+    // A última linha "Etiquetas: …" das observações vira etiqueta de verdade (consultas importadas criadas até
+    // hoje, em São Paulo). Erro aqui não aborta a importação: desfaz só a conversão e o
+    // relatório manda rodar a chamada manual do README.
+    etapa = 'etiquetas'
+    await cliente.query('SAVEPOINT etiquetas')
+    let etiquetas
+    try {
+      const { rows } = await cliente.query(
+        "SELECT public.converter_etiquetas_codental($1, (now() AT TIME ZONE 'America/Sao_Paulo')::date, $2) AS etiquetas",
+        [clinicId, SEPARADOR_ETIQUETAS],
+      )
+      etiquetas = rows[0]?.etiquetas ?? null
+    } catch (e) {
+      await cliente.query('ROLLBACK TO SAVEPOINT etiquetas')
+      etiquetas = { erro: typeof e?.code === 'string' ? e.code : 'desconhecido' }
+    }
+
     etapa = 'commit'
     const fim = await cliente.query('COMMIT')
     if (fim?.command && fim.command !== 'COMMIT') {
@@ -614,6 +635,7 @@ export async function gravarPlano(cliente, plano, opts) {
       dentes: linhas.dente.length,
       vinculosCriados: linhas.vinculo.length,
       mensagensDesativadas: mensagens.rowCount ?? 0,
+      etiquetas,
     }
   } catch (e) {
     try {

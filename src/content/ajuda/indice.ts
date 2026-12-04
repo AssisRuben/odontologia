@@ -22,6 +22,7 @@ export const INDICE: Capitulo[] = [
   { parte: 'Configuração inicial', slug: 'agente', titulo: 'Agente de IA no WhatsApp' },
   { parte: 'Configuração inicial', slug: 'anamnese', titulo: 'Modelos de anamnese' },
   { parte: 'Configuração inicial', slug: 'laboratorios', titulo: 'Laboratórios de prótese' },
+  { parte: 'Configuração inicial', slug: 'config-etiquetas', titulo: 'Etiquetas da agenda' },
 
   { parte: 'Dia a dia', slug: 'agenda', titulo: 'Agenda' },
   { parte: 'Dia a dia', slug: 'pacientes', titulo: 'Pacientes' },

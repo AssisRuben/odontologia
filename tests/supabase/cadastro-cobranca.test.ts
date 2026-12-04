@@ -105,8 +105,10 @@ describe(ARQUIVO, () => {
     expect(sql).not.toMatch(/^\s*(GRANT|REVOKE) UPDATE/m)
   })
 
+  // criar_clinica_cadastro ganhou depois a linha das etiquetas padrão (2026-12-04-etiquetas-consulta.sql).
+  const semEtiquetas = (s: string) => s.replace('  PERFORM public.seed_appointment_tags(v_clinica);\n', '')
   it.each(['criar_clinica_cadastro', 'handle_new_user'])('%s é idêntica no schema.sql', (nome) => {
-    expect(funcao(read('schema.sql'), nome)).toBe(funcao(sql, nome))
+    expect(semEtiquetas(funcao(read('schema.sql'), nome))).toBe(semEtiquetas(funcao(sql, nome)))
   })
 })
 
