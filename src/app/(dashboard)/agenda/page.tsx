@@ -23,18 +23,12 @@ import { useWhatsAppStatus, formatNoticeTime } from '@/components/agenda/useWhat
 import { useAgora } from '@/components/agenda/useAgora'
 import { usePagamentosDasConsultas } from '@/components/agenda/usePagamentosDasConsultas'
 import { aConfirmarHoje, aguardandoHoje, emAtendimentoHoje, naSaidaHoje } from '@/lib/agenda/aguardando'
-import { acaoDoParametroFinalizar, corEspera, minutosDesde, patchAoFinalizar, patchDaAcao, patchDesfazer, proximoPassoAoFinalizar, textoHa, type AcaoFluxo } from '@/lib/agenda/fluxo'
+import { acaoDoParametroFinalizar, corEspera, dataDoRetorno, minutosDesde, patchAoFinalizar, patchDaAcao, patchDesfazer, proximoPassoAoFinalizar, textoHa, type AcaoFluxo } from '@/lib/agenda/fluxo'
 import { formatHora, todayYmd } from '@/lib/messaging/time'
 import type { Appointment, Professional, Patient, InsurancePlan } from '@/types'
 import { cn } from '@/lib/utils'
 
 type Retorno = { data: string; motivo: string; professionalId: string }
-
-/** "2026-12-10" → data local (para abrir a Nova consulta no dia do retorno). */
-function dataDoRetorno(ymd: string): Date {
-  const [y, m, d] = ymd.split('-').map(Number)
-  return new Date(y, m - 1, d)
-}
 
 const TEXTO_DESFAZER: Partial<Record<AcaoFluxo, string>> = {
   chegou: 'Paciente na sala de espera.',
@@ -230,6 +224,23 @@ function AgendaConteudo() {
     }
     recarregar()
   }
+
+  // Esc, clique no fundo e "Pular" fazem o mesmo: segue o fluxo sem evolução.
+  function pularEvolucao(apt: Appointment) {
+    setPerguntaEvolucao(null)
+    continuarFinalizar(apt, null)
+  }
+
+  useEffect(() => {
+    if (!perguntaEvolucao) return
+    const apt = perguntaEvolucao
+    function aoTeclar(e: KeyboardEvent) {
+      if (e.key === 'Escape') pularEvolucao(apt)
+    }
+    window.addEventListener('keydown', aoTeclar)
+    return () => window.removeEventListener('keydown', aoTeclar)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [perguntaEvolucao])
 
   async function finalizar(apt: Appointment) {
     const patch = patchAoFinalizar(apt, new Date())
@@ -907,13 +918,16 @@ function AgendaConteudo() {
       )}
 
       {perguntaEvolucao && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4"
+          onClick={(e) => { if (e.target === e.currentTarget) pularEvolucao(perguntaEvolucao) }}
+        >
           <div role="dialog" aria-modal="true" aria-labelledby="pergunta-evolucao" className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl space-y-4">
             <p id="pergunta-evolucao" className="text-sm text-tinta">Registrar evolução agora?</p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => { const apt = perguntaEvolucao; setPerguntaEvolucao(null); continuarFinalizar(apt, null) }}
+                onClick={() => pularEvolucao(perguntaEvolucao)}
                 className="px-4 py-2 rounded-lg border border-linha text-sm text-tinta hover:bg-porcelana-2"
               >
                 Pular

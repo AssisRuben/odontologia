@@ -92,3 +92,14 @@ export function acaoDoParametroFinalizar(
   if (acoesDaConsulta(apt).principal === 'finalizar') return 'finalizar'
   return naSaida(apt) ? 'saida' : null
 }
+
+/** "2026-12-10" → data local à meia-noite (para abrir a Nova consulta no dia do retorno). */
+export function dataDoRetorno(ymd: string): Date {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+
+/** "2026-12-10" → "10/12". */
+export function diaMesDoRetorno(ymd: string): string {
+  return `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}`
+}

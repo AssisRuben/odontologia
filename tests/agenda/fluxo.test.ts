@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   acoesDaConsulta, naSaida, rotuloEtapa, patchDaAcao, patchDesfazer, minutosDesde, corEspera, textoHa,
-  patchAoFinalizar, proximoPassoAoFinalizar, acaoDoParametroFinalizar,
+  patchAoFinalizar, proximoPassoAoFinalizar, acaoDoParametroFinalizar, dataDoRetorno, diaMesDoRetorno,
 } from '@/lib/agenda/fluxo'
 import type { Appointment } from '@/types'
 
@@ -123,5 +123,15 @@ describe('acaoDoParametroFinalizar', () => {
     expect(acaoDoParametroFinalizar({ status: 'completed', finished_at: f, checked_out_at: null })).toBe('saida')
     expect(acaoDoParametroFinalizar({ status: 'cancelled', finished_at: null, checked_out_at: null })).toBeNull()
     expect(acaoDoParametroFinalizar({ status: 'completed', finished_at: f, checked_out_at: f })).toBeNull()
+  })
+})
+
+describe('retorno sugerido', () => {
+  it('dataDoRetorno é a meia-noite local do dia', () => {
+    const d = dataDoRetorno('2026-12-10')
+    expect([d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()]).toEqual([2026, 11, 10, 0, 0])
+  })
+  it('diaMesDoRetorno mostra dd/mm', () => {
+    expect(diaMesDoRetorno('2026-12-10')).toBe('10/12')
   })
 })

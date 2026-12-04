@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/client'
 import { usePode } from '@/lib/acesso/tela'
 import { formatCurrency } from '@/lib/utils'
 import { todayYmd } from '@/lib/messaging/time'
-import { patchDaAcao } from '@/lib/agenda/fluxo'
+import { patchDaAcao, dataDoRetorno, diaMesDoRetorno } from '@/lib/agenda/fluxo'
 import { carregarSaida, type DadosSaida } from '@/lib/atendimento/saida'
 import {
   procedimentosParaCobrar, tratamentosConvenio, totalJaCobradoCents, dadosFaltando,
@@ -126,7 +126,7 @@ export function ModalSaida({
 
   const pagamentoResolvido = !!dados && (
     cobrouAgora || jaCobradoCents > 0 ||
-    (dados.parcelas.length === 0 && !paraCobrar.some(p => p.marcado))
+    (dados.parcelas.length === 0 && !paraCobrar.some(p => marcados.has(p.id)))
   )
 
   return (
@@ -241,7 +241,7 @@ export function ModalSaida({
                 ) : (
                   <>
                     {retornoSugerido && (
-                      <p className="text-xs text-tinta-3 mb-2">Sugestão: {retornoSugerido.data} — {retornoSugerido.motivo}</p>
+                      <p className="text-xs text-tinta-3 mb-2">Sugestão: {diaMesDoRetorno(retornoSugerido.data)} — {retornoSugerido.motivo}</p>
                     )}
                     <div className="flex flex-wrap gap-2">
                       <button
@@ -251,7 +251,7 @@ export function ModalSaida({
                           onAgendarRetorno({
                             patientId,
                             professionalId: retornoSugerido?.professionalId ?? appointment.professional_id,
-                            date: retornoSugerido ? new Date(`${retornoSugerido.data}T09:00:00`) : undefined,
+                            date: retornoSugerido ? dataDoRetorno(retornoSugerido.data) : undefined,
                             notes: retornoSugerido?.motivo,
                           })
                         }}
