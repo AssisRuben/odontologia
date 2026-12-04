@@ -67,14 +67,16 @@ export function CampoEtiquetas({
   const fecharRef = useRef(fechar)
   useEffect(() => { fecharRef.current = fechar })
 
-  // Clique fora fecha.
+  // Clique fora fecha. No 'click' (não no 'mousedown'): o painel fica no fluxo da janela, e fechar
+  // ao apertar o botão do mouse sobe o "Salvar" antes de soltar, e o clique se perdia.
+  // composedPath: o caminho do clique fica guardado mesmo se o alvo sumir no render (ex.: "Criar nova etiqueta").
   useEffect(() => {
     if (!aberto) return
     function aoClicar(e: MouseEvent) {
-      if (raiz.current && !raiz.current.contains(e.target as Node)) fecharRef.current()
+      if (raiz.current && !e.composedPath().includes(raiz.current)) fecharRef.current()
     }
-    document.addEventListener('mousedown', aoClicar)
-    return () => document.removeEventListener('mousedown', aoClicar)
+    document.addEventListener('click', aoClicar)
+    return () => document.removeEventListener('click', aoClicar)
   }, [aberto])
 
   useEffect(() => {
