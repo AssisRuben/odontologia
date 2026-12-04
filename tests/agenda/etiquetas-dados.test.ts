@@ -194,6 +194,9 @@ describe('textoConfirmacaoExcluir', () => {
   it('com consultas', () => {
     expect(textoConfirmacaoExcluir('Ligar', 3)).toBe('Excluir Ligar? Ela sai de 3 consultas.')
   })
+  it('uma consulta no singular', () => {
+    expect(textoConfirmacaoExcluir('Ligar', 1)).toBe('Excluir Ligar? Ela sai de 1 consulta.')
+  })
   it('sem consultas', () => {
     expect(textoConfirmacaoExcluir('Ligar', 0)).toBe('Excluir Ligar? Nenhuma consulta usa esta etiqueta.')
   })

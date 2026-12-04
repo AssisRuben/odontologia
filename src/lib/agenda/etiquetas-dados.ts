@@ -1,13 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Appointment } from '@/types'
+import { SELECT_CONSULTA } from './consulta-select'
 import { validarNomeEtiqueta, type CorEtiqueta, type Etiqueta } from './etiquetas'
 
 const POR_PAGINA = 50
 const ERRO_DUPLICADO = 'Já existe uma etiqueta com esse nome.'
 const ERRO_SALVAR = 'Não foi possível salvar a etiqueta. Tente de novo.'
 const ERRO_EXCLUIR = 'Não foi possível excluir a etiqueta. Tente de novo.'
-// Mesmo formato da agenda, para o card da consulta abrir completo a partir da lista.
-const SELECT_CONSULTA = '*, patient:patients(*, insurance_plan:insurance_plans(*)), professional:professionals(*)'
 
 const normalizar = (s: string) => s.trim().toLowerCase()
 
@@ -127,7 +126,6 @@ export async function buscarConsultasComEtiqueta(
 }
 
 export function textoConfirmacaoExcluir(nome: string, n: number): string {
-  return n === 0
-    ? `Excluir ${nome}? Nenhuma consulta usa esta etiqueta.`
-    : `Excluir ${nome}? Ela sai de ${n} consultas.`
+  if (n === 0) return `Excluir ${nome}? Nenhuma consulta usa esta etiqueta.`
+  return `Excluir ${nome}? Ela sai de ${n} ${n === 1 ? 'consulta' : 'consultas'}.`
 }

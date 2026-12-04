@@ -1,5 +1,6 @@
 'use client'
 
+import { SELECT_CONSULTA } from '@/lib/agenda/consulta-select'
 import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
@@ -46,7 +47,6 @@ function dataInicial(raw: string | null): Date {
 
 type Janela = { de: Date; ate: Date }
 
-const SELECT_CONSULTA = '*, patient:patients(*, insurance_plan:insurance_plans(*)), professional:professionals(*)'
 const LOTE_IDS = 200
 
 // Cor do contador de espera (tokens já usados na agenda: neutro, tom de "Agendado" e tom de "Cancelado").
