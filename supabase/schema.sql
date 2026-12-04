@@ -3324,10 +3324,30 @@ $fn$;
 -- Só o gatilho usa.
 REVOKE ALL ON FUNCTION public.normalizar_tag_ids() FROM PUBLIC, anon, authenticated;
 
+-- Também na troca de clínica: consulta movida com etiquetas da clínica antiga é recusada.
 DROP TRIGGER IF EXISTS appointments_tag_ids_check ON appointments;
 CREATE TRIGGER appointments_tag_ids_check
-  BEFORE INSERT OR UPDATE OF tag_ids ON appointments
+  BEFORE INSERT OR UPDATE OF tag_ids, clinic_id ON appointments
   FOR EACH ROW EXECUTE FUNCTION public.normalizar_tag_ids();
+
+-- Etiqueta não muda de clínica: as consultas que a usam ficariam com etiqueta de outra clínica.
+CREATE OR REPLACE FUNCTION public.impedir_troca_clinica_etiqueta()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $fn$
+BEGIN
+  RAISE EXCEPTION 'etiqueta_clinica_fixa';
+END;
+$fn$;
+-- Só o gatilho usa.
+REVOKE ALL ON FUNCTION public.impedir_troca_clinica_etiqueta() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS appointment_tags_clinica_fixa ON appointment_tags;
+CREATE TRIGGER appointment_tags_clinica_fixa
+  BEFORE UPDATE OF clinic_id ON appointment_tags
+  FOR EACH ROW WHEN (NEW.clinic_id IS DISTINCT FROM OLD.clinic_id)
+  EXECUTE FUNCTION public.impedir_troca_clinica_etiqueta();
 
 -- Exclui a etiqueta e a tira de todas as consultas da clínica (qualquer situação).
 -- Quem pode: escrita em Agenda ou em Configurações.
@@ -3364,7 +3384,8 @@ REVOKE ALL ON FUNCTION public.excluir_etiqueta(UUID) FROM PUBLIC, anon, authenti
 GRANT EXECUTE ON FUNCTION public.excluir_etiqueta(uuid) TO authenticated;
 
 -- Quantas consultas (qualquer situação) usam a etiqueta; para a confirmação de excluir.
--- NULL se a etiqueta não é de uma clínica do usuário.
+-- NULL se a etiqueta não é de uma clínica do usuário ou se ele não lê nenhum dos módulos
+-- que mostram etiquetas (agenda, pacientes, prontuario, configuracoes).
 CREATE OR REPLACE FUNCTION public.contar_uso_etiqueta(p_id UUID)
 RETURNS INT
 LANGUAGE plpgsql
@@ -3376,7 +3397,9 @@ DECLARE
 BEGIN
   SELECT clinic_id INTO v_clinic FROM appointment_tags
    WHERE id = p_id AND clinic_id IN (SELECT public.user_clinic_ids());
-  IF v_clinic IS NULL THEN
+  IF v_clinic IS NULL
+     OR NOT EXISTS (SELECT 1 FROM unnest(ARRAY['agenda','pacientes','prontuario','configuracoes']) AS m
+                     WHERE public.nivel_efetivo(v_clinic, m) IN ('read','write')) THEN
     RETURN NULL;
   END IF;
   RETURN (SELECT count(*)::int FROM appointments
@@ -3409,9 +3432,10 @@ REVOKE ALL ON FUNCTION public.seed_appointment_tags(UUID) FROM PUBLIC, anon, aut
 GRANT EXECUTE ON FUNCTION public.seed_appointment_tags(UUID) TO service_role;
 
 -- Conversão das etiquetas importadas do Codental. O importador grava as etiquetas como a
--- linha "Etiquetas: A, B" nas observações (rotulo() em scripts/importar-codental/mapear.mjs);
--- esta função as transforma em etiquetas de verdade, nas consultas da clínica criadas até o
--- fim do dia p_ate (horário de São Paulo; o dia da importação).
+-- última linha "Etiquetas: A, B" das observações (rotulo() em scripts/importar-codental/mapear.mjs);
+-- esta função transforma essa última linha (só ela) em etiquetas de verdade, nas consultas da
+-- clínica que vieram da importação (vínculo em import_links) e foram criadas até o fim do dia
+-- p_ate (horário de São Paulo; o dia da importação).
 -- Separa por p_sep, tira espaços e pedaços vazios, corta o nome em 30 caracteres, reaproveita
 -- a etiqueta de mesmo nome (sem diferenciar maiúsculas, minúsculas e espaços) ou cria uma
 -- (cores: primeiro as que a clínica ainda não usa, depois a paleta em ordem) e junta aos
@@ -3445,11 +3469,14 @@ BEGIN
    WHERE NOT EXISTS (SELECT 1 FROM appointment_tags t WHERE t.clinic_id = p_clinic AND t.color = p.cor);
 
   FOR v_consulta IN
-    SELECT a.id, a.tag_ids, (regexp_match(a.notes, '^Etiquetas: (.+)$', 'n'))[1] AS linha
+    SELECT a.id, a.tag_ids, (regexp_match(a.notes, '(?:^|\n)Etiquetas: ([^\n]+)\s*$'))[1] AS linha
       FROM appointments a
      WHERE a.clinic_id = p_clinic
        AND a.created_at < ((p_ate + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
-       AND a.notes ~ '(^|\n)Etiquetas: '
+       AND a.notes ~ '(?:^|\n)Etiquetas: [^\n]+\s*$'
+       AND EXISTS (SELECT 1 FROM import_links l
+                    WHERE l.clinic_id = p_clinic AND l.source = 'codental'
+                      AND l.entity = 'consulta' AND l.target_id = a.id)
      ORDER BY a.created_at, a.id
      FOR UPDATE OF a
   LOOP

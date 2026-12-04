@@ -10,7 +10,9 @@ const MAX_CODIGO = 20
 const LIMITE_NUMERIC = 99999999.995 // NUMERIC(10,2)
 const MAX_INT4 = 2147483647
 const PADRAO = Symbol('DEFAULT')
-// Separador entre etiquetas na coluna Etiquetas do export (conferido no export real).
+// Separador entre etiquetas na coluna Etiquetas do export. É uma suposição: o export examinado
+// tinha uma etiqueta por consulta, então o separador não pôde ser conferido. Se outro export vier
+// com outro separador, troque aqui (vai como p_sep para converter_etiquetas_codental).
 export const SEPARADOR_ETIQUETAS = ','
 
 const ROTULOS = {
@@ -595,7 +597,7 @@ export async function gravarPlano(cliente, plano, opts) {
       )
       : { rowCount: 0 }
 
-    // A linha "Etiquetas: …" das observações vira etiqueta de verdade (consultas criadas até
+    // A última linha "Etiquetas: …" das observações vira etiqueta de verdade (consultas importadas criadas até
     // hoje, em São Paulo). Erro aqui não aborta a importação: desfaz só a conversão e o
     // relatório manda rodar a chamada manual do README.
     etapa = 'etiquetas'

@@ -29,7 +29,7 @@ describe.each([ARQUIVO, 'schema.sql'])('%s: etiquetas da consulta', (file) => {
 
   it('funções idênticas no arquivo e no schema', () => {
     const outro = read(file === ARQUIVO ? 'schema.sql' : ARQUIVO)
-    for (const nome of ['normalizar_tag_ids', 'excluir_etiqueta', 'contar_uso_etiqueta', 'seed_appointment_tags', 'criar_clinica_cadastro', 'converter_etiquetas_codental']) {
+    for (const nome of ['normalizar_tag_ids', 'impedir_troca_clinica_etiqueta', 'excluir_etiqueta', 'contar_uso_etiqueta', 'seed_appointment_tags', 'criar_clinica_cadastro', 'converter_etiquetas_codental']) {
       expect(funcao(sql, nome), nome).toBe(funcao(outro, nome))
     }
   })
@@ -38,6 +38,18 @@ describe.each([ARQUIVO, 'schema.sql'])('%s: etiquetas da consulta', (file) => {
     for (const nome of ['excluir_etiqueta', 'contar_uso_etiqueta', 'seed_appointment_tags', 'converter_etiquetas_codental']) {
       expect(funcao(sql, nome), nome).toContain('SECURITY DEFINER SET search_path = public')
     }
+  })
+
+  it('gatilhos: troca de clínica da consulta revalida; etiqueta não muda de clínica', () => {
+    expect(sql).toContain('BEFORE INSERT OR UPDATE OF tag_ids, clinic_id ON appointments')
+    expect(sql).toContain('BEFORE UPDATE OF clinic_id ON appointment_tags')
+    expect(funcao(sql, 'impedir_troca_clinica_etiqueta')).toContain("RAISE EXCEPTION 'etiqueta_clinica_fixa'")
+  })
+
+  it('conversão lê só a última linha e só consultas importadas', () => {
+    const f = funcao(sql, 'converter_etiquetas_codental')
+    expect(f).toContain(String.raw`'(?:^|\n)Etiquetas: ([^\n]+)\s*$'`)
+    expect(f).toContain("l.entity = 'consulta' AND l.target_id = a.id")
   })
 
   it('sem DELETE direto', () => {
@@ -57,6 +69,12 @@ describe.each([ARQUIVO, 'schema.sql'])('%s: etiquetas da consulta', (file) => {
 
   it('cadastro cria as padrões', () => {
     expect(funcao(sql, 'criar_clinica_cadastro')).toContain('PERFORM public.seed_appointment_tags(v_clinica)')
+  })
+
+  it('padrões só nas clínicas sem nenhuma etiqueta (rodar de novo não recria as apagadas)', () => {
+    if (file !== ARQUIVO) return
+    expect(sql).toContain('WHERE NOT EXISTS (SELECT 1 FROM appointment_tags t WHERE t.clinic_id = c.id)')
+    expect(sql).not.toContain('PERFORM public.seed_appointment_tags(id) FROM clinics;')
   })
 
   it('conversão do Codental: só service_role e não mexe em notes', () => {

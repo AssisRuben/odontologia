@@ -42,7 +42,7 @@
   - Nome cortado em 30 caracteres; acima de 10, fica com as 10 primeiras e o resto vai para o relatório.
   - Nunca dá erro por etiqueta; idempotente; **não altera `notes`**.
 - **Um arquivo SQL:** `supabase/2026-12-04-etiquetas-consulta.sql`, idempotente, refletido em `supabase/schema.sql` (funções idênticas nos dois).
-- **Dados reais:** o repositório é público. Nenhum dado de clínica real em código, teste, doc ou commit; não ler `C:\Dados` além do passo 2.1, que só imprime o separador.
+- **Dados reais:** o repositório é público. Nenhum dado de clínica real em código, teste, doc ou commit; não ler a pasta do export (`<pasta-do-export>`) além do passo 2.1, que só imprime o separador.
 - **SQL no banco:** só o dono roda, à mão (homologação antes do merge na develop, produção antes do merge na main). Conversão na produção só com autorização explícita.
 
 ## Review Focus

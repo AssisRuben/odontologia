@@ -221,12 +221,12 @@ Só grave em produção com **todos** confirmados:
 
 ## 11. Etiquetas
 
-O Codental exporta as etiquetas da consulta na coluna `Etiquetas`, separadas por vírgula. A importação guarda essa coluna nas observações da consulta, como a linha `Etiquetas: A, B`, e no fim da gravação, na mesma transação, chama `public.converter_etiquetas_codental`, que transforma essa linha em etiquetas de verdade:
+O Codental exporta as etiquetas da consulta na coluna `Etiquetas`. O separador `,` entre etiquetas é uma suposição: o export examinado tinha só uma etiqueta por consulta. Se outro export vier com outro separador, ajuste `SEPARADOR_ETIQUETAS` em `gravar.mjs` (ou passe o terceiro parâmetro, `p_sep`, na chamada manual). A importação guarda essa coluna nas observações da consulta, como a última linha, `Etiquetas: A, B`, e no fim da gravação, na mesma transação, chama `public.converter_etiquetas_codental`, que transforma essa linha em etiquetas de verdade:
 
-- Lê só as consultas da clínica criadas até o fim do dia informado (horário de São Paulo).
+- Lê só a última linha das observações, e só nas consultas que vieram da importação (vínculo em `import_links`) criadas até o fim do dia informado (horário de São Paulo).
 - Reaproveita a etiqueta de mesmo nome (sem diferenciar maiúsculas, minúsculas e espaços) ou cria uma nova, com cor da paleta (editável depois em Configurações).
 - Nome com mais de 30 caracteres é cortado em 30. Acima de 10 etiquetas na consulta, ficam as 10 primeiras e o resto não vira etiqueta.
-- **Não altera as observações** e pode rodar mais de uma vez: a segunda execução não muda nada.
+- **Não altera as observações.** Logo depois da importação, rodar de novo não muda nada. Mas, como a linha continua nas observações, uma nova execução **devolve à consulta a etiqueta que a clínica tirou à mão** depois: rode a conversão uma vez só. Atenção: gravar de novo a mesma clínica (nova importação) também chama a conversão.
 - Exige o SQL `supabase/2026-12-04-etiquetas-consulta.sql` aplicado. Se a conversão falhar, a importação continua; o resumo mostra `Etiquetas: não convertidas (erro ...)` e a conversão é feita pela chamada manual abaixo.
 
 O resumo da gravação mostra a seção **Etiquetas** com as contagens. O retorno completo fica em `etiquetas` no `resultado-gravacao.json`:
@@ -246,4 +246,4 @@ Para uma clínica que já foi importada, rode a conversão à mão no SQL Editor
 SELECT public.converter_etiquetas_codental('<uuid-da-clinica>', DATE '<aaaa-mm-dd-da-importacao>');
 ```
 
-O terceiro parâmetro, opcional, é o separador (padrão `,`). Guarde o JSON devolvido junto dos resultados da importação, fora do repositório.
+O terceiro parâmetro, opcional, é o separador (`p_sep`, padrão `,`; o padrão é uma suposição, veja acima). Rode uma vez só: repetir devolve as etiquetas que a clínica já tirou das consultas à mão. Guarde o JSON devolvido junto dos resultados da importação, fora do repositório.
