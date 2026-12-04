@@ -85,3 +85,10 @@ export function alternarEtiqueta(ids: string[], id: string): { ids: string[]; er
   if (ids.length >= MAX_ETIQUETAS) return { ids, erro: `Use até ${MAX_ETIQUETAS} etiquetas por consulta.` }
   return { ids: [...ids, id] }
 }
+
+/** Cor sugerida para uma etiqueta nova: a primeira ainda não usada; se todas já foram, a menos usada. */
+export function corPadraoNova(etiquetas: Pick<Etiqueta, 'color'>[]): CorEtiqueta {
+  const uso = new Map<CorEtiqueta, number>(CORES_ETIQUETA.map((c) => [c, 0]))
+  for (const e of etiquetas) uso.set(e.color, (uso.get(e.color) ?? 0) + 1)
+  return CORES_ETIQUETA.reduce((melhor, c) => ((uso.get(c) ?? 0) < (uso.get(melhor) ?? 0) ? c : melhor))
+}

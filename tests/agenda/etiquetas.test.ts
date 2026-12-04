@@ -7,6 +7,7 @@ import {
   MAX_ETIQUETAS,
   PALETA_ETIQUETAS,
   alternarEtiqueta,
+  corPadraoNova,
   etiquetasDaConsulta,
   filtrarPorEtiqueta,
   filtroValido,
@@ -117,5 +118,23 @@ describe('constantes', () => {
     const chaves = [...m![1].matchAll(/'([^']+)'/g)].map((x) => x[1])
     expect(CORES_ETIQUETA).toEqual(chaves)
     expect(Object.keys(PALETA_ETIQUETAS).sort()).toEqual([...chaves].sort())
+  })
+})
+
+describe('corPadraoNova', () => {
+  it('sem etiquetas, a primeira cor da paleta', () => {
+    expect(corPadraoNova([])).toBe('vermelho')
+  })
+
+  it('a primeira cor ainda não usada, na ordem da paleta', () => {
+    expect(corPadraoNova([et('1', 'A', 'vermelho'), et('2', 'B', 'ouro')])).toBe('laranja')
+    const padrao = ETIQUETAS_PADRAO.map((p, i) => et(String(i), p.name, p.color))
+    expect(corPadraoNova(padrao)).toBe('grafite')
+  })
+
+  it('todas usadas: a menos usada (empate pela ordem da paleta)', () => {
+    const todas = CORES_ETIQUETA.map((c, i) => et(String(i), c, c))
+    expect(corPadraoNova(todas)).toBe('vermelho')
+    expect(corPadraoNova([...todas, et('x', 'X', 'vermelho')])).toBe('laranja')
   })
 })

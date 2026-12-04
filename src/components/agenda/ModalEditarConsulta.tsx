@@ -6,6 +6,8 @@ import { X, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { ClockPicker } from './ClockPicker'
 import { CampoDuracao } from './CampoDuracao'
+import { CampoEtiquetas } from './CampoEtiquetas'
+import type { Etiqueta } from '@/lib/agenda/etiquetas'
 import { somarMinutos, minutosEntre, minutosAteMeiaNoite } from '@/lib/agenda/duracao'
 import type { Appointment, Professional } from '@/types'
 import { lerSituacao, opcoesSituacao, valorDaSituacao, type ValorSituacao } from '@/lib/agenda/situacao'
@@ -34,10 +36,12 @@ interface ModalEditarConsultaProps {
   professionals: Professional[]
   onClose: () => void
   onSaved: () => void
+  etiquetas: Etiqueta[]
+  onEtiquetaCriada: (e: Etiqueta) => void
 }
 
 export function ModalEditarConsulta({
-  open, appointment: apt, professionals, onClose, onSaved,
+  open, appointment: apt, professionals, onClose, onSaved, etiquetas, onEtiquetaCriada,
 }: ModalEditarConsultaProps) {
   const [professionalId, setProfessionalId] = useState(apt.professional_id || professionals[0]?.id || '')
   const [date, setDate]           = useState(localDate(apt.start_time))
@@ -45,6 +49,7 @@ export function ModalEditarConsulta({
   const [endTime, setEndTime]     = useState(localTime(apt.end_time))
   const [procedure, setProcedure] = useState(apt.procedure || '')
   const [notes, setNotes]         = useState(apt.notes || '')
+  const [tagIds, setTagIds]       = useState<string[]>(apt.tag_ids ?? [])
   const [situacao, setSituacao]   = useState<ValorSituacao>(valorDaSituacao(apt.status, apt.cancelled_by))
   const status = lerSituacao(situacao).status
   const [loading, setLoading]     = useState(false)
@@ -63,6 +68,7 @@ export function ModalEditarConsulta({
     setDuracaoEscolhida(null)
     setProcedure(apt.procedure || '')
     setNotes(apt.notes || '')
+    setTagIds(apt.tag_ids ?? [])
     setSituacao(valorDaSituacao(apt.status, apt.cancelled_by))
     setLoading(false)
     setError('')
@@ -86,6 +92,7 @@ export function ModalEditarConsulta({
         end_time:   toLocalISO(date, endTime),
         procedure:  procedure || null,
         notes:      notes || null,
+        tag_ids:    tagIds,
         ...lerSituacao(situacao),
       })
       .eq('id', apt.id)
@@ -231,6 +238,14 @@ export function ModalEditarConsulta({
               ))}
             </select>
           </div>
+
+          <CampoEtiquetas
+            clinicId={apt.clinic_id}
+            etiquetas={etiquetas}
+            valor={tagIds}
+            onChange={setTagIds}
+            onCriada={onEtiquetaCriada}
+          />
 
           {/* Observações */}
           <div>

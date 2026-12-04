@@ -26,6 +26,8 @@ import { usePagamentosDasConsultas } from '@/components/agenda/usePagamentosDasC
 import { aConfirmarHoje, aguardandoHoje, emAtendimentoHoje, naSaidaHoje } from '@/lib/agenda/aguardando'
 import { acaoDoParametroFinalizar, corEspera, dataDoRetorno, minutosDesde, patchAoFinalizar, patchDaAcao, patchDesfazer, proximoPassoAoFinalizar, textoHa, type AcaoFluxo } from '@/lib/agenda/fluxo'
 import { formatHora, todayYmd } from '@/lib/messaging/time'
+import { carregarEtiquetas } from '@/lib/agenda/etiquetas-dados'
+import type { Etiqueta } from '@/lib/agenda/etiquetas'
 import { aplicarCarga, ESTADO_AGENDA_INICIAL, type EstadoAgenda } from '@/lib/agenda/estado-agenda'
 import type { Appointment, Professional, Patient, InsurancePlan } from '@/types'
 import { cn } from '@/lib/utils'
@@ -151,6 +153,9 @@ function AgendaConteudo() {
   const [professionals, setProfessionals] = useState<Professional[]>([])
   const [patients, setPatients] = useState<Patient[]>([])
   const [insurancePlans, setInsurancePlans] = useState<InsurancePlan[]>([])
+  const [etiquetas, setEtiquetas] = useState<Etiqueta[]>([])
+  const etiquetaCriada = (nova: Etiqueta) =>
+    setEtiquetas((es) => (es.some((e) => e.id === nova.id) ? es : [...es, nova].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))))
   const [selectedProfessional, setSelectedProfessional] = useState<Professional | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [modalDate, setModalDate] = useState<Date | undefined>()
@@ -326,7 +331,7 @@ function AgendaConteudo() {
     let ativo = true
     const supabase = createClient()
     void (async () => {
-      const [profsRes, plansRes, listaPacientes] = await Promise.all([
+      const [profsRes, plansRes, listaPacientes, listaEtiquetas] = await Promise.all([
         supabase.from('professionals').select('*').eq('clinic_id', clinicId),
         supabase.from('insurance_plans').select('*').eq('clinic_id', clinicId).order('name'),
         lerTudo<Patient>((de, ate) =>
@@ -335,11 +340,17 @@ function AgendaConteudo() {
           console.error('[agenda] erro ao carregar pacientes:', e)
           return null
         }),
+        // Sem a tabela (SQL ainda não rodado) ou com erro: segue sem etiquetas.
+        carregarEtiquetas(supabase, clinicId).catch((e) => {
+          console.error('[agenda] erro ao carregar etiquetas:', e)
+          return [] as Etiqueta[]
+        }),
       ])
       if (!ativo) return
       if (profsRes.data) setProfessionals(profsRes.data)
       if (plansRes.data) setInsurancePlans(plansRes.data)
       if (listaPacientes) setPatients(listaPacientes)
+      setEtiquetas(listaEtiquetas)
     })()
     return () => { ativo = false }
   }, [clinicId, reloadKey])
@@ -863,6 +874,8 @@ function AgendaConteudo() {
           insurancePlans={insurancePlans}
           podeCadastrarPaciente={cadastrarPaciente}
           onPacienteCriado={(novo) => setPatients((ps) => [...ps, novo].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')))}
+          etiquetas={etiquetas}
+          onEtiquetaCriada={etiquetaCriada}
         />
       )}
 
@@ -889,6 +902,8 @@ function AgendaConteudo() {
           professionals={professionals}
           onClose={() => setEditingApt(null)}
           onSaved={() => { setEditingApt(null); setReloadKey((k) => k + 1) }}
+          etiquetas={etiquetas}
+          onEtiquetaCriada={etiquetaCriada}
         />
       )}
 
