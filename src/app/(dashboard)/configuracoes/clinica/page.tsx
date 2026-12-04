@@ -52,10 +52,12 @@ export default function ClinicaPage() {
     setSaving(true)
     const supabase = createClient()
     // Ligar grava a data de agora; manter ligada preserva a data original; desligar grava null.
+    // Só manda a coluna quando a opção mudou: o resto das configurações salva mesmo sem o GRANT dela.
+    const mudouFecharDia = fecharDia !== !!fecharDiaDesde
     const autoCloseSince = fecharDia ? (fecharDiaDesde ?? new Date().toISOString()) : null
     const { data: updated, error: err } = await supabase
       .from('clinics')
-      .update({ name: name.trim(), cnpj: cnpj || null, phone: phone || null, address: address || null, budget_validity_days: v.days, auto_close_since: autoCloseSince })
+      .update({ name: name.trim(), cnpj: cnpj || null, phone: phone || null, address: address || null, budget_validity_days: v.days, ...(mudouFecharDia ? { auto_close_since: autoCloseSince } : {}) })
       .eq('id', clinicId)
       .select('id')
     setSaving(false)

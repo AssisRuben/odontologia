@@ -6,6 +6,8 @@ Para quem vai testar: siga na ordem. Marque cada item. Se algo não bater, pare 
 
 > **ATENÇÃO, ordem e momento do SQL.** Os dois arquivos abaixo rodam na homologação **antes do merge do PR**, nesta ordem: primeiro `supabase/2026-12-03-fluxo-atendimento.sql`, depois `supabase/agendamentos.sql` de novo (é ele que agenda a rotina `fechar-dia`). O código novo depende das colunas novas (`arrived_at`, `started_at`, `finished_at`, `checked_out_at`, `appointment_id` em pagamentos, `auto_close_since`). Os dois podem rodar mais de uma vez sem problema.
 
+> **Depois do SQL do fluxo de atendimento (`2026-12-03-fluxo-atendimento.sql`):** nunca rode de novo `2026-11-29-cargos-usuarios.sql`, `2026-12-01-planos-admin.sql` nem `2026-12-02-cadastro-cobranca.sql`. O de planos refaz as permissões da tabela `clinics` e tira a de `auto_close_since`. Se a etapa 2 for rodada de novo, rode `2026-12-03-fluxo-atendimento.sql` outra vez em seguida.
+
 ## 0. Antes de começar
 
 - [ ] (Desenvolvedor) Na branch, rodar `npm test` e `npm run test:rls`: precisam terminar sem falhas.

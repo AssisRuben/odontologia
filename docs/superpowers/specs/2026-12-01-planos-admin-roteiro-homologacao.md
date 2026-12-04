@@ -98,3 +98,5 @@ A produção está adiada: será feita só depois de concluídas todas as etapas
 - [ ] Criar o admin com `node --env-file=.env.local scripts/criar-admin.mjs`, mas agora com as chaves da **produção** e o e-mail real do dono. Não usar o SQL de simular teste vencido na produção.
 - [ ] Entrar com a conta de uma clínica atual: deve funcionar como antes, sem faixa.
 - [ ] **Antes de abrir o cadastro de clínicas novas**: no Admin, em **Planos**, criar ao menos um plano **público** e **ativo** (a Fundadora não é pública). Sem ele, o cadastro em `/register` cria a clínica sem plano até a etapa 3. Conferir: `select name, public, active from plans where public and active;` (pelo menos uma linha).
+
+> **Depois do SQL do fluxo de atendimento (`2026-12-03-fluxo-atendimento.sql`):** nunca rode de novo `2026-11-29-cargos-usuarios.sql`, `2026-12-01-planos-admin.sql` nem `2026-12-02-cadastro-cobranca.sql`. O de planos refaz as permissões da tabela `clinics` e tira a de `auto_close_since`. Se a etapa 2 for rodada de novo, rode `2026-12-03-fluxo-atendimento.sql` outra vez em seguida.

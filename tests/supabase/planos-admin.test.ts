@@ -204,10 +204,16 @@ function chaves(corpo: string) {
     if (ch === ',' && prof === 0) { partes.push(atual); atual = '' } else atual += ch
   }
   partes.push(atual)
-  return partes.map((p) => p.trim()).filter(Boolean).map((p) => {
+  return partes.map((p) => p.trim()).filter(Boolean).flatMap((p) => {
+    // Espalhamento condicional: ...(cond ? { coluna: valor } : {})
+    if (p.startsWith('...')) {
+      const cond = p.match(/\{\s*(\w+)\s*:/)
+      if (!cond) throw new Error(`espalhamento não reconhecido: ${p}`)
+      return [cond[1]]
+    }
     const m = p.match(/^(\w+)\s*(:|$)/)
     if (!m) throw new Error(`chave não reconhecida: ${p}`)
-    return m[1]
+    return [m[1]]
   })
 }
 
