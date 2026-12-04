@@ -97,7 +97,8 @@ export function reduzir(estado: EstadoVoz, evento: EventoVoz, ctx: ContextoVoz):
     case 'tique':
       return 'ate' in estado && ctx.agora > estado.ate ? ir(OCIOSO) : fica
     case 'fala':
-      return fala(estado, evento.texto, ctx)
+      // Janela vencida conta como ociosa mesmo antes do próximo tique: "confirma" atrasado não confirma.
+      return fala('ate' in estado && ctx.agora > estado.ate ? OCIOSO : estado, evento.texto, ctx)
     case 'interpretado':
       return estado.fase === 'interpretando' ? interpretado(evento.comando, ctx) : fica
     case 'falhaIa':
@@ -187,6 +188,7 @@ function falaNoPainel(estado: Painel, texto: string, ctx: ContextoVoz): Resultad
   if (c && (c.tipo === 'confirmar' || c.tipo === 'negar' || c.tipo === 'numero' || c.tipo === 'cancelar')) {
     return responder(estado, c, ctx)
   }
+  if (s.ativou && !s.depois) return ir({ ...estado, ate: ctx.agora + CONFIRMACAO_MS }, [{ tipo: 'bip' }])
   if (s.ativou) return comando(s.depois, ctx, [], false)
   return ir(estado)
 }
@@ -279,7 +281,8 @@ function pacientes(estado: Extract<EstadoVoz, { fase: 'buscandoPaciente' }>, lis
 
 function seguir(intencao: Intencao, paciente: PacienteVoz, ctx: ContextoVoz, efeitos: EfeitoVoz[], checarDescarte: boolean): Resultado {
   const tela = ctx.tela
-  if (checarDescarte && tela?.sujo && tela.pacienteId !== paciente.id) {
+  // Retorno não abre tela: não há o que descartar.
+  if (checarDescarte && intencao.tipo !== 'retorno' && tela?.sujo && tela.pacienteId !== paciente.id) {
     const oque = tela.tipo === 'anamnese' ? 'anamnese' : 'evolução'
     return ir(
       { fase: 'confirmandoDescarte', seguir: { intencao, paciente }, ate: ctx.agora + CONFIRMACAO_MS },
@@ -334,9 +337,14 @@ function buscarHorarios(paciente: PacienteVoz, dentista: DentistaVoz, intencao: 
   )
 }
 
-/** Dentistas cujo nome contém o nome falado (sem acento; ignora "Dr./Dra./doutor/doutora" falado). */
+const TITULOS = new Set(['dr', 'dra', 'doutor', 'doutora'])
+
+/** Dentistas em que cada palavra falada é início de alguma palavra do nome (sem acento; ignora títulos). */
 function dentistasCom(falado: string, dentistas: DentistaVoz[]): DentistaVoz[] {
-  const termo = normalizarFala(falado).replace(/^(?:dr|dra|doutor|doutora) /, '')
-  if (!termo) return []
-  return dentistas.filter((d) => normalizarFala(d.nome).includes(termo))
+  const termos = normalizarFala(falado).split(' ').filter((t) => t && !TITULOS.has(t))
+  if (termos.length === 0) return []
+  return dentistas.filter((d) => {
+    const palavras = normalizarFala(d.nome).split(' ')
+    return termos.every((t) => palavras.some((p) => p.startsWith(t)))
+  })
 }

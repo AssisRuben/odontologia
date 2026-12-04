@@ -425,3 +425,48 @@ describe('decisões do controlador', () => {
       .toEqual({ estado: OCIOSO, efeitos: [{ tipo: 'aviso', texto: 'IA indisponível' }] })
   })
 })
+
+describe('correções da revisão (rodada 1)', () => {
+  it('fala depois da janela vale como ocioso: "confirma" atrasado não abre', () => {
+    const C: EstadoVoz = { fase: 'confirmandoPaciente', intencao: { tipo: 'abrir' }, paciente: maria, ate: 20_000 }
+    const r = reduzir(C, fala('confirma'), { ...ctx, agora: 20_001 })
+    expect(r).toEqual({ estado: OCIOSO, efeitos: [] })
+    const H: EstadoVoz = { fase: 'confirmandoHorario', paciente: maria, dentista: ana, intencao: retorno(), oferta: oferta(1), ate: 20_000 }
+    expect(reduzir(H, fala('ok dental confirma'), { ...ctx, agora: 20_001 }).efeitos.some((f) => f.tipo === 'marcarRetorno')).toBe(false)
+  })
+  it('ditado em ouvindoComando depois de ate vai para a tela, não para a IA', () => {
+    const O: EstadoVoz = { fase: 'ouvindoComando', ate: 9_000 }
+    const r = reduzir(O, fala('paciente relata dor'), { ...ctx, agora: 9_001, tela: anamneseMaria })
+    expect(r).toEqual({ estado: OCIOSO, efeitos: [{ tipo: 'ditar', texto: 'paciente relata dor' }] })
+  })
+  it('"Ok Dental" sozinho no painel mantém o painel, bipa e renova a janela', () => {
+    const C: EstadoVoz = { fase: 'confirmandoPaciente', intencao: { tipo: 'abrir' }, paciente: maria, ate: 5_000 }
+    const r = reduzir(C, fala('Ok Dental'), { ...ctx, agora: 3_000 })
+    expect(r).toEqual({ estado: { ...C, ate: 3_000 + CONFIRMACAO_MS }, efeitos: [{ tipo: 'bip' }] })
+  })
+  it('retorno de outro paciente com tela suja não pede descarte', () => {
+    const C: EstadoVoz = { fase: 'confirmandoPaciente', intencao: retorno(), paciente: joao, ate: 20_000 }
+    const r = reduzir(C, fala('confirma'), { ...ctx, tela: { ...anamneseMaria, sujo: true }, dentistaDoUsuario: ana, dentistas: [ana] })
+    expect(r.estado).toEqual({ fase: 'buscandoHorarios', paciente: joao, dentista: ana, intencao: retorno() })
+    expect(r.efeitos.some((f) => f.tipo === 'cancelarTela' || f.tipo === 'aviso')).toBe(false)
+  })
+  it('dentista casa por início de palavra: "ana" acha Ana Paula, não Luciana', () => {
+    const anaPaula = { id: 'd4', nome: 'Dra. Ana Paula' }
+    const luciana = { id: 'd5', nome: 'Dra. Luciana Prado' }
+    const c2 = { ...ctx, pacienteNaTela: joao, dentistas: [luciana, anaPaula], dentistaDoUsuario: luciana }
+    const I: EstadoVoz = { fase: 'interpretando' }
+    expect(reduzir(I, interpretado(cmd('agendar_retorno', { dentista: 'Doutora Ana', dataAlvo: '2027-07-01' })), c2).estado)
+      .toMatchObject({ fase: 'buscandoHorarios', dentista: anaPaula })
+    expect(reduzir(I, interpretado(cmd('agendar_retorno', { dentista: 'dr ana pau', dataAlvo: '2027-07-01' })), c2).estado)
+      .toMatchObject({ fase: 'buscandoHorarios', dentista: anaPaula })
+    expect(reduzir(I, interpretado(cmd('agendar_retorno', { dentista: 'ciana', dataAlvo: '2027-07-01' })), c2).estado)
+      .toMatchObject({ fase: 'escolhendoDentista', lista: [luciana, anaPaula] })
+  })
+  it('dentista com vários inícios de palavra iguais pergunta entre eles', () => {
+    const p1 = { id: 'd6', nome: 'Dr. Paulo Mendes' }
+    const p2 = { id: 'd7', nome: 'Dr. Paulo Rocha' }
+    const r = reduzir({ fase: 'interpretando' }, interpretado(cmd('agendar_retorno', { dentista: 'Dr. Paulo', dataAlvo: '2027-07-01' })),
+      { ...ctx, pacienteNaTela: joao, dentistas: [ana, p1, p2], dentistaDoUsuario: ana })
+    expect(r.estado).toMatchObject({ fase: 'escolhendoDentista', lista: [p1, p2] })
+  })
+})
