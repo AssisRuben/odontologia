@@ -11,7 +11,7 @@ Toda clínica começa com 7 etiquetas: **Cirurgia**, **Urgência**, **Encaixe**,
 1. Em **Configurações**, clique em **Etiquetas da agenda**.
 2. Clique em **Nova etiqueta**.
 3. Digite o nome (até 30 caracteres) e escolha uma das 8 cores.
-4. Clique em **Salvar**.
+4. Clique em **Criar**.
 
 Você também pode criar uma etiqueta na hora de marcar a consulta. Veja [Agenda](#agenda).
 

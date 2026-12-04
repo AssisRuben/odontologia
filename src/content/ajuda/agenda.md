@@ -113,7 +113,7 @@ Etiquetas são lembretes coloridos na consulta, como **Cirurgia** (deixe um temp
 
 **Na agenda.** No canto de cima, à direita do bloco da consulta, aparecem até 3 marquinhas coloridas. Se houver mais, aparece "+N". Passe o mouse para ver os nomes. Ao clicar na consulta, o card mostra as etiquetas pelo nome.
 
-**Filtrar.** O filtro **Etiqueta** fica ao lado dos botões dos profissionais (no celular, no painel de filtros). Escolha uma etiqueta para ver no calendário só as consultas com ela. O **Painel do dia** não é afetado pelo filtro.
+**Filtrar.** O filtro **Etiqueta** fica ao lado dos botões dos profissionais (no celular, no painel que abre pelo botão no alto da agenda, junto com os profissionais). Escolha uma etiqueta para ver no calendário só as consultas com ela. O **Painel do dia** não é afetado pelo filtro.
 
 Com uma etiqueta escolhida, **Ver lista** mostra todas as consultas com essa etiqueta de hoje em diante (as canceladas não entram), 50 por vez. Clique em **Carregar mais** para ver as seguintes. Clicar numa consulta da lista abre aquele dia e o card dela.
 
