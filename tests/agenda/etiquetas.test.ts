@@ -13,6 +13,7 @@ import {
   filtrarPorEtiqueta,
   filtroValido,
   marcasDoBloco,
+  mensagemErroEtiquetas,
   reservaDasMarcas,
   rotuloEtiquetas,
   validarNomeEtiqueta,
@@ -193,8 +194,26 @@ describe('reservaDasMarcas', () => {
   })
 
   it('cobre a área ocupada: margem direita, marquinhas e "+N"', () => {
-    // 7 (margem) + 3×4 + 2×2 (marquinhas) + 3 + 2×6 ("+1") + 3 (folga) = 41
-    expect(reservaDasMarcas(3, 1)).toBe(41)
+    // 1 (além do recuo do bloco) + 3×4 + 2×2 (marquinhas) + 3 + 2×6 ("+1") + 3 (folga) = 35
+    expect(reservaDasMarcas(3, 1)).toBe(35)
+  })
+})
+
+describe('mensagemErroEtiquetas', () => {
+  it('etiquetas_demais vira o limite de 10', () => {
+    expect(mensagemErroEtiquetas('etiquetas_demais')).toBe('Use até 10 etiquetas por consulta.')
+    expect(mensagemErroEtiquetas('P0001: etiquetas_demais (contexto)')).toBe('Use até 10 etiquetas por consulta.')
+  })
+
+  it('etiqueta_de_outra_clinica pede para recarregar', () => {
+    expect(mensagemErroEtiquetas('etiqueta_de_outra_clinica')).toBe(
+      'Uma das etiquetas não é desta clínica. Recarregue a agenda e tente de novo.',
+    )
+  })
+
+  it('outros erros: null (a tela usa a mensagem dela)', () => {
+    expect(mensagemErroEtiquetas('duplicate key value violates unique constraint')).toBeNull()
+    expect(mensagemErroEtiquetas('')).toBeNull()
   })
 })
 

@@ -10,7 +10,7 @@ import { somarMinutos, minutosEntre, minutosAteMeiaNoite } from '@/lib/agenda/du
 import { contemTexto } from '@/lib/busca/texto'
 import { CampoDuracao } from './CampoDuracao'
 import { CampoEtiquetas } from './CampoEtiquetas'
-import type { Etiqueta } from '@/lib/agenda/etiquetas'
+import { mensagemErroEtiquetas, type Etiqueta } from '@/lib/agenda/etiquetas'
 import { FormCadastroPaciente } from '@/components/paciente/FormCadastroPaciente'
 import type { Patient, Professional, InsurancePlan } from '@/types'
 import { formatPhone } from '@/lib/utils'
@@ -223,7 +223,7 @@ export function ModalNovaConsulta({
     const { error: insertError } = await supabase.from('appointments').insert(payload)
 
     if (insertError) {
-      setError(`Erro ao salvar: ${insertError.message}`)
+      setError(mensagemErroEtiquetas(insertError.message ?? '') ?? `Erro ao salvar: ${insertError.message}`)
       setLoading(false)
       return
     }

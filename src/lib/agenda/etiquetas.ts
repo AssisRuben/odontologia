@@ -64,14 +64,25 @@ export function rotuloEtiquetas(lista: Pick<Etiqueta, 'name'>[]): string {
 
 /**
  * Espaço (px) a reservar à direita do nome para ele não passar por baixo das marquinhas:
- * margem de 7 px, marquinhas de 4 px com 2 px entre elas, "+N" (3 px antes, ~6 px por caractere
- * em 10 px) e 3 px de folga. Acompanha o CSS de `.ev-marcas` em globals.css.
+ * 1 px (as marquinhas ficam a 7 px da borda, mas o nome já termina no recuo interno do bloco),
+ * marquinhas de 4 px com 2 px entre elas, "+N" (3 px antes, ~6 px por caractere em 10 px) e 3 px
+ * de folga. Acompanha o CSS de `.ev-marcas` em globals.css.
  */
 export function reservaDasMarcas(visiveis: number, resto: number): number {
   if (visiveis <= 0) return 0
   const marcas = visiveis * 4 + (visiveis - 1) * 2
   const mais = resto > 0 ? 3 + `+${resto}`.length * 6 : 0
-  return 7 + marcas + mais + 3
+  return 1 + marcas + mais + 3
+}
+
+/**
+ * Mensagem para o erro do banco ao salvar as etiquetas da consulta (gatilho normalizar_tag_ids);
+ * `null` se o erro não é das etiquetas.
+ */
+export function mensagemErroEtiquetas(msg: string): string | null {
+  if (msg.includes('etiquetas_demais')) return `Use até ${MAX_ETIQUETAS} etiquetas por consulta.`
+  if (msg.includes('etiqueta_de_outra_clinica')) return 'Uma das etiquetas não é desta clínica. Recarregue a agenda e tente de novo.'
+  return null
 }
 
 /** Filtro de uma etiqueta; `null` mantém tudo. */

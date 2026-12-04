@@ -18,3 +18,21 @@ export function juntarPaginas<T extends { id: string }>(atual: T[], nova: T[]): 
   const vistos = new Set(atual.map((x) => x.id))
   return [...atual, ...nova.filter((x) => !vistos.has(x.id))]
 }
+
+/**
+ * Foco preso no painel: índice do elemento focável que deve receber o foco com Tab (ou Shift+Tab),
+ * dado o total de focáveis e o índice do que tem o foco agora (-1: o próprio painel ou fora dele).
+ * -1 = manter o foco no painel (não há nada focável); null = deixar o navegador seguir a ordem normal.
+ */
+export function destinoDoTab(total: number, atual: number, voltando: boolean): number | null {
+  if (total <= 0) return -1
+  if (atual < 0) return voltando ? total - 1 : 0
+  if (voltando && atual === 0) return total - 1
+  if (!voltando && atual === total - 1) return 0
+  return null
+}
+
+/** Esc fecha a lista, salvo se outro componente aberto por cima já tratou a tecla. */
+export function fechaComEsc(e: { key: string; defaultPrevented: boolean }): boolean {
+  return e.key === 'Escape' && !e.defaultPrevented
+}

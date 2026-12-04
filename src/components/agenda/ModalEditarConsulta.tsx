@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/client'
 import { ClockPicker } from './ClockPicker'
 import { CampoDuracao } from './CampoDuracao'
 import { CampoEtiquetas } from './CampoEtiquetas'
-import type { Etiqueta } from '@/lib/agenda/etiquetas'
+import { mensagemErroEtiquetas, type Etiqueta } from '@/lib/agenda/etiquetas'
 import { somarMinutos, minutosEntre, minutosAteMeiaNoite } from '@/lib/agenda/duracao'
 import type { Appointment, Professional } from '@/types'
 import { lerSituacao, opcoesSituacao, valorDaSituacao, type ValorSituacao } from '@/lib/agenda/situacao'
@@ -98,7 +98,7 @@ export function ModalEditarConsulta({
       .eq('id', apt.id)
 
     if (updateError) {
-      setError('Erro ao salvar alterações.')
+      setError(mensagemErroEtiquetas(updateError.message ?? '') ?? 'Erro ao salvar alterações.')
       setLoading(false)
       return
     }

@@ -34,6 +34,9 @@ export function useFiltroEtiqueta(etiquetas: Etiqueta[]) {
   }, [origem])
 
   const etiquetaFiltrada = filtro ? etiquetas.find((e) => e.id === filtro) ?? null : null
+  // Filtro voltou para "Todas" (ou a etiqueta sumiu): a lista fecha de vez, para não reabrir sozinha
+  // quando a etiqueta for escolhida de novo. Ajuste durante o render, sem efeito.
+  if (!etiquetaFiltrada && lista) setLista(null)
   return { filtro, setFiltro, etiquetaFiltrada, lista: etiquetaFiltrada ? lista : null, abrirLista, fecharLista }
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { diaDaLista, inicioDeHojeIso, juntarPaginas } from '@/lib/agenda/lista-etiqueta'
+import { destinoDoTab, diaDaLista, fechaComEsc, inicioDeHojeIso, juntarPaginas } from '@/lib/agenda/lista-etiqueta'
 
 const SP = 'America/Sao_Paulo'
 
@@ -39,5 +39,43 @@ describe('juntarPaginas', () => {
   it('página vazia mantém a lista', () => {
     const a = [{ id: '1' }]
     expect(juntarPaginas(a, [])).toEqual(a)
+  })
+})
+
+describe('destinoDoTab (foco preso no painel)', () => {
+  it('sem nada focável: fica no painel (-1)', () => {
+    expect(destinoDoTab(0, -1, false)).toBe(-1)
+    expect(destinoDoTab(0, -1, true)).toBe(-1)
+  })
+
+  it('foco no painel ou fora dele: Tab vai ao primeiro, Shift+Tab ao último', () => {
+    expect(destinoDoTab(3, -1, false)).toBe(0)
+    expect(destinoDoTab(3, -1, true)).toBe(2)
+  })
+
+  it('Tab no último volta ao primeiro; Shift+Tab no primeiro vai ao último', () => {
+    expect(destinoDoTab(3, 2, false)).toBe(0)
+    expect(destinoDoTab(3, 0, true)).toBe(2)
+  })
+
+  it('no meio: null (o navegador segue a ordem normal)', () => {
+    expect(destinoDoTab(3, 1, false)).toBeNull()
+    expect(destinoDoTab(3, 1, true)).toBeNull()
+    expect(destinoDoTab(3, 0, false)).toBeNull()
+    expect(destinoDoTab(3, 2, true)).toBeNull()
+  })
+})
+
+describe('fechaComEsc', () => {
+  it('Esc fecha', () => {
+    expect(fechaComEsc({ key: 'Escape', defaultPrevented: false })).toBe(true)
+  })
+
+  it('Esc já tratado por outro componente (defaultPrevented) não fecha', () => {
+    expect(fechaComEsc({ key: 'Escape', defaultPrevented: true })).toBe(false)
+  })
+
+  it('outras teclas não fecham', () => {
+    expect(fechaComEsc({ key: 'Enter', defaultPrevented: false })).toBe(false)
   })
 })

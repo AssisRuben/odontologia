@@ -5,11 +5,13 @@ import { X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { buscarConsultasComEtiqueta } from '@/lib/agenda/etiquetas-dados'
 import { PALETA_ETIQUETAS, type Etiqueta } from '@/lib/agenda/etiquetas'
-import { diaDaLista, juntarPaginas } from '@/lib/agenda/lista-etiqueta'
+import { destinoDoTab, diaDaLista, fechaComEsc, juntarPaginas } from '@/lib/agenda/lista-etiqueta'
 import { rotuloSituacao } from '@/lib/agenda/situacao'
 import { formatHora } from '@/lib/messaging/time'
 import { formatPhone } from '@/lib/utils'
 import type { Appointment } from '@/types'
+
+const FOCAVEIS = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
  * Próximas consultas com uma etiqueta (de hoje em diante, sem canceladas, respeitando o profissional).
@@ -67,13 +69,27 @@ export function ListaEtiqueta({ clinicId, etiqueta, professionalId, desdeIso, fu
     return () => { atual.current++ }
   }, [buscar])
 
-  // Foco entra no painel ao abrir; Esc fecha (ref: a página não precisa passar um onFechar estável).
+  // Foco entra no painel ao abrir e fica preso nele (Tab e Shift+Tab dão a volta); Esc fecha, salvo se
+  // outro componente já tratou a tecla (ref: a página não precisa passar um onFechar estável).
   const fecharRef = useRef(onFechar)
   useEffect(() => { fecharRef.current = onFechar })
   useEffect(() => {
     painelRef.current?.focus()
     function aoTeclar(e: KeyboardEvent) {
-      if (e.key === 'Escape') fecharRef.current()
+      if (fechaComEsc(e)) {
+        fecharRef.current()
+        return
+      }
+      const painel = painelRef.current
+      if (e.key !== 'Tab' || !painel) return
+      const focaveis = [...painel.querySelectorAll<HTMLElement>(FOCAVEIS)]
+      const ativo = document.activeElement
+      const atual = ativo instanceof HTMLElement ? focaveis.indexOf(ativo) : -1
+      // Foco fora dos focáveis do painel (no próprio painel ou atrás dele): conta como -1.
+      const destino = destinoDoTab(focaveis.length, atual, e.shiftKey)
+      if (destino === null) return
+      e.preventDefault()
+      ;(destino < 0 ? painel : focaveis[destino]).focus()
     }
     window.addEventListener('keydown', aoTeclar)
     return () => window.removeEventListener('keydown', aoTeclar)

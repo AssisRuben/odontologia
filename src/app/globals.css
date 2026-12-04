@@ -207,7 +207,8 @@ body {
   overflow-wrap: anywhere;
 }
 /* etiquetas: até 3 marquinhas no canto superior direito, depois "+N".
-   O nome reserva o espaço delas (--marcas-reserva, de reservaDasMarcas em lib/agenda/etiquetas.ts). */
+   O nome reserva o espaço delas (--marcas-reserva, de reservaDasMarcas em lib/agenda/etiquetas.ts:
+   o nome já termina no recuo do bloco, então a reserva conta 1 px além dele, não os 7 px de right). */
 .fc-dental .ev-com-marcas .ev-nome {
   padding-right: var(--marcas-reserva, 0px);
 }
