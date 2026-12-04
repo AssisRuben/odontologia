@@ -101,7 +101,7 @@ No computador, à direita da agenda, o painel do dia mostra:
 - **Falta confirmar**: consultas de hoje ainda como **Agendado**;
 - um calendário do mês, para pular para qualquer dia.
 
-Clique no nome do paciente para abrir a consulta. O botão ao lado de **Nova consulta** esconde ou mostra o painel. No celular, o painel abre por um botão no alto da agenda.
+Clique no nome do paciente para abrir a consulta. O botão **Painel do dia**, ao lado de **Nova consulta**, esconde ou mostra o painel; com o painel escondido, ele mostra quantos pacientes estão na sala de espera (roxo) e quantas consultas faltam confirmar (amarelo). No celular, o painel abre por um botão no alto da agenda.
 
 Quando um paciente desmarca pelo WhatsApp, aparece um aviso amarelo no alto da agenda com o nome e o horário. Clique no nome para abrir a consulta, ou no **X** para dispensar o aviso.
 
