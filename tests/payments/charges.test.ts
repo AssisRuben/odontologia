@@ -24,6 +24,7 @@ function makeDeps(over: Partial<Record<keyof ChargeDeps, never>> = {}) {
       id: 'p1', name: 'Ana', cpf: CPF, phone: '1133334444', whatsapp: '11987654321', email: 'a@x.com',
     })),
     budgetBelongsToPatient: vi.fn<ChargeDeps['budgetBelongsToPatient']>(async () => true),
+    appointmentBelongsToPatient: vi.fn<ChargeDeps['appointmentBelongsToPatient']>(async () => true),
     savePatientCpf: vi.fn<ChargeDeps['savePatientCpf']>(async () => {}),
     getConnection: vi.fn<ChargeDeps['getConnection']>(async () => ({
       provider: provider as never,
@@ -262,6 +263,32 @@ describe('createCharge', () => {
     expect(await createCharge({ ...base, budgetId: 'b9' }, d2, NOW)).toEqual({
       status: 404, body: { error: 'Paciente não encontrado' },
     })
+  })
+
+  it('grava appointment_id em todas as parcelas', async () => {
+    const { deps } = makeDeps()
+    const r = await createCharge({ ...base, installmentCount: 3, appointmentId: 'apt-1' }, deps, NOW)
+    expect(r.status).toBe(201)
+    expect(deps.appointmentBelongsToPatient).toHaveBeenCalledWith('c1', 'p1', 'apt-1')
+    const rows = deps.insertCreatingRows.mock.calls[0][0]
+    expect(rows).toHaveLength(3)
+    expect(rows.every((x) => x.appointmentId === 'apt-1')).toBe(true)
+  })
+
+  it('recusa consulta de outro paciente', async () => {
+    const { deps } = makeDeps()
+    deps.appointmentBelongsToPatient.mockResolvedValue(false)
+    expect(await createCharge({ ...base, appointmentId: 'apt-9' }, deps, NOW)).toEqual({
+      status: 404, body: { error: 'Consulta não encontrada' },
+    })
+    expect(deps.insertCreatingRows).not.toHaveBeenCalled()
+  })
+
+  it('sem appointmentId grava null e não consulta o dep', async () => {
+    const { deps } = makeDeps()
+    await createCharge(base, deps, NOW)
+    expect(deps.appointmentBelongsToPatient).not.toHaveBeenCalled()
+    expect(deps.insertCreatingRows.mock.calls[0][0].every((x) => x.appointmentId === null)).toBe(true)
   })
 
   it('rejects impossible calendar dates and past dates', async () => {

@@ -66,6 +66,33 @@ Para apagar a consulta, clique em **Excluir consulta** e depois em **Sim, exclui
 
 ![Editar consulta](/ajuda/img/agenda-editar.png)
 
+## Fluxo do atendimento
+
+O botão principal da consulta (na agenda e na janela de detalhes) muda conforme a situação e mostra o próximo passo:
+
+| Situação | Botão principal |
+|---|---|
+| Agendado | **Confirmar** (também há **Chegou** e **Iniciar atendimento**) |
+| Confirmado | **Chegou** (também há **Iniciar atendimento**) |
+| Aguardando | **Iniciar atendimento** |
+| Em atendimento | **Finalizar** (também há **Abrir prontuário**) |
+| Na saída | **Fazer saída** |
+
+1. **Chegou**: o paciente vai para a sala de espera (situação **Aguardando**). Quem atende sozinho pode pular esse passo e usar **Iniciar atendimento** direto.
+2. **Iniciar atendimento**: a consulta passa a **Em atendimento** e o prontuário do paciente abre. Enquanto o atendimento durar, o prontuário mostra no alto a faixa "Em atendimento desde 14:05" com o botão **Finalizar**.
+3. **Finalizar**: a consulta passa a **Na saída**. Se ainda não houver evolução ligada à consulta, o sistema pergunta "Registrar evolução agora?" (você pode pular). Depois, quem pode ver o Financeiro já cai na tela de **Saída do paciente**; para os demais, a consulta vai para a lista **Na saída** do painel do dia, para a recepção.
+4. **Saída do paciente**: confira o que foi feito hoje, receba parcelas em aberto ou cobre os procedimentos particulares (o convênio só mostra a situação da guia e não gera cobrança), veja ou agende o retorno e confira se faltam telefone ou CPF no cadastro. Clique em **Concluir saída** quando terminar; nada é obrigatório. Concluída a saída, a consulta passa a **Concluído**.
+
+Depois de cada passo aparece um aviso com **Desfazer**, que volta a consulta à situação anterior. Para corrigir a situação à mão, use **Mudar situação**.
+
+No painel do dia, a **Sala de espera** mostra o horário de chegada e há quantos minutos o paciente espera (neutro até 15 minutos, atenção de 15 a 30, alerta acima de 30), com o botão **Iniciar**. **Em atendimento** mostra há quantos minutos e o botão **Finalizar**. **Na saída** lista as consultas de hoje sem saída concluída, com o botão **Fazer saída**. Os minutos andam sozinhos. Para ver o que outro computador fez, volte para a aba da agenda: a lista atualiza.
+
+Quem pode ver o Financeiro também vê, na consulta, a marca de pagamento: **A receber** quando há cobrança ligada à consulta ainda em aberto, e **Pago** quando tudo o que venceu foi recebido. **Pago** quer dizer que o que venceu nessa consulta foi recebido, não que todos os procedimentos do dia foram cobrados.
+
+### Fechar o dia automaticamente
+
+Em **Configurações > Clínica**, a opção **Fechar o dia automaticamente** vem desligada. Ligada, depois do fim do dia: consultas ainda **Agendado** ou **Confirmado** viram **Faltou**, e as que ficaram **Aguardando** ou **Em atendimento** viram **Concluído** (entram como **Na saída**, mas não aparecem na lista do dia seguinte). Só vale para consultas a partir do momento em que a opção é ligada. Use só se a clínica marca a chegada dos pacientes; senão todas as consultas viram Faltou. Só quem edita as Configurações da clínica muda a opção.
+
 ## Painel do dia
 
 No computador, à direita da agenda, o painel do dia mostra:

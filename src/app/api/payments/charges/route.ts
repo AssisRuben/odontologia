@@ -33,6 +33,7 @@ export async function POST(req: NextRequest) {
     clinicId: current.clinicId,
     patientId: str(j.patientId),
     budgetId: str(j.budgetId) || null,
+    appointmentId: str(j.appointmentId) || null,
     amountCents: typeof j.amountCents === 'number' ? j.amountCents : NaN,
     description: str(j.description),
     kind: str(j.kind) as CreateChargeInput['kind'],

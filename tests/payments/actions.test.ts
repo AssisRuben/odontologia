@@ -32,6 +32,7 @@ function makeDeps(payment: Partial<ActionPayment> | null = {}) {
     markInvalidKey: vi.fn<ActionDeps['markInvalidKey']>(async () => {}),
     today: vi.fn<ActionDeps['today']>(async () => '2027-01-10'),
     scheduleInvoice: vi.fn<ActionDeps['scheduleInvoice']>(async () => {}),
+    linkAppointmentIfEmpty: vi.fn<ActionDeps['linkAppointmentIfEmpty']>(async () => {}),
   }
   return { deps, provider }
 }
@@ -64,6 +65,34 @@ describe('changeDueDate', () => {
 })
 
 describe('markReceived', () => {
+  it('com appointmentId chama linkAppointmentIfEmpty depois da baixa', async () => {
+    const { deps } = makeDeps()
+    const r = await markReceived('c1', 'p1', { paidAt: '2027-01-10', amountCents: 10000, appointmentId: 'apt-1' }, deps, NOW)
+    expect(r.status).toBe(200)
+    expect(deps.linkAppointmentIfEmpty).toHaveBeenCalledWith('c1', 'p1', 'apt-1')
+    expect(deps.updateRows.mock.invocationCallOrder[0]).toBeLessThan(deps.linkAppointmentIfEmpty.mock.invocationCallOrder[0])
+  })
+  it('não liga a consulta quando a baixa falha', async () => {
+    const { deps } = makeDeps()
+    deps.updateRows.mockResolvedValue(0)
+    const r = await markReceived('c1', 'p1', { paidAt: '2027-01-10', amountCents: 10000, appointmentId: 'apt-1' }, deps, NOW)
+    expect(r.status).toBe(409)
+    expect(deps.linkAppointmentIfEmpty).not.toHaveBeenCalled()
+  })
+  it('sem appointmentId não liga a consulta', async () => {
+    const { deps } = makeDeps()
+    await markReceived('c1', 'p1', { paidAt: '2027-01-10', amountCents: 10000 }, deps, NOW)
+    expect(deps.linkAppointmentIfEmpty).not.toHaveBeenCalled()
+  })
+  it('falha ao ligar a consulta só é registrada; a baixa continua 200', async () => {
+    const { deps } = makeDeps()
+    deps.linkAppointmentIfEmpty.mockRejectedValue(new Error('boom'))
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const r = await markReceived('c1', 'p1', { paidAt: '2027-01-10', amountCents: 10000, appointmentId: 'apt-1' }, deps, NOW)
+    expect(r.status).toBe(200)
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
+  })
   it('on Asaas calls receiveInCash and marks paid', async () => {
     const { deps, provider } = makeDeps()
     const r = await markReceived('c1', 'p1', { paidAt: '2027-01-10', amountCents: 10000, method: 'pix' }, deps, NOW)

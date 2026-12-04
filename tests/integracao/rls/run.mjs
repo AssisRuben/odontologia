@@ -30,6 +30,7 @@ export const SCHEMA_NOVO = ler(path.join(REPO, 'supabase/schema.sql'))
 export const MIGRACAO = ler(path.join(REPO, 'supabase/2026-11-29-cargos-usuarios.sql'))
 export const PLANOS = ler(path.join(REPO, 'supabase/2026-12-01-planos-admin.sql'))
 export const CADASTRO = ler(path.join(REPO, 'supabase/2026-12-02-cadastro-cobranca.sql'))
+export const FLUXO = ler(path.join(REPO, 'supabase/2026-12-03-fluxo-atendimento.sql'))
 export const EXCLUIR = ler(path.join(REPO, 'supabase/2026-12-03-excluir-paciente.sql'))
 // Colunas de clinics que o usuário pode alterar (lidas do código, sem importar TS).
 export const COLUNAS_EDITAVEIS = (() => {
@@ -37,6 +38,8 @@ export const COLUNAS_EDITAVEIS = (() => {
   const m = txt.match(/COLUNAS_CLINICA_EDITAVEIS[^=]*=\s*\[([^\]]*)\]/)
   return m ? [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]) : []
 })()
+// Colunas liberadas só pelo SQL de 2026-12-03-fluxo-atendimento.sql (bancos que não o rodaram não têm).
+export const COLUNAS_SEM_FLUXO = COLUNAS_EDITAVEIS.filter((c) => c !== 'auto_close_since')
 function schemaAntigo() {
   if (!OLD_REF) return null
   try {
@@ -432,9 +435,9 @@ await cenario('Planos e situação (banco novo + arquivo da etapa 2)', async () 
   // Colunas de clinics.
   await db.query(`UPDATE clinics SET status = 'ativa', trial_ends_at = NULL WHERE id = $1`, [cl])
   confere('lista de colunas editáveis lida do código', COLUNAS_EDITAVEIS.length >= 5, COLUNAS_EDITAVEIS)
-  const priv = (await db.query(`SELECT column_name FROM information_schema.column_privileges WHERE table_name = 'clinics' AND grantee = 'authenticated' AND privilege_type = 'UPDATE' ORDER BY 1`)).rows.map((r) => r.column_name)
-  confere('authenticated tem UPDATE exatamente nas colunas editáveis', JSON.stringify(priv) === JSON.stringify([...COLUNAS_EDITAVEIS].sort()), priv)
-  for (const col of COLUNAS_EDITAVEIS) {
+  const priv = (await db.query(`SELECT column_name FROM information_schema.column_privileges WHERE table_name = 'clinics' AND grantee = 'authenticated' AND privilege_type = 'UPDATE' ORDER BY 1`)).rows.map((r) => r.column_name).filter((c) => c !== 'auto_close_since')
+  confere('authenticated tem UPDATE exatamente nas colunas editáveis', JSON.stringify(priv) === JSON.stringify([...COLUNAS_SEM_FLUXO].sort()), priv)
+  for (const col of COLUNAS_SEM_FLUXO) {
     const r = await como(db, dono, () => db.query(`UPDATE clinics SET ${col} = ${col} WHERE id = $1`, [cl])).catch((e) => ({ erro: e.message }))
     confere(`Dono altera clinics.${col}`, r.affectedRows === 1, r)
   }
@@ -632,8 +635,8 @@ await cenario('Banco antigo (OLD_REF) + cargos + planos 2x: clínicas existentes
     JSON.stringify(fund.modules) === JSON.stringify(OPCIONAIS), fund)
   const cls = (await db.query('SELECT id, status, plan_id, trial_ends_at FROM clinics ORDER BY id')).rows
   confere('clínicas existentes: ativa + Fundadora', cls.length === 2 && cls.every((c) => c.status === 'ativa' && c.plan_id === fund.id && c.trial_ends_at === null), cls)
-  const priv = (await db.query(`SELECT column_name FROM information_schema.column_privileges WHERE table_name = 'clinics' AND grantee = 'authenticated' AND privilege_type = 'UPDATE' ORDER BY 1`)).rows.map((r) => r.column_name)
-  confere('migração: authenticated tem UPDATE só nas colunas editáveis', JSON.stringify(priv) === JSON.stringify([...COLUNAS_EDITAVEIS].sort()), priv)
+  const priv = (await db.query(`SELECT column_name FROM information_schema.column_privileges WHERE table_name = 'clinics' AND grantee = 'authenticated' AND privilege_type = 'UPDATE' ORDER BY 1`)).rows.map((r) => r.column_name).filter((c) => c !== 'auto_close_since')
+  confere('migração: authenticated tem UPDATE só nas colunas editáveis', JSON.stringify(priv) === JSON.stringify([...COLUNAS_SEM_FLUXO].sort()), priv)
   const donoA = await valor(db, `SELECT id FROM auth.users WHERE email = 'a.planos@exemplo.test'`)
   await como(db, donoA, () => esperaErro('migração: Dono não altera clinics.status', db.query(`UPDATE clinics SET status = 'ativa'`), 'permission denied'))
   confere('migração: Dono altera clinics.phone', (await como(db, donoA, () => db.query(`UPDATE clinics SET phone = '1'`))).affectedRows === 1)
@@ -778,8 +781,8 @@ async function verificarCadastro(db) {
     await como(db, dona, () => esperaErro(`Dono não altera clinics.${col}`, db.query(`UPDATE clinics SET ${col} = ${col} WHERE id = $1`, [cl]), 'permission denied'))
   }
   confere('Dono segue alterando clinics.phone', (await como(db, dona, () => db.query(`UPDATE clinics SET phone = '1' WHERE id = $1`, [cl]))).affectedRows === 1)
-  const priv = (await db.query(`SELECT column_name FROM information_schema.column_privileges WHERE table_name = 'clinics' AND grantee = 'authenticated' AND privilege_type = 'UPDATE' ORDER BY 1`)).rows.map((r) => r.column_name)
-  confere('authenticated tem UPDATE exatamente nas colunas editáveis', JSON.stringify(priv) === JSON.stringify([...COLUNAS_EDITAVEIS].sort()), priv)
+  const priv = (await db.query(`SELECT column_name FROM information_schema.column_privileges WHERE table_name = 'clinics' AND grantee = 'authenticated' AND privilege_type = 'UPDATE' ORDER BY 1`)).rows.map((r) => r.column_name).filter((c) => c !== 'auto_close_since')
+  confere('authenticated tem UPDATE exatamente nas colunas editáveis', JSON.stringify(priv) === JSON.stringify([...COLUNAS_SEM_FLUXO].sort()), priv)
 
   // Tabelas da cobrança: só o servidor.
   for (const t of TABELAS_COBRANCA) {
@@ -845,6 +848,27 @@ await cenario('RLS: banco novo (schema.sql atual)', async () => {
   const db = await novoBanco(SCHEMA_NOVO)
   await rodar(db, PLANOS)
   await verificarRls(db, 'novo', H)
+})
+
+await cenario('Fechar o dia: depois da etapa 2, o arquivo da entrega (2x) devolve ao Dono o UPDATE de auto_close_since', async () => {
+  const db = await novoBanco(SCHEMA_NOVO)
+  await rodar(db, PLANOS)
+  const dono = await novoLogin(db, 'dona.fluxo@exemplo.test', { name: 'Dona Fluxo', clinic_name: 'Clínica Fluxo' })
+  const cl = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [dono])
+  const altera = (v) => como(db, dono, () => db.query(`UPDATE clinics SET auto_close_since = ${v} WHERE id = $1`, [cl])).catch((e) => ({ erro: e.message }))
+  const antes = await altera('now()')
+  confere('só com a etapa 2: Dono não altera auto_close_since', antes.erro !== undefined || antes.affectedRows === 0, antes)
+  await rodar(db, FLUXO)
+  await rodar(db, FLUXO)
+  const liga = await altera('now()')
+  confere('com o arquivo da entrega 2x: Dono liga o fechamento', liga.affectedRows === 1, liga)
+  const desliga = await altera('NULL')
+  confere('com o arquivo da entrega 2x: Dono desliga o fechamento', desliga.affectedRows === 1, desliga)
+  await altera(`'2000-01-01'`)
+  confere('data passada ao ligar: servidor carimba agora', await valor(db, `SELECT auto_close_since > now() - interval '1 minute' FROM clinics WHERE id = $1`, [cl]) === true)
+  await db.query(`UPDATE clinics SET messaging_config = '{"timezone":"Lugar/Nenhum"}'::jsonb WHERE id = $1`, [cl])
+  const exec = await db.query('SELECT public.fechar_dia_atendimentos()').then(() => 'ok').catch((e) => e.message)
+  confere('fuso inválido não derruba o fechamento', exec === 'ok', exec)
 })
 
 await cenario('RLS: banco novo (schema.sql atual, Donos pelo cadastro da etapa 3)', async () => {
