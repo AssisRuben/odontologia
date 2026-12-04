@@ -591,7 +591,13 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
 
         {/* ── Documentos ──────────────────────────────────────────────────── */}
         {aba === 'documentos' && clinicId && (
-          <TabDocumentos patientId={patient.id} clinicId={clinicId} />
+          <TabDocumentos
+            patientId={patient.id}
+            clinicId={clinicId}
+            paciente={{ id: patient.id, name: patient.name, cpf: patient.cpf ?? null, nascimento: patient.birthdate ?? null, sexo: patient.gender ? (GENDER_PT[patient.gender] || patient.gender) : null }}
+            consultas={appointments.map(a => ({ id: a.id, start_time: a.start_time, end_time: a.end_time, status: a.status, professional_id: a.professional_id }))}
+            professionals={professionals}
+          />
         )}
       </div>
 

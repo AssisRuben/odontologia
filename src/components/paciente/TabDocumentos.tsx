@@ -6,6 +6,7 @@ import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { createClient } from '@/lib/supabase/client'
 import { documentPath, signedUrls } from '@/lib/storage/documentos'
+import { SecaoDocumentosEmitidos } from './SecaoDocumentosEmitidos'
 
 interface Document {
   id: string
@@ -35,9 +36,14 @@ const CATEGORIES = [
   { value: 'outros', label: 'Outros' },
 ]
 
+type SecaoProps = React.ComponentProps<typeof SecaoDocumentosEmitidos>
+
 interface Props {
   patientId: string
   clinicId: string
+  paciente: SecaoProps['paciente']
+  consultas: SecaoProps['consultas']
+  professionals: SecaoProps['professionals']
 }
 
 function formatBytes(bytes: number) {
@@ -167,7 +173,7 @@ function CircularProgress({ pct, size = 36 }: { pct: number; size?: number }) {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export function TabDocumentos({ patientId, clinicId }: Props) {
+export function TabDocumentos({ patientId, clinicId, paciente, consultas, professionals }: Props) {
   const [docs, setDocs]               = useState<Document[]>([])
   const [loading, setLoading]         = useState(true)
   const [category, setCategory]       = useState('todos')
@@ -303,14 +309,22 @@ export function TabDocumentos({ patientId, clinicId }: Props) {
   const filtered = category === 'todos' ? docs : docs.filter(d => d.category === category)
   const pendingCount = pendingFiles.filter(p => p.status === 'pending').length
 
+  const secao = (
+    <SecaoDocumentosEmitidos paciente={paciente} clinicId={clinicId} consultas={consultas} professionals={professionals} />
+  )
+
   if (loading) return (
-    <div className="flex justify-center py-16">
-      <div className="w-7 h-7 border-2 border-petroleo border-t-transparent rounded-full animate-spin" />
+    <div>
+      {secao}
+      <div className="flex justify-center py-16">
+        <div className="w-7 h-7 border-2 border-petroleo border-t-transparent rounded-full animate-spin" />
+      </div>
     </div>
   )
 
   return (
     <div>
+      {secao}
       {/* Toolbar */}
       <div className="flex items-center gap-2 mb-4 flex-wrap">
         <div className="flex gap-1 bg-white border border-linha rounded-lg p-1 flex-wrap">
