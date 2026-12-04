@@ -110,6 +110,42 @@ describe('criarEscuta', () => {
     expect(estados.some(([e]) => e === 'falhou')).toBe(false)
   })
 
+  it('rede instável: sessões longas que terminam em erro de rede contam e falham com a mensagem', () => {
+    const { escuta, estados, rec } = montar()
+    escuta.iniciar()
+    const r = rec()
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(8000)
+      r.onerror?.({ error: 'network' })
+      r.onend?.()
+      passo()
+    }
+    expect(estados.at(-1)?.[0]).toBe('ouvindo')
+    vi.advanceTimersByTime(8000)
+    r.onerror?.({ error: 'network' })
+    r.onend?.()
+    passo()
+    expect(estados.at(-1)?.[0]).toBe('falhou')
+    expect(estados.at(-1)?.[1]).not.toBe('A escuta parou.')
+    expect(r.starts).toBe(6)
+  })
+
+  it('um erro de rede isolado entre sessões normais não acumula', () => {
+    const { escuta, estados, rec } = montar(2)
+    escuta.iniciar()
+    const r = rec()
+    for (let i = 0; i < 10; i++) {
+      vi.advanceTimersByTime(8000)
+      r.onerror?.({ error: 'network' })
+      r.onend?.()
+      passo()
+      vi.advanceTimersByTime(8000)
+      r.onend?.()
+      passo()
+    }
+    expect(estados.some(([e]) => e === 'falhou')).toBe(false)
+  })
+
   it('no-speech em sessão curta não conta', () => {
     const { escuta, estados, rec } = montar()
     escuta.iniciar()

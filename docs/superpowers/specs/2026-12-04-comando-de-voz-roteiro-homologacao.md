@@ -66,6 +66,8 @@ O arquivo de SQL é `supabase/2026-12-03-comando-de-voz.sql`. "Colar no SQL Edit
 ## 7. Falhas e outros cuidados
 
 - [ ] Com a rede desligada (DevTools › Network › Offline), dizer um comando: em até 20 s aparece "Não foi possível agora. Tente de novo." e o indicador volta a "ouvindo".
+- [ ] Deixar a rede desligada por 1 minuto com o Ok Dental ligado: o indicador deve sair de "ouvindo" e mostrar que a escuta parou, em vez de ficar "ouvindo" para sempre. Religar a rede e clicar no indicador: volta a "ouvindo".
+- [ ] Com o Ok Dental ouvindo, desligar a rede, trocar de aba e voltar: o Ok Dental continua ligado.
 - [ ] Desligar o recurso em Configurações › IA, voltar para a aba onde o Ok Dental estava ouvindo e clicar nela: o indicador some.
 - [ ] Depois de recarregar a página, sem clicar em nada, dizer "Ok Dental": confirmar que o bip toca. Se não tocar, anotar: o painel visual continua funcionando.
 - [ ] Imprimir uma página (Ctrl+P): o indicador e o painel não aparecem.
