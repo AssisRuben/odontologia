@@ -27,7 +27,7 @@ import { aConfirmarHoje, aguardandoHoje, emAtendimentoHoje, naSaidaHoje } from '
 import { acaoDoParametroFinalizar, corEspera, dataDoRetorno, minutosDesde, patchAoFinalizar, patchDaAcao, patchDesfazer, proximoPassoAoFinalizar, textoHa, type AcaoFluxo } from '@/lib/agenda/fluxo'
 import { formatHora, todayYmd } from '@/lib/messaging/time'
 import { carregarEtiquetas } from '@/lib/agenda/etiquetas-dados'
-import type { Etiqueta } from '@/lib/agenda/etiquetas'
+import { etiquetasDaConsulta, type Etiqueta } from '@/lib/agenda/etiquetas'
 import { aplicarCarga, ESTADO_AGENDA_INICIAL, type EstadoAgenda } from '@/lib/agenda/estado-agenda'
 import type { Appointment, Professional, Patient, InsurancePlan } from '@/types'
 import { cn } from '@/lib/utils'
@@ -156,6 +156,8 @@ function AgendaConteudo() {
   const [etiquetas, setEtiquetas] = useState<Etiqueta[]>([])
   const etiquetaCriada = (nova: Etiqueta) =>
     setEtiquetas((es) => (es.some((e) => e.id === nova.id) ? es : [...es, nova].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))))
+  // Estável entre renders: o calendário não deve receber props novas à toa (a rolagem voltaria ao início).
+  const etiquetasPorId = useMemo(() => new Map(etiquetas.map((e) => [e.id, e])), [etiquetas])
   const [selectedProfessional, setSelectedProfessional] = useState<Professional | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [modalDate, setModalDate] = useState<Date | undefined>()
@@ -808,6 +810,7 @@ function AgendaConteudo() {
               onDateClick={(date, hour) => { if (editarAgenda) abrirNovaConsulta({ date, hour }) }}
               onEventClick={openPopover}
               podeMarcar={editarAgenda}
+              etiquetasPorId={etiquetasPorId}
             />
           </div>
         </div>
@@ -892,6 +895,7 @@ function AgendaConteudo() {
           onSaida={(apt) => setSaida({ apt, retorno: null })}
           whatsapp={indicators.get(popover.apt.id)}
           pagamento={pagamentos.get(popover.apt.id)}
+          etiquetas={etiquetasDaConsulta(popover.apt, etiquetasPorId)}
         />
       )}
 

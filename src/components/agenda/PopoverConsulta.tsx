@@ -15,6 +15,8 @@ import type { Appointment, AppointmentStatus } from '@/types'
 import { createClient } from '@/lib/supabase/client'
 import type { WhatsAppIndicator } from './useWhatsAppStatus'
 import { usePode } from '@/lib/acesso/tela'
+import type { Etiqueta } from '@/lib/agenda/etiquetas'
+import { ChipsEtiquetas } from './MarcasEtiquetas'
 
 interface PopoverConsultaProps {
   appointment: Appointment
@@ -32,6 +34,8 @@ interface PopoverConsultaProps {
   whatsapp?: WhatsAppIndicator
   /** Marca de pagamento (só chega para quem vê o Financeiro). */
   pagamento?: 'pago' | 'a_receber'
+  /** Etiquetas da consulta já resolvidas (em ordem alfabética). */
+  etiquetas: Etiqueta[]
 }
 
 const ROTULO_ACAO: Record<AcaoFluxo, string> = {
@@ -50,7 +54,7 @@ const ICONE_ACAO: Record<AcaoFluxo, React.ReactNode> = {
   saida: <LogOut className="w-3.5 h-3.5" />,
 }
 
-export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit, onAddEvolucao, onStatusChanged, onIniciar, onFinalizar, onSaida, whatsapp, pagamento }: PopoverConsultaProps) {
+export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit, onAddEvolucao, onStatusChanged, onIniciar, onFinalizar, onSaida, whatsapp, pagamento, etiquetas }: PopoverConsultaProps) {
   const popRef = useRef<HTMLDivElement>(null)
   const [situacao, setSituacao] = useState<ValorSituacao>(valorDaSituacao(apt.status, apt.cancelled_by))
   const status: AppointmentStatus = lerSituacao(situacao).status
@@ -244,6 +248,12 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
             <p className="text-xs text-tinta-3 italic border-t border-porcelana pt-2 mt-2">
               {apt.notes}
             </p>
+          )}
+
+          {etiquetas.length > 0 && (
+            <div className="pt-1">
+              <ChipsEtiquetas etiquetas={etiquetas} />
+            </div>
           )}
         </div>
 

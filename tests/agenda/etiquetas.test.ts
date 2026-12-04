@@ -13,6 +13,8 @@ import {
   filtrarPorEtiqueta,
   filtroValido,
   marcasDoBloco,
+  reservaDasMarcas,
+  rotuloEtiquetas,
   validarNomeEtiqueta,
   type Etiqueta,
 } from '@/lib/agenda/etiquetas'
@@ -164,5 +166,59 @@ describe('alternarPreservando', () => {
     const r = alternarPreservando([...valor, 'k9'], todos, 'novo')
     expect(r.erro).toMatch(/até 10/)
     expect(r.ids).toEqual([...valor, 'k9'])
+  })
+})
+
+describe('reservaDasMarcas', () => {
+  it('sem etiquetas não reserva nada', () => {
+    expect(reservaDasMarcas(0, 0)).toBe(0)
+  })
+
+  it('cresce com o número de marquinhas', () => {
+    const um = reservaDasMarcas(1, 0)
+    const dois = reservaDasMarcas(2, 0)
+    const tres = reservaDasMarcas(3, 0)
+    expect(um).toBeGreaterThan(0)
+    expect(dois - um).toBe(6) // 4 px da marquinha + 2 px de espaço
+    expect(tres - dois).toBe(6)
+  })
+
+  it('"+N" reserva mais, conforme os dígitos', () => {
+    const tres = reservaDasMarcas(3, 0)
+    const mais1 = reservaDasMarcas(3, 1)
+    const mais7 = reservaDasMarcas(3, 7)
+    expect(mais1).toBeGreaterThan(tres)
+    expect(mais7).toBe(mais1) // ainda um dígito ("+7")
+    expect(reservaDasMarcas(3, 10)).toBeGreaterThan(mais1) // "+10"
+  })
+
+  it('cobre a área ocupada: margem direita, marquinhas e "+N"', () => {
+    // 7 (margem) + 3×4 + 2×2 (marquinhas) + 3 + 2×6 ("+1") + 3 (folga) = 41
+    expect(reservaDasMarcas(3, 1)).toBe(41)
+  })
+})
+
+describe('rotuloEtiquetas', () => {
+  it('lista os nomes depois de "Etiquetas:"', () => {
+    expect(rotuloEtiquetas([et('1', 'Cirurgia'), et('2', 'Ligar')])).toBe('Etiquetas: Cirurgia, Ligar')
+  })
+
+  it('vazio quando não há etiquetas', () => {
+    expect(rotuloEtiquetas([])).toBe('')
+  })
+})
+
+describe('PALETA_ETIQUETAS: contraste', () => {
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+
+  it.each(CORES_ETIQUETA)('%s tem pelo menos 3:1 contra o contorno branco', (cor) => {
+    const contraste = 1.05 / (lum(PALETA_ETIQUETAS[cor].hex) + 0.05)
+    expect(contraste).toBeGreaterThanOrEqual(3)
   })
 })

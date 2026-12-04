@@ -10,15 +10,20 @@ export interface Etiqueta {
   color: CorEtiqueta
 }
 
+/**
+ * Escolhidas para se distinguirem entre si (CIEDE2000 >= 21 entre qualquer par) e sobre os 7 fundos
+ * de situação: todas têm pelo menos 3:1 contra o contorno branco da marquinha. Tons saturados de
+ * propósito (monitores fracos misturam cores claras).
+ */
 export const PALETA_ETIQUETAS: Record<CorEtiqueta, { hex: string; nome: string }> = {
-  vermelho: { hex: '#D92D20', nome: 'Vermelho' },
-  laranja: { hex: '#F97316', nome: 'Laranja' },
-  ouro: { hex: '#EAB308', nome: 'Amarelo-ouro' },
-  verde: { hex: '#16A34A', nome: 'Verde' },
-  azul: { hex: '#2563EB', nome: 'Azul' },
-  roxo: { hex: '#7C3AED', nome: 'Roxo' },
-  rosa: { hex: '#EC4899', nome: 'Rosa' },
-  grafite: { hex: '#475569', nome: 'Grafite' },
+  vermelho: { hex: '#C4161C', nome: 'Vermelho' },
+  laranja: { hex: '#E66A00', nome: 'Laranja' },
+  ouro: { hex: '#946C00', nome: 'Amarelo-ouro' },
+  verde: { hex: '#15803D', nome: 'Verde' },
+  azul: { hex: '#0B63CE', nome: 'Azul' },
+  roxo: { hex: '#8B2FD9', nome: 'Roxo' },
+  rosa: { hex: '#D61F7A', nome: 'Rosa' },
+  grafite: { hex: '#2B2F33', nome: 'Grafite' },
 }
 
 export const CORES_ETIQUETA: CorEtiqueta[] = ['vermelho', 'laranja', 'ouro', 'verde', 'azul', 'roxo', 'rosa', 'grafite']
@@ -50,6 +55,23 @@ export function etiquetasDaConsulta(apt: Pick<Appointment, 'tag_ids'>, porId: Ma
 /** Até 3 marquinhas no bloco da agenda; o resto vira "+N". */
 export function marcasDoBloco(lista: Etiqueta[]): { visiveis: Etiqueta[]; resto: number } {
   return { visiveis: lista.slice(0, 3), resto: Math.max(0, lista.length - 3) }
+}
+
+/** Texto das etiquetas para leitores de tela e para a dica do bloco ("Etiquetas: A, B"). */
+export function rotuloEtiquetas(lista: Pick<Etiqueta, 'name'>[]): string {
+  return lista.length ? `Etiquetas: ${lista.map((e) => e.name).join(', ')}` : ''
+}
+
+/**
+ * Espaço (px) a reservar à direita do nome para ele não passar por baixo das marquinhas:
+ * margem de 7 px, marquinhas de 4 px com 2 px entre elas, "+N" (3 px antes, ~6 px por caractere
+ * em 10 px) e 3 px de folga. Acompanha o CSS de `.ev-marcas` em globals.css.
+ */
+export function reservaDasMarcas(visiveis: number, resto: number): number {
+  if (visiveis <= 0) return 0
+  const marcas = visiveis * 4 + (visiveis - 1) * 2
+  const mais = resto > 0 ? 3 + `+${resto}`.length * 6 : 0
+  return 7 + marcas + mais + 3
 }
 
 /** Filtro de uma etiqueta; `null` mantém tudo. */

@@ -206,6 +206,33 @@ body {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+/* etiquetas: até 3 marquinhas no canto superior direito, depois "+N".
+   O nome reserva o espaço delas (--marcas-reserva, de reservaDasMarcas em lib/agenda/etiquetas.ts). */
+.fc-dental .ev-com-marcas .ev-nome {
+  padding-right: var(--marcas-reserva, 0px);
+}
+.fc-dental .ev-marcas {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.fc-dental .ev-marca {
+  width: 4px;
+  height: 12px;
+  border-radius: 1px;
+  box-shadow: 0 0 0 1.5px #fff;
+}
+.fc-dental .ev-marcas-mais {
+  margin-left: 1px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .fc-dental .ev-hora {
   display: flex;
   align-items: center;

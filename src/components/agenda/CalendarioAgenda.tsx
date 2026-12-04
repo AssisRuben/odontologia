@@ -14,6 +14,8 @@ import { APPOINTMENT_STATUS_SOFT } from '@/types'
 import { nomeExibicao } from '@/lib/agenda/nome'
 import { faixaAgenda } from '@/lib/agenda/faixa'
 import { quartoNaLinha, recortarFaixa } from '@/lib/agenda/quartos'
+import { etiquetasDaConsulta, marcasDoBloco, reservaDasMarcas, rotuloEtiquetas, type Etiqueta } from '@/lib/agenda/etiquetas'
+import { MarcasBloco } from './MarcasEtiquetas'
 import type { WhatsAppIndicator } from './useWhatsAppStatus'
 
 interface CalendarioAgendaProps {
@@ -27,6 +29,8 @@ interface CalendarioAgendaProps {
   onEventClick: (appointment: Appointment, rect: DOMRect) => void
   /** Mostra o retângulo de 15 min ao passar o mouse (só para quem pode marcar consultas). */
   podeMarcar: boolean
+  /** Etiquetas da clínica por id (estável: montado com useMemo na página). */
+  etiquetasPorId: Map<string, Etiqueta>
 }
 
 // Fora do componente de propósito: uma lista nova a cada render faz o FullCalendar
@@ -44,6 +48,7 @@ export function CalendarioAgenda({
   onDateClick,
   onEventClick,
   podeMarcar,
+  etiquetasPorId,
 }: CalendarioAgendaProps) {
   const calendarRef = useRef<FullCalendar>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -224,20 +229,31 @@ export function CalendarioAgenda({
           const pagamento = pagamentos?.get(apt.id)
 
           const plano = apt.patient?.insurance_plan?.name
+          const etiquetas = etiquetasDaConsulta(apt, etiquetasPorId)
+          const { visiveis, resto } = marcasDoBloco(etiquetas)
+          const rotulo = rotuloEtiquetas(etiquetas)
+          const estilo: React.CSSProperties & { '--marcas-reserva'?: string } = {
+            position: 'relative',
+            padding: compact ? '3px 6px 3px 7px' : '5px 8px',
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'flex-start',
+            gap: compact ? 0 : 2,
+            overflow: 'hidden',
+          }
+          // Com etiquetas, o nome reserva à direita o espaço das marquinhas (ver .ev-com-marcas).
+          if (etiquetas.length) estilo['--marcas-reserva'] = `${reservaDasMarcas(visiveis.length, resto)}px`
 
           return (
             <div
-              title={[eventInfo.event.title, `${eventInfo.timeText}${plano ? `, ${plano}` : ''}`].join('\n')}
-              style={{
-                padding: compact ? '3px 6px 3px 7px' : '5px 8px',
-                height: '100%',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'flex-start',
-                gap: compact ? 0 : 2,
-                overflow: 'hidden',
-              }}
+              title={[eventInfo.event.title, `${eventInfo.timeText}${plano ? `, ${plano}` : ''}`, rotulo].filter(Boolean).join('\n')}
+              className={etiquetas.length ? 'ev-com-marcas' : undefined}
+              style={estilo}
             >
+              {/* etiquetas: marquinhas no canto superior direito */}
+              <MarcasBloco etiquetas={etiquetas} />
+
               {/* nome do paciente, em até duas linhas */}
               <div className="ev-nome" style={{ fontSize: 12, fontWeight: 600, lineHeight: 1.17 }}>
                 {indicator && (
