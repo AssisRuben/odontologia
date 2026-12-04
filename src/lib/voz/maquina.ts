@@ -115,6 +115,8 @@ export function reduzir(estado: EstadoVoz, evento: EventoVoz, ctx: ContextoVoz):
     case 'concluido':
       return estado.fase === 'executando' ? ir(OCIOSO, [aviso(evento.mensagem), { tipo: 'bip' }]) : fica
     case 'falhou':
+      // Busca que falhou (rede, prazo) também fecha: nenhuma fase de espera fica presa.
+      if (estado.fase === 'buscandoPaciente' || estado.fase === 'buscandoHorarios') return ir(OCIOSO, [aviso(evento.mensagem)])
       if (estado.fase !== 'executando') return fica
       if (evento.reofertar && estado.retorno) {
         const { paciente, dentista, intencao } = estado.retorno

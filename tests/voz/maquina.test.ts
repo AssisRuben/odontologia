@@ -290,6 +290,14 @@ describe('retorno', () => {
     expect(reduzir({ fase: 'executando' }, { tipo: 'falhou', mensagem: 'Erro', reofertar: true }, ctx))
       .toEqual({ estado: OCIOSO, efeitos: [{ tipo: 'aviso', texto: 'Erro' }] })
   })
+  it('falhou fecha as buscas pendentes (paciente e horários) com aviso', () => {
+    const bp: EstadoVoz = { fase: 'buscandoPaciente', intencao: { tipo: 'abrir' }, nome: 'Maria' }
+    const bh: EstadoVoz = { fase: 'buscandoHorarios', paciente: maria, dentista: ana, intencao: retorno() }
+    for (const e of [bp, bh]) {
+      expect(reduzir(e, { tipo: 'falhou', mensagem: 'Erro', reofertar: true }, ctx))
+        .toEqual({ estado: OCIOSO, efeitos: [{ tipo: 'aviso', texto: 'Erro' }] })
+    }
+  })
   it('dentista falado casa sem acento e por "contém"', () => {
     const r = reduzir(I, interpretado(cmd('agendar_retorno', { paciente: null, dentista: 'doutora carla', dataAlvo: '2027-07-01' })),
       { ...ctx, pacienteNaTela: joao, dentistas: [ana, carla], dentistaDoUsuario: ana })
