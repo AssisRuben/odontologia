@@ -1235,5 +1235,38 @@ await cenario('Excluir paciente no banco sem cargos (produção hoje) e depois d
   confere('depois das etapas: Dono migrado exclui paciente vazio', r4?.ok === true && !(await existe(vazio2)), r4)
 }, { precisaAntigo: true })
 
+await cenario('Etiquetas no banco da produção (antigo + cargos, planos, cadastro, fluxo e exclusão; arquivo 2x)', async () => {
+  const db = await novoBanco(SCHEMA_ANTIGO)
+  const a = await novoLogin(db, 'etq-prod-a@exemplo.test', { clinic_name: 'Clínica A' })
+  const b = await novoLogin(db, 'etq-prod-b@exemplo.test', { clinic_name: 'Clínica B' })
+  const clA = await valor(db, 'SELECT clinic_id FROM professionals WHERE user_id = $1', [a])
+  const clB = await valor(db, 'SELECT clinic_id FROM professionals WHERE user_id = $1', [b])
+  const prof = await valor(db, 'SELECT id FROM professionals WHERE user_id = $1', [a])
+  const pac = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Paciente Antigo') RETURNING id`, [clA])
+  const apt = await valor(db, `INSERT INTO appointments (clinic_id, patient_id, professional_id, start_time, end_time)
+    VALUES ($1, $2, $3, now() + interval '1 day', now() + interval '1 day 1 hour') RETURNING id`, [clA, pac, prof])
+
+  for (const sql of [MIGRACAO, PLANOS, CADASTRO, FLUXO, EXCLUIR, ETIQUETAS]) await rodar(db, sql)
+  confere('consulta que já existia fica com tag_ids vazio', (await valor(db, 'SELECT tag_ids::text FROM appointments WHERE id = $1', [apt])) === '{}')
+  await rodar(db, ETIQUETAS)
+
+  for (const [nome, cl] of [['A', clA], ['B', clB]]) {
+    const r = await um(db, `SELECT count(*)::int AS n, count(DISTINCT lower(name))::int AS nomes,
+      string_agg(name, ',' ORDER BY name) AS lista FROM appointment_tags WHERE clinic_id = $1`, [cl])
+    confere(`clínica ${nome} que já existia tem as 7 padrões, uma vez cada, depois de rodar 2x`,
+      r.n === 7 && r.nomes === 7 && r.lista === 'Cirurgia,Encaixe,Ligar,Primeira consulta,Prótese,Retorno,Urgência', r)
+  }
+
+  const recep = await convidar(db, 'etq-prod-recep@exemplo.test')
+  await db.query(`INSERT INTO clinic_users (clinic_id, user_id, role_id, name, active)
+    SELECT $1, $2, id, 'Recepcionista', true FROM clinic_roles WHERE clinic_id = $1 AND name = 'Recepcionista'`, [clA, recep])
+  const retorno = await valor(db, `SELECT id FROM appointment_tags WHERE clinic_id = $1 AND name = 'Retorno'`, [clA])
+  const vistas = await como(db, recep, () => valor(db, 'SELECT count(*)::int FROM appointment_tags'))
+  const r = await como(db, recep, () => db.query('UPDATE appointments SET tag_ids = $2::uuid[] WHERE id = $1', [apt, [retorno]]))
+  confere('Recepcionista vê as etiquetas da clínica e marca a consulta antiga',
+    vistas === 7 && r.affectedRows === 1 && (await valor(db, 'SELECT tag_ids::text FROM appointments WHERE id = $1', [apt])) === `{${retorno}}`,
+    { vistas, linhas: r.affectedRows })
+}, { precisaAntigo: true })
+
 console.log(`\n${ok} ok, ${falhas} falha(s)${SCHEMA_ANTIGO === null ? ' (cenários do banco antigo pulados)' : ''}`)
 process.exit(falhas ? 1 : 0)
