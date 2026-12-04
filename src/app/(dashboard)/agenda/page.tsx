@@ -388,7 +388,7 @@ function AgendaConteudo() {
   // Sem tempo real: ao voltar para a aba (depois de 30 s ou mais fora), atualiza só as consultas e as marcas
   // de pagamento, sem remontar a agenda (a rolagem fica) e sem baixar os cadastros de novo.
   const janelaRef = useRef(janela)
-  janelaRef.current = janela
+  useEffect(() => { janelaRef.current = janela }, [janela])
   useEffect(() => {
     if (!clinicId) return
     let saiuEm: number | null = null

@@ -9,6 +9,8 @@ export interface Clinic {
   whatsapp_key?: string
   whatsapp_phone?: string
   budget_validity_days?: number
+  /** Quando o fechamento automático do dia foi ligado (null/ausente = desligado). */
+  auto_close_since?: string | null
   created_at: string
 }
 

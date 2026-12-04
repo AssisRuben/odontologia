@@ -5598,12 +5598,15 @@ CREATE TRIGGER professionals_limite
   BEFORE INSERT ON professionals
   FOR EACH ROW EXECUTE FUNCTION public.professionals_limite();
 
+-- Nulo = opção desligada; preenchido = desde quando a clínica ligou o fechamento.
+ALTER TABLE clinics ADD COLUMN IF NOT EXISTS auto_close_since TIMESTAMPTZ;
+
 -- ── Colunas de clinics que o usuário altera ─────────────────
 -- Só as que o app grava (COLUNAS_CLINICA_EDITAVEIS em src/lib/plataforma/clinica.ts;
 -- há um teste). Plano, situação e cobrança ficam só para o servidor.
 
 REVOKE UPDATE ON TABLE clinics FROM PUBLIC, anon, authenticated;
-GRANT UPDATE (name, cnpj, phone, address, budget_validity_days, messaging_config, card_rates) ON clinics TO authenticated;
+GRANT UPDATE (name, cnpj, phone, address, budget_validity_days, messaging_config, card_rates, auto_close_since) ON clinics TO authenticated;
 
 -- ── Plano Fundadora e clínicas que já existiam ──────────────
 -- Fundadora: não público, todos os módulos, preço 0, sem limite, sem teste.
@@ -5638,9 +5641,6 @@ ALTER TABLE appointments ADD COLUMN IF NOT EXISTS arrived_at TIMESTAMPTZ;
 ALTER TABLE appointments ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ;
 ALTER TABLE appointments ADD COLUMN IF NOT EXISTS finished_at TIMESTAMPTZ;
 ALTER TABLE appointments ADD COLUMN IF NOT EXISTS checked_out_at TIMESTAMPTZ;
-
--- Nulo = opção desligada; preenchido = desde quando a clínica ligou o fechamento.
-ALTER TABLE clinics ADD COLUMN IF NOT EXISTS auto_close_since TIMESTAMPTZ;
 
 -- ── Carimbo de chegada e início (só se ainda vazios) ────────
 CREATE OR REPLACE FUNCTION public.appointments_stamp_times()

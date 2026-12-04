@@ -63,7 +63,12 @@ describe.each(['2026-12-01-planos-admin.sql', 'schema.sql'])('%s planos e situa�
   it('GRANT UPDATE por coluna em clinics = COLUNAS_CLINICA_EDITAVEIS, sem colunas da etapa 2', () => {
     expect(sql).toContain('REVOKE UPDATE ON TABLE clinics FROM PUBLIC, anon, authenticated;')
     const grant = colunasGrant(sql)
-    expect([...grant].sort()).toEqual([...COLUNAS_CLINICA_EDITAVEIS].sort())
+    // Colunas liberadas depois da etapa 2 entram só no schema.sql e no SQL da própria entrega.
+    const depoisDaEtapa2 = ['auto_close_since']
+    const esperadas = file === 'schema.sql'
+      ? COLUNAS_CLINICA_EDITAVEIS
+      : COLUNAS_CLINICA_EDITAVEIS.filter((c) => !depoisDaEtapa2.includes(c))
+    expect([...grant].sort()).toEqual([...esperadas].sort())
     for (const c of COLUNAS_NOVAS) expect(grant).not.toContain(c)
     expect(sql.indexOf('REVOKE UPDATE ON TABLE clinics')).toBeLessThan(sql.indexOf('GRANT UPDATE ('))
   })

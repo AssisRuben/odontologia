@@ -19,6 +19,8 @@ ALTER TABLE appointments ADD COLUMN IF NOT EXISTS checked_out_at TIMESTAMPTZ;
 
 -- Nulo = opção desligada; preenchido = desde quando a clínica ligou o fechamento.
 ALTER TABLE clinics ADD COLUMN IF NOT EXISTS auto_close_since TIMESTAMPTZ;
+-- A tela de Configurações da clínica grava esta coluna (o GRANT por coluna é aditivo).
+GRANT UPDATE (auto_close_since) ON clinics TO authenticated;
 
 -- ── Carimbo de chegada e início (só se ainda vazios) ────────
 CREATE OR REPLACE FUNCTION public.appointments_stamp_times()
