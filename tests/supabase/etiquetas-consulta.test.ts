@@ -29,13 +29,13 @@ describe.each([ARQUIVO, 'schema.sql'])('%s: etiquetas da consulta', (file) => {
 
   it('funções idênticas no arquivo e no schema', () => {
     const outro = read(file === ARQUIVO ? 'schema.sql' : ARQUIVO)
-    for (const nome of ['normalizar_tag_ids', 'excluir_etiqueta', 'contar_uso_etiqueta', 'seed_appointment_tags', 'criar_clinica_cadastro']) {
+    for (const nome of ['normalizar_tag_ids', 'excluir_etiqueta', 'contar_uso_etiqueta', 'seed_appointment_tags', 'criar_clinica_cadastro', 'converter_etiquetas_codental']) {
       expect(funcao(sql, nome), nome).toBe(funcao(outro, nome))
     }
   })
 
   it('excluir e contar rodam como definer', () => {
-    for (const nome of ['excluir_etiqueta', 'contar_uso_etiqueta', 'seed_appointment_tags']) {
+    for (const nome of ['excluir_etiqueta', 'contar_uso_etiqueta', 'seed_appointment_tags', 'converter_etiquetas_codental']) {
       expect(funcao(sql, nome), nome).toContain('SECURITY DEFINER SET search_path = public')
     }
   })
@@ -57,5 +57,16 @@ describe.each([ARQUIVO, 'schema.sql'])('%s: etiquetas da consulta', (file) => {
 
   it('cadastro cria as padrões', () => {
     expect(funcao(sql, 'criar_clinica_cadastro')).toContain('PERFORM public.seed_appointment_tags(v_clinica)')
+  })
+
+  it('conversão do Codental: só service_role e não mexe em notes', () => {
+    const f = funcao(sql, 'converter_etiquetas_codental')
+    expect(f).toContain("p_sep TEXT DEFAULT ','")
+    expect(f).toContain('RETURNS JSONB')
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.converter_etiquetas_codental(UUID, DATE, TEXT) TO service_role;')
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.converter_etiquetas_codental(UUID, DATE, TEXT) FROM PUBLIC, anon, authenticated;')
+    expect(sql).not.toMatch(/converter_etiquetas_codental\([^)]*\) TO authenticated/)
+    expect(f).not.toMatch(/SET\s+notes/i)
+    expect(f).not.toMatch(/notes\s*=/i)
   })
 })

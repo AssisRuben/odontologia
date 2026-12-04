@@ -28,11 +28,14 @@ type Config = {
   falharEm?: RegExp
   comandoCommit?: string
   comissoes?: number
+  etiquetas?: unknown
 }
 
 const ERRO_PG = () => Object.assign(new Error(`valor duplicado ${NOME}`), {
   code: '23505', constraint: 'patients_pkey', detail: `Key (cpf)=(${CPF})`, where: `linha ${NOME}`,
 })
+
+const ETIQUETAS = { consultas: 1, etiquetas_criadas: 1, cortadas: [], sobras: [] }
 
 class ClienteFalso {
   chamadas: { sql: string; params: unknown[] }[] = []
@@ -43,6 +46,7 @@ class ClienteFalso {
     const c = this.cfg
     if (c.falharEm?.test(sql)) throw ERRO_PG()
     if (sql === 'COMMIT') return { command: c.comandoCommit ?? 'COMMIT', rows: [], rowCount: null }
+    if (/converter_etiquetas_codental/.test(sql)) return { rows: [{ etiquetas: c.etiquetas ?? ETIQUETAS }], rowCount: 1 }
     if (/^INSERT/.test(sql)) return { rows: [], rowCount: sql.split('),(').length }
     if (/^UPDATE message_settings/.test(sql)) return { rows: [], rowCount: 2 }
     if (/FROM budget_items/.test(sql)) return { rows: (c.itensBanco ?? []).filter((r) => (params[1] as string[]).includes(r.id)) }
@@ -235,6 +239,29 @@ describe('gravarPlano: transação', () => {
     expect(Math.max(...c.chamadas.map((x) => x.params.length))).toBeLessThan(65535)
     expect(c.chamadas.filter((x) => /^INSERT INTO evolutions/.test(x.sql)).length).toBeGreaterThan(1)
     expect(c.inseridas('evolutions')).toHaveLength(5000)
+  })
+
+  it('converte as etiquetas na mesma transação, depois das consultas e antes do COMMIT', async () => {
+    const c = new ClienteFalso()
+    const r = await gravarPlano(c, plano(), opts)
+    const i = c.indice(/converter_etiquetas_codental/)
+    const chamada = c.chamadas[i]
+    expect(i).toBeGreaterThan(c.indice(/^INSERT INTO appointments /))
+    expect(i).toBeGreaterThan(c.indice(/^INSERT INTO import_links /))
+    expect(i).toBeLessThan(c.sqls.indexOf('COMMIT'))
+    expect(chamada.sql).toContain("(now() AT TIME ZONE 'America/Sao_Paulo')::date")
+    expect(chamada.params).toEqual([CLINICA, ','])
+    expect(c.sqls[i - 1]).toBe('SAVEPOINT etiquetas')
+    expect(r.etiquetas).toEqual(ETIQUETAS)
+  })
+
+  it('erro na conversão das etiquetas não aborta a importação', async () => {
+    const c = new ClienteFalso({ falharEm: /converter_etiquetas_codental/ })
+    const r = await gravarPlano(c, plano(), opts)
+    expect(c.sqls).toContain('ROLLBACK TO SAVEPOINT etiquetas')
+    expect(c.sqls.at(-1)).toBe('COMMIT')
+    expect(r.etiquetas).toEqual({ erro: '23505' })
+    expect(JSON.stringify(r)).not.toContain(NOME)
   })
 
   it('insert com rowCount inesperado aborta', async () => {

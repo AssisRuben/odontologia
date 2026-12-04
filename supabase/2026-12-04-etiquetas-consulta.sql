@@ -6,6 +6,9 @@
 -- de 10), as funções excluir_etiqueta e contar_uso_etiqueta, as policies (sem DELETE
 -- direto: etiqueta só sai por excluir_etiqueta) e as 7 etiquetas padrão: nas clínicas que
 -- já existem e, pelo criar_clinica_cadastro atualizado, nas clínicas novas.
+-- Também cria converter_etiquetas_codental: transforma a linha "Etiquetas: …" que o
+-- importador do Codental grava nas observações em etiquetas de verdade (veja o README do
+-- importador, seção Etiquetas; rodar só com autorização do dono).
 -- Rode depois das etapas de cargos (2026-11-29, 2026-12-01, 2026-12-02).
 -- Idempotente: pode rodar mais de uma vez (não duplica as etiquetas padrão).
 -- Rode primeiro na homologação e depois na produção.
@@ -154,6 +157,110 @@ $fn$;
 -- Só o servidor (cadastro) chama; usuários logados não.
 REVOKE ALL ON FUNCTION public.seed_appointment_tags(UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.seed_appointment_tags(UUID) TO service_role;
+
+-- Conversão das etiquetas importadas do Codental. O importador grava as etiquetas como a
+-- linha "Etiquetas: A, B" nas observações (rotulo() em scripts/importar-codental/mapear.mjs);
+-- esta função as transforma em etiquetas de verdade, nas consultas da clínica criadas até o
+-- fim do dia p_ate (horário de São Paulo; o dia da importação).
+-- Separa por p_sep, tira espaços e pedaços vazios, corta o nome em 30 caracteres, reaproveita
+-- a etiqueta de mesmo nome (sem diferenciar maiúsculas, minúsculas e espaços) ou cria uma
+-- (cores: primeiro as que a clínica ainda não usa, depois a paleta em ordem) e junta aos
+-- tag_ids sem repetir. Acima de 10 fica com as 10 primeiras; a sobra não vira etiqueta e vai
+-- para o retorno. Não altera as observações. Idempotente: rodar de novo não muda nada.
+-- Retorno: {consultas (alteradas), etiquetas_criadas, cortadas:[nome original],
+--           sobras:[{consulta, etiquetas:[nomes]}]}.
+CREATE OR REPLACE FUNCTION public.converter_etiquetas_codental(p_clinic UUID, p_ate DATE, p_sep TEXT DEFAULT ',')
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public
+AS $fn$
+DECLARE
+  v_paleta    CONSTANT TEXT[] := ARRAY['vermelho','laranja','ouro','verde','azul','roxo','rosa','grafite'];
+  v_sep       TEXT := COALESCE(NULLIF(p_sep, ''), ',');
+  v_livres    TEXT[];
+  v_cor       TEXT;
+  v_criadas   INT := 0;
+  v_alteradas INT := 0;
+  v_cortadas  TEXT[] := '{}';
+  v_sobras    JSONB := '[]';
+  v_consulta  RECORD;
+  v_bruto     TEXT;
+  v_nome      TEXT;
+  v_tag       UUID;
+  v_ids       UUID[];
+  v_sobra     TEXT[];
+BEGIN
+  SELECT COALESCE(array_agg(p.cor ORDER BY p.ordem), '{}') INTO v_livres
+    FROM unnest(v_paleta) WITH ORDINALITY AS p(cor, ordem)
+   WHERE NOT EXISTS (SELECT 1 FROM appointment_tags t WHERE t.clinic_id = p_clinic AND t.color = p.cor);
+
+  FOR v_consulta IN
+    SELECT a.id, a.tag_ids, (regexp_match(a.notes, '^Etiquetas: (.+)$', 'n'))[1] AS linha
+      FROM appointments a
+     WHERE a.clinic_id = p_clinic
+       AND a.created_at < ((p_ate + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
+       AND a.notes ~ '(^|\n)Etiquetas: '
+     ORDER BY a.created_at, a.id
+     FOR UPDATE OF a
+  LOOP
+    v_ids := v_consulta.tag_ids;
+    v_sobra := '{}';
+    FOR v_bruto IN
+      SELECT btrim(s.parte, E' \t\r')
+        FROM unnest(string_to_array(v_consulta.linha, v_sep)) WITH ORDINALITY AS s(parte, ordem)
+       WHERE btrim(s.parte, E' \t\r') <> ''
+       ORDER BY s.ordem
+    LOOP
+      v_nome := v_bruto;
+      IF char_length(v_bruto) > 30 THEN
+        v_nome := btrim(left(v_bruto, 30));
+        IF NOT v_bruto = ANY(v_cortadas) THEN
+          v_cortadas := v_cortadas || v_bruto;
+        END IF;
+      END IF;
+
+      SELECT id INTO v_tag FROM appointment_tags
+       WHERE clinic_id = p_clinic AND lower(btrim(name)) = lower(btrim(v_nome));
+      CONTINUE WHEN v_tag = ANY(v_ids);
+      IF cardinality(v_ids) >= 10 THEN
+        v_sobra := v_sobra || v_nome;
+        CONTINUE;
+      END IF;
+
+      IF v_tag IS NULL THEN
+        v_cor := CASE WHEN v_criadas < cardinality(v_livres) THEN v_livres[v_criadas + 1]
+                      ELSE v_paleta[(v_criadas - cardinality(v_livres)) % 8 + 1] END;
+        INSERT INTO appointment_tags (clinic_id, name, color) VALUES (p_clinic, v_nome, v_cor)
+          ON CONFLICT DO NOTHING
+          RETURNING id INTO v_tag;
+        IF v_tag IS NULL THEN
+          -- Criada ao mesmo tempo em outra tela: usa a que ficou.
+          SELECT id INTO v_tag FROM appointment_tags
+           WHERE clinic_id = p_clinic AND lower(btrim(name)) = lower(btrim(v_nome));
+          CONTINUE WHEN v_tag IS NULL OR v_tag = ANY(v_ids);
+        ELSE
+          v_criadas := v_criadas + 1;
+        END IF;
+      END IF;
+      v_ids := v_ids || v_tag;
+    END LOOP;
+
+    IF v_ids IS DISTINCT FROM v_consulta.tag_ids THEN
+      UPDATE appointments SET tag_ids = v_ids WHERE id = v_consulta.id;
+      v_alteradas := v_alteradas + 1;
+    END IF;
+    IF cardinality(v_sobra) > 0 THEN
+      v_sobras := v_sobras || jsonb_build_array(jsonb_build_object('consulta', v_consulta.id, 'etiquetas', to_jsonb(v_sobra)));
+    END IF;
+  END LOOP;
+
+  RETURN jsonb_build_object('consultas', v_alteradas, 'etiquetas_criadas', v_criadas,
+                            'cortadas', to_jsonb(v_cortadas), 'sobras', v_sobras);
+END;
+$fn$;
+-- Só o dono roda (SQL Editor) ou o importador, com a service role; usuários logados não.
+REVOKE ALL ON FUNCTION public.converter_etiquetas_codental(UUID, DATE, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.converter_etiquetas_codental(UUID, DATE, TEXT) TO service_role;
 
 -- ── Policies ────────────────────────────────────────────────
 DROP POLICY IF EXISTS "appointment_tags_ler" ON appointment_tags;

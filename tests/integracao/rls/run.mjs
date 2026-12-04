@@ -1094,6 +1094,70 @@ await cenario('Etiquetas (banco novo + arquivo 2x)', async () => {
     como(db, donoA, () => db.query('SELECT public.seed_appointment_tags($1)', [clA])), 'permission denied')
 })
 
+await cenario('Conversão Codental (2x)', async () => {
+  const db = await novoBanco(SCHEMA_NOVO)
+  await rodar(db, ETIQUETAS)
+  const dono = await novoLoginEtapa3(db, 'conv-dono@exemplo.test', { name: 'Dona Conversão', clinic_name: 'Clínica Conversão' })
+  const cl = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [dono])
+  const prof = await valor(db, 'SELECT id FROM professionals WHERE clinic_id = $1 LIMIT 1', [cl])
+  const pac = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Paciente Importado') RETURNING id`, [cl])
+  const hoje = await valor(db, `SELECT ((now() AT TIME ZONE 'America/Sao_Paulo')::date)::text`)
+  const tagId = (nome) => valor(db, 'SELECT id FROM appointment_tags WHERE clinic_id = $1 AND name = $2', [cl, nome])
+  let minuto = 0
+  // Consultas criadas em ordem (minutos antes de agora); `depois` cria dois dias depois de p_ate.
+  const consulta = (notes, { depois = false, tags = [] } = {}) => valor(db, `INSERT INTO appointments
+      (clinic_id, patient_id, professional_id, start_time, end_time, notes, tag_ids, created_at)
+    VALUES ($1, $2, $3, now(), now() + interval '1 hour', $4, $5::uuid[],
+            CASE WHEN $6 THEN now() + interval '2 days' ELSE now() - make_interval(mins => $7) END) RETURNING id`,
+    [cl, pac, prof, notes, tags, depois, 100 - ++minuto])
+  const doze = Array.from({ length: 12 }, (_, i) => `N${String(i + 1).padStart(2, '0')}`)
+  const longo = 'Nome comprido '.repeat(3).slice(0, 40)
+  const retorno = await tagId('Retorno')
+  const c1 = await consulta('Obs\nEtiquetas: Cirurgia, Ligar', { tags: [retorno] })
+  const c2 = await consulta('Etiquetas: cirurgia')
+  const c3 = await consulta('Etiquetas: A,, B ,')
+  const c4 = await consulta('Etiquetas: ')
+  const c5 = await consulta(`Etiquetas: ${doze.join(', ')}`)
+  const c6 = await consulta(`Etiquetas: ${longo}`)
+  const c7 = await consulta('Etiquetas: Posterior', { depois: true })
+  const c8 = await consulta('Sem etiqueta nenhuma')
+
+  const notas = () => valor(db, `SELECT string_agg(coalesce(notes, '∅'), '|' ORDER BY id) FROM appointments WHERE clinic_id = $1`, [cl])
+  const tagsTodas = () => valor(db, `SELECT string_agg(id || ':' || tag_ids::text, '|' ORDER BY id) FROM appointments WHERE clinic_id = $1`, [cl])
+  const nomesDa = (id) => valor(db, `SELECT coalesce(string_agg(t.name, ',' ORDER BY u.o), '') FROM appointments a,
+    unnest(a.tag_ids) WITH ORDINALITY AS u(id, o) JOIN appointment_tags t ON t.id = u.id WHERE a.id = $1`, [id])
+  const converter = () => comPapel(db, 'service_role', () => valor(db, 'SELECT public.converter_etiquetas_codental($1, $2::date)', [cl, hoje]))
+  const notasAntes = await notas()
+
+  const r1 = await converter()
+  confere('1ª execução: consultas alteradas 5, etiquetas criadas 13', r1?.consultas === 5 && r1.etiquetas_criadas === 13, r1)
+  const cirurgias = await valor(db, `SELECT count(*)::int FROM appointment_tags WHERE clinic_id = $1 AND lower(btrim(name)) = 'cirurgia'`, [cl])
+  confere('"Cirurgia" padrão reaproveitada (sem nova "cirurgia"), junto das que já estavam',
+    cirurgias === 1 && await nomesDa(c1) === 'Retorno,Cirurgia,Ligar' && await nomesDa(c2) === 'Cirurgia', { cirurgias, c1: await nomesDa(c1) })
+  const corA = await valor(db, 'SELECT color FROM appointment_tags WHERE clinic_id = $1 AND name = $2', [cl, 'A'])
+  const corB = await valor(db, 'SELECT color FROM appointment_tags WHERE clinic_id = $1 AND name = $2', [cl, 'B'])
+  confere('"A,, B ," cria só A e B (cores: a livre, grafite, e depois a paleta do começo)',
+    await nomesDa(c3) === 'A,B' && corA === 'grafite' && corB === 'vermelho', { c3: await nomesDa(c3), corA, corB })
+  const vazias = await valor(db, `SELECT count(*)::int FROM appointment_tags WHERE clinic_id = $1 AND btrim(name) = ''`, [cl])
+  confere('linha "Etiquetas: " vazia ignorada', await nomesDa(c4) === '' && vazias === 0, vazias)
+  confere('nome de 40 caracteres cortado em 30 e listado em cortadas',
+    await nomesDa(c6) === longo.slice(0, 30).trim() && JSON.stringify(r1.cortadas) === JSON.stringify([longo]), { c6: await nomesDa(c6), cortadas: r1.cortadas })
+  confere('12 nomes → 10 em tag_ids, 2 em sobras (e a sobra não vira etiqueta)',
+    await nomesDa(c5) === doze.slice(0, 10).join(',') &&
+    JSON.stringify(r1.sobras) === JSON.stringify([{ consulta: c5, etiquetas: ['N11', 'N12'] }]) && !(await tagId('N11')), r1.sobras)
+  confere('consulta criada depois de p_ate fica intocada', await nomesDa(c7) === '' && !(await tagId('Posterior')))
+  confere('consulta sem a linha fica intocada', await nomesDa(c8) === '')
+  confere('notes idênticas antes e depois', await notas() === notasAntes)
+
+  const tagsAntes = await tagsTodas()
+  const r2 = await converter()
+  confere('2ª execução: mesmos tag_ids, etiquetas_criadas = 0, consultas = 0',
+    await tagsTodas() === tagsAntes && r2?.etiquetas_criadas === 0 && r2.consultas === 0 && await notas() === notasAntes, r2)
+
+  await esperaErro('authenticated não executa converter_etiquetas_codental',
+    como(db, dono, () => db.query('SELECT public.converter_etiquetas_codental($1, $2::date)', [cl, hoje])), 'permission denied')
+})
+
 await cenario('Excluir paciente no banco sem cargos (produção hoje) e depois das etapas de cargos', async () => {
   const db = await novoBanco(SCHEMA_ANTIGO)
   await rodar(db, EXCLUIR)

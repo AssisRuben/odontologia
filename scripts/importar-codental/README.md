@@ -218,3 +218,32 @@ Só grave em produção com **todos** confirmados:
 - [ ] Export final feito depois que a clínica parou de usar o Codental.
 - [ ] Simulação do export final revisada.
 - [ ] Critérios de aceite aprovados na homologação.
+
+## 11. Etiquetas
+
+O Codental exporta as etiquetas da consulta na coluna `Etiquetas`, separadas por vírgula. A importação guarda essa coluna nas observações da consulta, como a linha `Etiquetas: A, B`, e no fim da gravação, na mesma transação, chama `public.converter_etiquetas_codental`, que transforma essa linha em etiquetas de verdade:
+
+- Lê só as consultas da clínica criadas até o fim do dia informado (horário de São Paulo).
+- Reaproveita a etiqueta de mesmo nome (sem diferenciar maiúsculas, minúsculas e espaços) ou cria uma nova, com cor da paleta (editável depois em Configurações).
+- Nome com mais de 30 caracteres é cortado em 30. Acima de 10 etiquetas na consulta, ficam as 10 primeiras e o resto não vira etiqueta.
+- **Não altera as observações** e pode rodar mais de uma vez: a segunda execução não muda nada.
+- Exige o SQL `supabase/2026-12-04-etiquetas-consulta.sql` aplicado. Se a conversão falhar, a importação continua; o resumo mostra `Etiquetas: não convertidas (erro ...)` e a conversão é feita pela chamada manual abaixo.
+
+O resumo da gravação mostra a seção **Etiquetas** com as contagens. O retorno completo fica em `etiquetas` no `resultado-gravacao.json`:
+
+| Campo | Significado |
+| --- | --- |
+| `consultas` | Consultas que ganharam etiquetas nesta execução. |
+| `etiquetas_criadas` | Etiquetas novas criadas na clínica. |
+| `cortadas` | Nomes originais com mais de 30 caracteres (gravados cortados). |
+| `sobras` | Consultas com mais de 10 etiquetas e os nomes que ficaram de fora. |
+
+### Clínica importada antes da conversão
+
+Para uma clínica que já foi importada, rode a conversão à mão no SQL Editor (papel com permissão de service role), depois do SQL das etiquetas, com `p_ate` = **dia da importação**. Rode primeiro na homologação e, na produção, só com autorização explícita do responsável:
+
+```sql
+SELECT public.converter_etiquetas_codental('<uuid-da-clinica>', DATE '<aaaa-mm-dd-da-importacao>');
+```
+
+O terceiro parâmetro, opcional, é o separador (padrão `,`). Guarde o JSON devolvido junto dos resultados da importação, fora do repositório.
