@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { AlertTriangle, Plus, Printer, RotateCcw, Trash2, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useClinicStore } from '@/store/clinicStore'
+import { usePode } from '@/lib/acesso/tela'
 import { dentistaTravado, ROTULO_TIPO, TITULO_TIPO, type Cabecalho, type TipoDocumento } from '@/lib/documentos/tipos'
 import { cidadeDoEndereco, consultaDoDia, formatarCro, horarioDaConsulta, localEData } from '@/lib/documentos/formatar'
 import { MODELOS_RECEITA, type ItemReceita } from '@/lib/documentos/receitas'
@@ -15,7 +16,7 @@ import JanelaImpressao from './JanelaImpressao'
 
 interface Props {
   tipo: TipoDocumento
-  paciente: { id: string; name: string; cpf: string | null }
+  paciente: { id: string; name: string; cpf: string | null; nascimento: string | null; sexo: string | null }
   consultas: { id: string; start_time: string; end_time: string; status: string; professional_id: string }[]
   professionals: { id: string; name: string; cro: string | null; user_id?: string | null }[]
   clinicId: string
@@ -44,6 +45,7 @@ export default function ModalEmitirDocumento({ tipo, paciente, consultas, profes
   const professionalId = useClinicStore((s) => s.professionalId)
   const suporte = useClinicStore((s) => s.suporte)
   const userId = useClinicStore((s) => s.userId)
+  const podeConfigurar = usePode('configuracoes', 'write')
   const travado = dentistaTravado({ isOwner, professionalId, suporte: suporte !== null })
 
   const [data, setData] = useState(() => hojeSp())
@@ -104,7 +106,7 @@ export default function ModalEmitirDocumento({ tipo, paciente, consultas, profes
 
   const prof = professionals.find((p) => p.id === profId) ?? null
   const cro = formatarCro(prof?.cro)
-  const pessoa = { nome: paciente.name, cpf: paciente.cpf }
+  const pessoa = { nome: paciente.name, cpf: paciente.cpf, nascimento: paciente.nascimento, sexo: paciente.sexo }
   const diasNum = dias.trim() === '' ? NaN : Number(dias)
 
   const dados: DadosDocumento = (() => {
@@ -237,8 +239,13 @@ export default function ModalEmitirDocumento({ tipo, paciente, consultas, profes
             <div className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
               <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
               <p>
-                Sem CRO: o documento sai só com o nome.{' '}
-                <Link href="/configuracoes/profissionais" className="font-medium underline">Cadastrar o CRO</Link>
+                Sem CRO: o documento sai só com o nome.
+                {podeConfigurar && (
+                  <>
+                    {' '}
+                    <Link href="/configuracoes/profissionais" target="_blank" rel="noopener" className="font-medium underline">Cadastrar o CRO</Link>
+                  </>
+                )}
               </p>
             </div>
           )}

@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS issued_documents (
                   CHECK (kind IN ('atestado_afastamento','atestado_periodo','declaracao_comparecimento','declaracao_acompanhante','receituario')),
   title           TEXT NOT NULL CHECK (char_length(btrim(title)) BETWEEN 1 AND 100),
   body            TEXT NOT NULL CHECK (char_length(btrim(body)) BETWEEN 1 AND 20000),
-  header          JSONB NOT NULL,
+  header          JSONB NOT NULL CONSTRAINT issued_documents_header_objeto CHECK (jsonb_typeof(header) = 'object'),
   copies          SMALLINT NOT NULL DEFAULT 1,
   created_by      UUID DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE SET NULL,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),

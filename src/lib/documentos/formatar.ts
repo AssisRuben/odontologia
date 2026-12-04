@@ -57,18 +57,27 @@ export function dataCurta(iso: string): string {
   return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${a}`
 }
 
-/** Cidade do último trecho no formato "Cidade - UF" ou "Cidade/UF". */
+/** Cidade do último trecho no formato "Cidade - UF" ou "Cidade/UF" (sem números). */
 export function cidadeDoEndereco(endereco: string | null): string | null {
   if (!endereco) return null
   const trechos = endereco.split(',').map((t) => t.trim())
   for (let i = trechos.length - 1; i >= 0; i--) {
     const m = trechos[i].match(/^(.+?)\s*(?:-|\/)\s*[A-Z]{2}$/)
-    if (m) {
-      const cidade = m[1].trim()
-      return cidade || null
-    }
+    if (!m) continue
+    const pedacos = m[1].split(' - ')
+    const cidade = pedacos[pedacos.length - 1].trim()
+    if (cidade && !/\d/.test(cidade)) return cidade
   }
   return null
+}
+
+/** Idade em anos completos na data do documento (ambas ISO yyyy-mm-dd), ou null. */
+export function idadeEm(nascimento: string | null | undefined, dataIso: string): number | null {
+  if (!nascimento || !/^\d{4}-\d{2}-\d{2}/.test(nascimento)) return null
+  const [na, nm, nd] = partesIso(nascimento.slice(0, 10))
+  const [a, m, d] = partesIso(dataIso)
+  const idade = a - na - (m < nm || (m === nm && d < nd) ? 1 : 0)
+  return idade >= 0 ? idade : null
 }
 
 export function localEData(cidade: string | null, iso: string): string {

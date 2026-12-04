@@ -25,6 +25,7 @@ describe.each([ARQUIVO, 'schema.sql'])('%s: documentos clínicos', (file) => {
     expect(sql).toContain(
       "CHECK (kind IN ('atestado_afastamento','atestado_periodo','declaracao_comparecimento','declaracao_acompanhante','receituario'))",
     )
+    expect(sql).toContain("CONSTRAINT issued_documents_header_objeto CHECK (jsonb_typeof(header) = 'object')")
     expect(sql).toContain('CHECK (copies IN (1,2))')
     expect(sql).toContain("CHECK (copies = 1 OR kind = 'receituario')")
   })

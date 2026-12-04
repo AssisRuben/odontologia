@@ -1035,6 +1035,22 @@ await cenario('Documentos emitidos (banco novo + arquivo 2x)', async () => {
   await emitir(dent, { kind: 'receituario', prof: p1, createdBy: donoB })
   confere('created_by é quem emitiu, mesmo enviando outro valor', (await valor(db, `SELECT created_by FROM issued_documents WHERE kind = 'receituario' AND professional_id = $1`, [p1])) === dent)
 
+  // Vínculo inativo não emite; profissional de outra clínica é recusado; sessão de suporte emite na clínica da sessão.
+  const pB = await valor(db, `INSERT INTO professionals (clinic_id, name) VALUES ($1, 'Da B') RETURNING id`, [clB])
+  await esperaErro('profissional de outra clínica é recusado', emitir(donoA, { kind: 'atestado_afastamento', prof: pB }), 'profissional_de_outra_clinica')
+  await db.query(`UPDATE clinic_users SET active = false WHERE user_id = $1`, [recep])
+  await esperaErro('vínculo inativo não emite', emitir(recep, { kind: 'declaracao_comparecimento', prof: p2 }), 'row-level security')
+  await esperaErro('header precisa ser objeto JSON', como(db, donoA, () => db.query(
+    `INSERT INTO issued_documents (clinic_id, patient_id, professional_id, kind, title, body, header) VALUES ($1, $2, $3, 'receituario', 'T', 'x', '[]')`, [clA, pac, p1])), 'check')
+  const adm = await novoLoginEtapa3(db, 'doc-admin@exemplo.test', { name: 'Admin', admin_plataforma: 'true' })
+  await db.query(`INSERT INTO platform_admins (user_id, name) VALUES ($1, 'Admin')`, [adm])
+  await db.query('INSERT INTO support_sessions (admin_user_id, clinic_id) VALUES ($1, $2)', [adm, clA])
+  const antes = await valor(db, 'SELECT count(*)::int FROM issued_documents')
+  await emitir(adm, { kind: 'receituario', prof: p2 })
+  confere('Suporte emite em nome de qualquer profissional da clínica da sessão', (await valor(db, 'SELECT count(*)::int FROM issued_documents')) === antes + 1)
+  await esperaErro('Suporte não emite em clínica fora da sessão', como(db, adm, () => db.query(
+    `INSERT INTO issued_documents (clinic_id, patient_id, professional_id, kind, title, body, header) VALUES ($1, $2, $3, 'receituario', 'T', 'x', '{}')`, [clB, pacB, pB])), 'row-level security')
+
   const r = await como(db, donoA, () => valor(db, 'SELECT public.excluir_paciente($1)', [pac]))
   confere('excluir_paciente com documento: tem_historico com issued_documents', r?.motivo === 'tem_historico' && r.tabelas.includes('issued_documents'), r)
 })

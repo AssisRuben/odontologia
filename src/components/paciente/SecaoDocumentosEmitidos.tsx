@@ -12,7 +12,7 @@ import ModalEmitirDocumento from '@/components/documentos/ModalEmitirDocumento'
 import JanelaImpressao from '@/components/documentos/JanelaImpressao'
 
 interface Props {
-  paciente: { id: string; name: string; cpf: string | null }
+  paciente: { id: string; name: string; cpf: string | null; nascimento: string | null; sexo: string | null }
   clinicId: string
   consultas: { id: string; start_time: string; end_time: string; status: string; professional_id: string }[]
   professionals: { id: string; name: string; cro?: string | null; user_id?: string | null }[]
@@ -69,7 +69,8 @@ export function SecaoDocumentosEmitidos({ paciente, clinicId, consultas, profess
 
   if (!podeLer) return null
 
-  const nomeDentista = (id: string | null) => professionals.find((p) => p.id === id)?.name ?? '—'
+  const nomeDentista = (d: DocumentoEmitido) =>
+    d.header?.dentista?.nome || professionals.find((p) => p.id === d.professional_id)?.name || '—'
 
   return (
     <section className="mb-8">
@@ -110,7 +111,7 @@ export function SecaoDocumentosEmitidos({ paciente, clinicId, consultas, profess
           <div className="w-5 h-5 border-2 border-petroleo border-t-transparent rounded-full animate-spin" />
         </div>
       ) : erro ? (
-        <p className="text-sm text-red-500">Não foi possível carregar os documentos emitidos.</p>
+        <p className="text-sm text-red-600">Não foi possível carregar os documentos emitidos.</p>
       ) : docs.length === 0 ? (
         <p className="text-sm text-tinta-3">Nenhum documento emitido ainda.</p>
       ) : (
@@ -120,7 +121,7 @@ export function SecaoDocumentosEmitidos({ paciente, clinicId, consultas, profess
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-tinta truncate">{ROTULO_TIPO[d.kind] ?? d.title}</p>
                 <p className="text-xs text-tinta-3 truncate">
-                  {dataSp(d.created_at)} · {nomeDentista(d.professional_id)}
+                  {dataSp(d.created_at)} · {nomeDentista(d)}
                 </p>
               </div>
               <button

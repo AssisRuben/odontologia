@@ -1,9 +1,9 @@
 import { formatCpf } from '@/lib/payments/cpf'
-import { dataCurta, porExtenso } from './formatar'
+import { dataCurta, idadeEm, porExtenso } from './formatar'
 import { textoReceita, type ItemReceita } from './receitas'
 
 type Pessoa = { nome: string; cpf: string | null }
-type Base = { paciente: Pessoa; data: string }
+type Base = { paciente: Pessoa & { nascimento?: string | null; sexo?: string | null }; data: string }
 
 export type DadosDocumento =
   | (Base & { tipo: 'atestado_afastamento'; dias: number; inicio: string; cid: string | null; cidAutorizado: boolean })
@@ -33,8 +33,15 @@ export function montarTexto(d: DadosDocumento): string {
       return `Declaro, para os devidos fins, que ${pessoa(d.paciente)}, compareceu a esta clínica no dia ${dataCurta(d.data)}, das ${d.horaInicio} às ${d.horaFim}, para atendimento odontológico.`
     case 'declaracao_acompanhante':
       return `Declaro, para os devidos fins, que ${pessoa(d.acompanhante)}, esteve nesta clínica no dia ${dataCurta(d.data)}, das ${d.horaInicio} às ${d.horaFim}, acompanhando ${d.paciente.nome.trim()} em atendimento odontológico.`
-    case 'receituario':
-      return `Paciente: ${d.paciente.nome.trim()}\n\n${textoReceita(d.itens)}`
+    case 'receituario': {
+      const idade = idadeEm(d.paciente.nascimento, d.data)
+      const sexo = (d.paciente.sexo ?? '').trim()
+      const extras = [
+        idade !== null ? `Idade: ${idade} ${idade === 1 ? 'ano' : 'anos'}` : '',
+        sexo ? `Sexo: ${sexo}` : '',
+      ].filter(Boolean).join(' · ')
+      return `Paciente: ${d.paciente.nome.trim()}\n${extras ? `${extras}\n` : ''}\n${textoReceita(d.itens)}`
+    }
   }
 }
 
@@ -47,7 +54,8 @@ function validarHorarios(inicio: string, fim: string): string | null {
 export function validarDados(d: DadosDocumento): string | null {
   switch (d.tipo) {
     case 'atestado_afastamento':
-      return Number.isInteger(d.dias) && d.dias > 0 ? null : 'Informe quantos dias de afastamento.'
+      if (!Number.isInteger(d.dias) || d.dias <= 0) return 'Informe quantos dias de afastamento.'
+      return d.dias > 365 ? 'Informe até 365 dias de afastamento.' : null
     case 'atestado_periodo':
     case 'declaracao_comparecimento':
       return validarHorarios(d.horaInicio, d.horaFim)

@@ -71,6 +71,10 @@ describe('validarDados', () => {
     expect(validarDados(afast({ dias: NaN }))).toBe('Informe quantos dias de afastamento.')
     expect(validarDados(afast({ dias: -1 }))).toBe('Informe quantos dias de afastamento.')
   })
+  it('dias acima de 365', () => {
+    expect(validarDados(afast({ dias: 366 }))).toBe('Informe até 365 dias de afastamento.')
+    expect(validarDados(afast({ dias: 365 }))).toBeNull()
+  })
   it('horários', () => {
     expect(validarDados(periodo({ horaFim: '09:00' }))).toBe('O horário de saída precisa ser depois do de chegada.')
     expect(validarDados(comp({ horaFim: '08:00' }))).toBe('O horário de saída precisa ser depois do de chegada.')
@@ -79,6 +83,24 @@ describe('validarDados', () => {
   })
   it('acompanhante sem nome', () => {
     expect(validarDados(acomp({ acompanhante: { nome: '  ', cpf: null } }))).toBe('Informe o nome do acompanhante.')
+  })
+  it('receituário com idade e sexo', () => {
+    const pac = (o: object) => ({ paciente: { ...paciente, ...o } })
+    const corpo = '\n\nUso interno\n\n1. Dipirona 500 mg — 12 comprimidos\n   1 a cada 6 horas'
+    expect(montarTexto(receita(pac({ nascimento: '1990-12-05', sexo: 'Feminino' })))).toBe(
+      'Paciente: Maria da Silva\nIdade: 35 anos · Sexo: Feminino' + corpo,
+    )
+    expect(montarTexto(receita(pac({ nascimento: '1990-12-04', sexo: null })))).toBe(
+      'Paciente: Maria da Silva\nIdade: 36 anos' + corpo,
+    )
+    expect(montarTexto(receita(pac({ nascimento: '2025-06-01', sexo: null })))).toContain('\nIdade: 1 ano\n')
+    expect(montarTexto(receita(pac({ nascimento: null, sexo: 'Masculino' })))).toBe(
+      'Paciente: Maria da Silva\nSexo: Masculino' + corpo,
+    )
+    expect(montarTexto(receita(pac({ nascimento: null, sexo: null })))).toBe('Paciente: Maria da Silva' + corpo)
+  })
+  it('outros tipos não trazem idade nem sexo', () => {
+    expect(montarTexto(comp({ paciente: { ...paciente, nascimento: '1990-01-01', sexo: 'Feminino' } }))).not.toMatch(/Idade|Sexo/)
   })
   it('receituário sem medicamento', () => {
     expect(validarDados(receita({ itens: [] }))).toBe('Inclua pelo menos um medicamento.')

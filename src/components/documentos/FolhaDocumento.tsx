@@ -21,7 +21,9 @@ const ESTILO = `
 
 /** Folha A4 do documento emitido: uma página por via. */
 export default function FolhaDocumento({ titulo, corpo, cabecalho, vias }: Props) {
-  const { clinica, dentista, local } = cabecalho
+  const clinica = cabecalho?.clinica ?? { nome: '', endereco: null, telefone: null }
+  const dentista = cabecalho?.dentista ?? { nome: '', cro: null }
+  const local = cabecalho?.local ?? ''
   const contato = [clinica.endereco?.trim(), clinica.telefone?.trim()].filter(Boolean).join(' · ')
   const paginas = vias === 2 ? ['1ª via', '2ª via'] : [null]
 

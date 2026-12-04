@@ -67,6 +67,6 @@ const RADICAIS = [
 ]
 
 export function ehAntimicrobiano(medicamento: string): boolean {
-  const s = medicamento.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  const s = medicamento.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   return RADICAIS.some((r) => s.includes(r))
 }

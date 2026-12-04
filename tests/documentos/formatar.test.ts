@@ -41,6 +41,10 @@ describe('cidadeDoEndereco', () => {
     expect(cidadeDoEndereco('Av. Brasil, 10, Campinas/SP, 13000-000')).toBe('Campinas')
     expect(cidadeDoEndereco('Rua sem cidade, 5')).toBeNull()
     expect(cidadeDoEndereco(null)).toBeNull()
+    expect(cidadeDoEndereco('Rua X, 123 - Centro - São Paulo/SP')).toBe('São Paulo')
+    expect(cidadeDoEndereco('Rua X, 123 - Centro - São Paulo - SP')).toBe('São Paulo')
+    expect(cidadeDoEndereco('Rua X 123 - SP')).toBeNull()
+    expect(cidadeDoEndereco('Rua 7 de Setembro, 45/SP')).toBeNull()
   })
 })
 
