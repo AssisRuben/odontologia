@@ -125,6 +125,10 @@ Os documentos emitidos ficam em **Documentos emitidos**, na mesma aba. Use **Rei
 
 **CID.** O CID só aparece no documento se você marcar **Paciente autorizou incluir o CID**.
 
+**Finalidade.** Nos atestados e declarações, escolha para que serve o documento: **Trabalhistas**, **Escolares** ou **Outra**. Em Outra, complete a frase "para …", por exemplo "fins de concurso público". O texto passa a dizer, por exemplo, "Atesto, para fins escolares, que…". Sem a finalidade, o documento não é emitido, como recomenda o manual do CFO.
+
+**Ciente.** Os atestados e declarações saem com uma linha de **Ciente** abaixo da assinatura do dentista. Quem assina é o paciente ou o responsável; na declaração de acompanhante, é o acompanhante. Desmarque **Incluir linha de Ciente** para imprimir sem ela.
+
 **Local e data.** A cidade vem do endereço da clínica. Se não houver, digite: o sistema lembra naquele computador.
 
 **Receituário.** O documento traz a idade e o sexo do paciente quando estão cadastrados (a farmácia costuma exigir). Use **Inserir modelo** para adicionar uma receita comum à lista de medicamentos e ajuste o que precisar. **Imprimir em 2 vias** já vem marcado quando há antibiótico, porque a farmácia fica com uma via.
