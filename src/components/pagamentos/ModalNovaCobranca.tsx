@@ -25,6 +25,11 @@ export interface NovaCobrancaPatient {
 interface Props {
   patient: NovaCobrancaPatient
   budget?: { id: string; total: number; label: string }
+  /** Consulta à qual a cobrança fica ligada. */
+  appointmentId?: string
+  /** Valor e descrição iniciais; ignorados quando há `budget`. */
+  initialAmountCents?: number
+  initialDescription?: string
   onClose: () => void
   onCreated: () => void
 }
@@ -50,14 +55,17 @@ function ddmm(iso: string): string {
 
 const inputCls = 'w-full h-10 px-3 rounded-lg border border-linha text-sm bg-white focus:outline-none focus:ring-2 focus:ring-petroleo'
 
-export function ModalNovaCobranca({ patient, budget, onClose, onCreated }: Props) {
+export function ModalNovaCobranca({ patient, budget, appointmentId, initialAmountCents, initialDescription, onClose, onCreated }: Props) {
   const { clinicId } = useClinicStore()
   const [today] = useState(todayLocal)
   const [asaasOk, setAsaasOk] = useState<boolean | undefined>(undefined)
   const [waConnected, setWaConnected] = useState<boolean | undefined>(undefined)
   const [mode, setMode] = useState<Mode | null>(null)
-  const [amount, setAmount] = useState(budget ? String(budget.total.toFixed(2)).replace('.', ',') : '')
-  const [description, setDescription] = useState(budget?.label ?? '')
+  const [amount, setAmount] = useState(
+    budget ? String(budget.total.toFixed(2)).replace('.', ',')
+      : initialAmountCents !== undefined ? (initialAmountCents / 100).toFixed(2).replace('.', ',') : '',
+  )
+  const [description, setDescription] = useState(budget ? budget.label : (initialDescription ?? ''))
   const [count, setCount] = useState(2)
   const [firstDue, setFirstDue] = useState(today)
   const [cpf, setCpf] = useState('')
@@ -140,6 +148,7 @@ export function ModalNovaCobranca({ patient, budget, onClose, onCreated }: Props
           ...(received && taxa.liquidoCentavos !== null ? { net_amount: taxa.liquidoCentavos / 100 } : {}),
           charge_kind: 'manual',
           ...(budget ? { budget_id: budget.id } : {}),
+          ...(appointmentId ? { appointment_id: appointmentId } : {}),
         })
         if (dbErr) { setError('Não foi possível registrar o pagamento. Tente novamente.'); return }
         onCreated()
@@ -153,6 +162,7 @@ export function ModalNovaCobranca({ patient, budget, onClose, onCreated }: Props
         body: JSON.stringify({
           patientId: patient.id,
           ...(budget ? { budgetId: budget.id } : {}),
+          ...(appointmentId ? { appointmentId } : {}),
           amountCents,
           description: description.trim(),
           kind: effectiveMode,

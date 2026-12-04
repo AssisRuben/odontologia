@@ -63,7 +63,12 @@ describe.each(['2026-12-01-planos-admin.sql', 'schema.sql'])('%s planos e situa�
   it('GRANT UPDATE por coluna em clinics = COLUNAS_CLINICA_EDITAVEIS, sem colunas da etapa 2', () => {
     expect(sql).toContain('REVOKE UPDATE ON TABLE clinics FROM PUBLIC, anon, authenticated;')
     const grant = colunasGrant(sql)
-    expect([...grant].sort()).toEqual([...COLUNAS_CLINICA_EDITAVEIS].sort())
+    // Colunas liberadas depois da etapa 2 entram só no schema.sql e no SQL da própria entrega.
+    const depoisDaEtapa2 = ['auto_close_since']
+    const esperadas = file === 'schema.sql'
+      ? COLUNAS_CLINICA_EDITAVEIS
+      : COLUNAS_CLINICA_EDITAVEIS.filter((c) => !depoisDaEtapa2.includes(c))
+    expect([...grant].sort()).toEqual([...esperadas].sort())
     for (const c of COLUNAS_NOVAS) expect(grant).not.toContain(c)
     expect(sql.indexOf('REVOKE UPDATE ON TABLE clinics')).toBeLessThan(sql.indexOf('GRANT UPDATE ('))
   })
@@ -199,10 +204,16 @@ function chaves(corpo: string) {
     if (ch === ',' && prof === 0) { partes.push(atual); atual = '' } else atual += ch
   }
   partes.push(atual)
-  return partes.map((p) => p.trim()).filter(Boolean).map((p) => {
+  return partes.map((p) => p.trim()).filter(Boolean).flatMap((p) => {
+    // Espalhamento condicional: ...(cond ? { coluna: valor } : {})
+    if (p.startsWith('...')) {
+      const cond = p.match(/\{\s*(\w+)\s*:/)
+      if (!cond) throw new Error(`espalhamento não reconhecido: ${p}`)
+      return [cond[1]]
+    }
     const m = p.match(/^(\w+)\s*(:|$)/)
     if (!m) throw new Error(`chave não reconhecida: ${p}`)
-    return m[1]
+    return [m[1]]
   })
 }
 

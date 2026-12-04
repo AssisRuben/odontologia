@@ -40,6 +40,8 @@ export interface ActionDeps {
   today(clinicId: string, now: Date): Promise<string>
   /** Emissão automática da nota (a mesma do webhook); lança em caso de falha. */
   scheduleInvoice(clinicId: string, paymentId: string): Promise<void>
+  /** Liga o pagamento à consulta só se ele ainda não tem consulta e ela é do mesmo paciente. */
+  linkAppointmentIfEmpty(clinicId: string, paymentId: string, appointmentId: string): Promise<void>
 }
 
 export type ActionResult =
@@ -117,7 +119,7 @@ export async function markReceived(
   clinicId: string,
   paymentId: string,
   /** `netAmountCents`: líquido depois da taxa da maquininha; só vale para lançamentos sem Asaas. */
-  input: { paidAt: string; amountCents: number; method?: PaymentMethod; netAmountCents?: number },
+  input: { paidAt: string; amountCents: number; method?: PaymentMethod; netAmountCents?: number; appointmentId?: string },
   deps: ActionDeps,
   now: Date = new Date(),
 ): Promise<ActionResult> {
@@ -151,6 +153,14 @@ export async function markReceived(
   // No Asaas o líquido vem do próprio Asaas (o webhook sobrescreveria).
   if (net !== undefined && !conn) patch.net_amount_cents = net
   if ((await deps.updateRows(clinicId, [p.id], patch)) === 0) return fail(409, NOT_OPEN)
+  if (input.appointmentId) {
+    try {
+      await deps.linkAppointmentIfEmpty(clinicId, p.id, input.appointmentId)
+    } catch (e) {
+      // A baixa foi gravada; o vínculo com a consulta é só uma conveniência.
+      console.error('[payments/receive] vínculo com a consulta:', e instanceof Error ? e.message : 'Erro desconhecido')
+    }
+  }
   // O webhook do Asaas chega com o lançamento já pago e não emite a nota: emite aqui.
   if (conn?.connection.nfse_auto) {
     try {

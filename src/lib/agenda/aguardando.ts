@@ -1,4 +1,5 @@
 import type { Appointment } from '@/types'
+import { naSaida } from '@/lib/agenda/fluxo'
 import { todayYmd } from '@/lib/messaging/time'
 
 /**
@@ -11,9 +12,39 @@ export function aguardandoHoje<T extends Pick<Appointment, 'start_time' | 'statu
   tz: string,
   professionalId?: string | null,
 ): T[] {
+  return deHoje(apts, hoje, tz, professionalId, (a) => a.status === 'waiting')
+}
+
+/** Consultas de hoje em atendimento (status "Em atendimento"), em ordem de horário. */
+export function emAtendimentoHoje<T extends Pick<Appointment, 'start_time' | 'status' | 'professional_id'>>(
+  apts: T[],
+  hoje: string,
+  tz: string,
+  professionalId?: string | null,
+): T[] {
+  return deHoje(apts, hoje, tz, professionalId, (a) => a.status === 'in_progress')
+}
+
+/** Consultas de hoje já finalizadas cuja saída (pagamento, retorno) ainda não foi concluída, em ordem de horário. */
+export function naSaidaHoje<T extends Pick<Appointment, 'start_time' | 'status' | 'professional_id' | 'finished_at' | 'checked_out_at'>>(
+  apts: T[],
+  hoje: string,
+  tz: string,
+  professionalId?: string | null,
+): T[] {
+  return deHoje(apts, hoje, tz, professionalId, naSaida)
+}
+
+function deHoje<T extends Pick<Appointment, 'start_time' | 'status' | 'professional_id'>>(
+  apts: T[],
+  hoje: string,
+  tz: string,
+  professionalId: string | null | undefined,
+  quando: (a: T) => boolean,
+): T[] {
   return apts
     .filter((a) =>
-      a.status === 'waiting' &&
+      quando(a) &&
       (!professionalId || a.professional_id === professionalId) &&
       todayYmd(new Date(a.start_time), tz) === hoje)
     .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime())

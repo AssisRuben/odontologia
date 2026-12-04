@@ -3,13 +3,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { topoDentroDaJanela } from '@/lib/ui/posicaoMenu'
 import Link from 'next/link'
-import { X, Calendar, User2, Phone, FileText, Edit2, ExternalLink, ClipboardPlus, CheckCircle2, Check, CheckCheck, MessageCircle, ChevronDown } from 'lucide-react'
+import { X, Calendar, User2, Phone, FileText, Edit2, ExternalLink, ClipboardPlus, CheckCircle2, Check, CheckCheck, MessageCircle, ChevronDown, CircleDollarSign, CircleAlert, DoorOpen, Play, Flag, LogOut } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { formatPhone } from '@/lib/utils'
 import { nomeExibicao } from '@/lib/agenda/nome'
 import { APPOINTMENT_STATUS_COLORS } from '@/types'
 import { aplicarSituacao, lerSituacao, opcoesSituacao, valorDaSituacao, type ValorSituacao } from '@/lib/agenda/situacao'
+import { acoesDaConsulta, patchDaAcao, rotuloEtapa, type AcaoFluxo } from '@/lib/agenda/fluxo'
 import type { Appointment, AppointmentStatus } from '@/types'
 import { createClient } from '@/lib/supabase/client'
 import type { WhatsAppIndicator } from './useWhatsAppStatus'
@@ -22,12 +23,34 @@ interface PopoverConsultaProps {
   /** Recebe a consulta já com a situação escolhida no popup. */
   onEdit: (apt: Appointment) => void
   onAddEvolucao: () => void
-  /** Situação da consulta mudou (pela lista ou pelo "Confirmar consulta"): recarregar a agenda. */
-  onStatusChanged?: () => void
+  /** Situação da consulta mudou (pela lista, "Confirmar consulta" ou "Chegou"): recarregar a agenda. Com `feito`, a página oferece desfazer. */
+  onStatusChanged?: (feito?: { acao: AcaoFluxo; antes: Appointment }) => void
+  /** Os passos abaixo a página executa (gravam, navegam ou abrem janelas); o popup já foi fechado. */
+  onIniciar: (apt: Appointment) => void
+  onFinalizar: (apt: Appointment) => void
+  onSaida: (apt: Appointment) => void
   whatsapp?: WhatsAppIndicator
+  /** Marca de pagamento (só chega para quem vê o Financeiro). */
+  pagamento?: 'pago' | 'a_receber'
 }
 
-export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit, onAddEvolucao, onStatusChanged, whatsapp }: PopoverConsultaProps) {
+const ROTULO_ACAO: Record<AcaoFluxo, string> = {
+  confirmar: 'Confirmar consulta',
+  chegou: 'Chegou',
+  iniciar: 'Iniciar atendimento',
+  finalizar: 'Finalizar',
+  saida: 'Fazer saída',
+}
+
+const ICONE_ACAO: Record<AcaoFluxo, React.ReactNode> = {
+  confirmar: <CheckCircle2 className="w-3.5 h-3.5" />,
+  chegou: <DoorOpen className="w-3.5 h-3.5" />,
+  iniciar: <Play className="w-3.5 h-3.5" />,
+  finalizar: <Flag className="w-3.5 h-3.5" />,
+  saida: <LogOut className="w-3.5 h-3.5" />,
+}
+
+export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit, onAddEvolucao, onStatusChanged, onIniciar, onFinalizar, onSaida, whatsapp, pagamento }: PopoverConsultaProps) {
   const popRef = useRef<HTMLDivElement>(null)
   const [situacao, setSituacao] = useState<ValorSituacao>(valorDaSituacao(apt.status, apt.cancelled_by))
   const status: AppointmentStatus = lerSituacao(situacao).status
@@ -37,21 +60,37 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
   const escreverProntuario = usePode('prontuario', 'write')
   const verPaciente = usePode('pacientes', 'read')
 
+  // A consulta como está agora no popup (a situação pode ter mudado aqui mesmo).
+  const atual = aplicarSituacao(apt, situacao)
+  const { principal, outras } = acoesDaConsulta(atual)
+
   // Muda a situação na hora; se o banco recusar, volta a anterior e avisa.
-  async function mudarStatus(novo: ValorSituacao) {
+  async function gravar(novo: ValorSituacao, patch: Partial<Appointment>, feito?: AcaoFluxo) {
     if (novo === situacao) return
     const anterior = situacao
+    const antes = atual
     setSituacao(novo)
     setErroStatus('')
     setSalvando(true)
-    const { error } = await createClient().from('appointments').update(lerSituacao(novo)).eq('id', apt.id)
+    const { error } = await createClient().from('appointments').update(patch).eq('id', apt.id)
     setSalvando(false)
     if (error) {
       setSituacao(anterior)
       setErroStatus('Não foi possível mudar a situação. Tente de novo.')
       return
     }
-    onStatusChanged?.()
+    onStatusChanged?.(feito ? { acao: feito, antes } : undefined)
+  }
+
+  const mudarStatus = (novo: ValorSituacao) => gravar(novo, lerSituacao(novo))
+
+  function executar(acao: AcaoFluxo) {
+    if (acao === 'confirmar') return gravar('confirmed', patchDaAcao('confirmar', new Date()))
+    if (acao === 'chegou') return gravar('waiting', patchDaAcao('chegou', new Date()), 'chegou')
+    onClose()
+    if (acao === 'iniciar') onIniciar(atual)
+    else if (acao === 'finalizar') onFinalizar(atual)
+    else onSaida(atual)
   }
 
   // Fecha ao clicar fora
@@ -109,22 +148,10 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
         <div className="flex items-start justify-between gap-2 mb-3">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-1">
-              {/* Situação da consulta: a etiqueta é uma lista para trocar ali mesmo */}
-              <label className="relative inline-flex items-center rounded-full" style={{ backgroundColor: statusColor + '20', color: statusColor }}>
-                <span className="sr-only">Situação da consulta</span>
-                <select
-                  value={situacao}
-                  disabled={salvando || !editarAgenda}
-                  onChange={(e) => mudarStatus(e.target.value as ValorSituacao)}
-                  title="Mudar situação"
-                  className="appearance-none cursor-pointer bg-transparent pl-2 pr-6 py-0.5 rounded-full text-xs font-semibold text-current focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current disabled:cursor-wait disabled:opacity-60"
-                >
-                  {opcoesSituacao(situacao).map((o) => (
-                    <option key={o.value} value={o.value} className="text-tinta bg-white">{o.label}</option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-1.5 w-3 h-3" />
-              </label>
+              {/* Etapa da consulta (inclui "Na saída"); para corrigir, "Mudar situação" lá embaixo */}
+              <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: statusColor + '20', color: statusColor }}>
+                {rotuloEtapa(atual)}
+              </span>
             </div>
             {erroStatus && <p role="alert" className="mb-1 text-xs text-red-600">{erroStatus}</p>}
             <h3 className="text-sm font-bold text-tinta leading-snug break-words">
@@ -193,6 +220,19 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
             </div>
           )}
 
+          {pagamento === 'pago' && (
+            <div className="flex items-center gap-2 text-xs font-medium text-[#16A34A]">
+              <CircleDollarSign className="w-3.5 h-3.5 shrink-0" />
+              Pago
+            </div>
+          )}
+          {pagamento === 'a_receber' && (
+            <div className="flex items-center gap-2 text-xs font-medium text-[#6A4A0C]">
+              <CircleAlert className="w-3.5 h-3.5 shrink-0" />
+              A receber
+            </div>
+          )}
+
           {apt.source === 'whatsapp' && (
             <div className="flex items-center gap-2 text-xs text-tinta-3">
               <MessageCircle className="w-3.5 h-3.5 shrink-0" />
@@ -210,22 +250,32 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
         {/* Ações */}
         <div className="mt-4 pt-3 border-t border-porcelana space-y-2">
 
-          {/* Confirmar consulta (só para agendada) */}
-          {status === 'confirmed' ? (
-            <div className="w-full flex items-center justify-center gap-1.5 h-8 rounded-lg bg-[#DCFCE7] text-[#16A34A] text-xs font-semibold">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              Consulta confirmada
-            </div>
-          ) : status === 'scheduled' && editarAgenda ? (
+          {/* Próximo passo do atendimento */}
+          {editarAgenda && principal && (
             <button
-              onClick={() => mudarStatus('confirmed')}
+              onClick={() => executar(principal)}
               disabled={salvando}
               className="w-full flex items-center justify-center gap-1.5 h-8 rounded-lg bg-petroleo text-white text-xs font-semibold hover:bg-petroleo-escuro transition-colors disabled:opacity-60"
             >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              {salvando ? 'Confirmando...' : 'Confirmar consulta'}
+              {ICONE_ACAO[principal]}
+              {salvando ? 'Salvando...' : ROTULO_ACAO[principal]}
             </button>
-          ) : null}
+          )}
+          {editarAgenda && outras.length > 0 && (
+            <div className="flex gap-2">
+              {outras.map((acao) => (
+                <button
+                  key={acao}
+                  onClick={() => executar(acao)}
+                  disabled={salvando}
+                  className="flex-1 flex items-center justify-center gap-1.5 h-8 rounded-lg border border-linha text-xs font-medium text-tinta-2 hover:bg-porcelana transition-colors disabled:opacity-60"
+                >
+                  {ICONE_ACAO[acao]}
+                  {ROTULO_ACAO[acao]}
+                </button>
+              ))}
+            </div>
+          )}
 
           {escreverProntuario && (
             <button
@@ -257,6 +307,26 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
               </button>
             )}
           </div>
+
+          {/* Mudar situação: para correções, com todas as situações */}
+          {editarAgenda && (
+            <label className="flex items-center justify-between gap-2 pt-1 text-xs text-tinta-3">
+              Mudar situação
+              <span className="relative inline-flex items-center">
+                <select
+                  value={situacao}
+                  disabled={salvando}
+                  onChange={(e) => mudarStatus(e.target.value as ValorSituacao)}
+                  className="appearance-none cursor-pointer bg-white border border-linha rounded-lg pl-2 pr-6 h-7 text-xs text-tinta-2 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-petroleo disabled:cursor-wait disabled:opacity-60"
+                >
+                  {opcoesSituacao(situacao).map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-1.5 w-3 h-3" />
+              </span>
+            </label>
+          )}
         </div>
       </div>
     </div>

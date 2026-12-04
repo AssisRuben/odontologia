@@ -29,6 +29,7 @@ import { TabDocumentos } from '@/components/paciente/TabDocumentos'
 import { TabTratamentos } from '@/components/paciente/TabTratamentos'
 import { TabProteses } from '@/components/paciente/TabProteses'
 import { TabConsultas } from '@/components/paciente/TabConsultas'
+import { FaixaEmAtendimento } from '@/components/paciente/FaixaEmAtendimento'
 import { useClinicStore } from '@/store/clinicStore'
 import { ModalEnviarWhatsApp } from '@/components/mensagens/ModalEnviarWhatsApp'
 import ListaPagamentos from '@/components/pagamentos/ListaPagamentos'
@@ -227,6 +228,7 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
       <div className="border-b border-linha">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="pt-4 pb-2">
+            {clinicId && <FaixaEmAtendimento patientId={patient.id} clinicId={clinicId} />}
             <Link href="/pacientes" className="inline-flex items-center gap-1 text-sm text-tinta-3 hover:text-tinta mb-4">
               <ChevronLeft className="w-4 h-4" />
               Pacientes

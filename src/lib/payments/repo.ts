@@ -124,6 +124,18 @@ export function createChargeDeps(admin: SupabaseClient): ChargeDeps {
       check(error)
       return !!data
     },
+    async appointmentBelongsToPatient(clinicId, patientId, appointmentId) {
+      const { data, error } = await admin
+        .from('appointments')
+        .select('id')
+        .eq('id', appointmentId)
+        .eq('clinic_id', clinicId)
+        .eq('patient_id', patientId)
+        .maybeSingle()
+      if (error?.code === '22P02') return false
+      check(error)
+      return !!data
+    },
     async savePatientCpf(clinicId, patientId, cpf) {
       const { error } = await admin.from('patients').update({ cpf }).eq('id', patientId).eq('clinic_id', clinicId)
       check(error)
@@ -194,6 +206,7 @@ export function createChargeDeps(admin: SupabaseClient): ChargeDeps {
             clinic_id: r.clinicId,
             patient_id: r.patientId,
             budget_id: r.budgetId,
+            appointment_id: r.appointmentId,
             charge_group_id: r.groupId,
             charge_kind: r.kind,
             installment_number: r.installmentNumber,
@@ -333,6 +346,32 @@ export function createActionDeps(admin: SupabaseClient): ActionDeps {
     },
     async scheduleInvoice(clinicId, paymentId) {
       await createWebhookInvoiceScheduler(admin)(clinicId, paymentId, {})
+    },
+    async linkAppointmentIfEmpty(clinicId, paymentId, appointmentId) {
+      const { data: pay, error: payErr } = await admin
+        .from('payments')
+        .select('patient_id')
+        .eq('id', paymentId)
+        .eq('clinic_id', clinicId)
+        .maybeSingle()
+      check(payErr)
+      const { data: apt, error: aptErr } = await admin
+        .from('appointments')
+        .select('patient_id')
+        .eq('id', appointmentId)
+        .eq('clinic_id', clinicId)
+        .maybeSingle()
+      if (aptErr?.code === '22P02') return
+      check(aptErr)
+      const payPatient = (pay as { patient_id: string | null } | null)?.patient_id
+      if (!payPatient || payPatient !== (apt as { patient_id: string | null } | null)?.patient_id) return
+      const { error } = await admin
+        .from('payments')
+        .update({ appointment_id: appointmentId, updated_at: new Date().toISOString() })
+        .eq('id', paymentId)
+        .eq('clinic_id', clinicId)
+        .is('appointment_id', null)
+      check(error)
     },
   }
 }

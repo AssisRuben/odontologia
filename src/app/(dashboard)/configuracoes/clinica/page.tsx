@@ -16,6 +16,9 @@ export default function ClinicaPage() {
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
   const [validity, setValidity] = useState('30')
+  // auto_close_since: data em que a opção foi ligada (null = desligada). Só vale para consultas dali em diante.
+  const [fecharDia, setFecharDia] = useState(false)
+  const [fecharDiaDesde, setFecharDiaDesde] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -32,6 +35,8 @@ export default function ClinicaPage() {
         setPhone(data.phone || '')
         setAddress(data.address || '')
         setValidity(String(data.budget_validity_days ?? 30))
+        setFecharDia(!!data.auto_close_since)
+        setFecharDiaDesde(data.auto_close_since ?? null)
       }
       setLoading(false)
     }
@@ -46,15 +51,20 @@ export default function ClinicaPage() {
     setError('')
     setSaving(true)
     const supabase = createClient()
+    // Ligar grava a data de agora; manter ligada preserva a data original; desligar grava null.
+    // Só manda a coluna quando a opção mudou: o resto das configurações salva mesmo sem o GRANT dela.
+    const mudouFecharDia = fecharDia !== !!fecharDiaDesde
+    const autoCloseSince = fecharDia ? (fecharDiaDesde ?? new Date().toISOString()) : null
     const { data: updated, error: err } = await supabase
       .from('clinics')
-      .update({ name: name.trim(), cnpj: cnpj || null, phone: phone || null, address: address || null, budget_validity_days: v.days })
+      .update({ name: name.trim(), cnpj: cnpj || null, phone: phone || null, address: address || null, budget_validity_days: v.days, ...(mudouFecharDia ? { auto_close_since: autoCloseSince } : {}) })
       .eq('id', clinicId)
       .select('id')
     setSaving(false)
     if (err) { setError(`Erro ao salvar: ${err.message}`); return }
     // RLS recusa o UPDATE sem erro (0 linhas): não é "Salvo".
     if (!updated || updated.length === 0) { setError('Não foi possível salvar: nenhuma alteração foi aplicada. Verifique suas permissões.'); return }
+    setFecharDiaDesde(autoCloseSince)
     setSaved(true)
     setTimeout(() => setSaved(false), 2500)
   }
@@ -126,6 +136,21 @@ export default function ClinicaPage() {
               onChange={(e) => setValidity(e.target.value)}
               className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo"
             />
+          </div>
+
+          <div>
+            <label className="flex items-center gap-2 text-sm font-medium text-tinta">
+              <input
+                type="checkbox"
+                checked={fecharDia}
+                onChange={(e) => setFecharDia(e.target.checked)}
+                className="w-4 h-4 accent-petroleo"
+              />
+              Fechar o dia automaticamente
+            </label>
+            <p className="text-xs text-tinta-3 mt-1">
+              Use só se a clínica marca a chegada dos pacientes; senão todas as consultas viram Faltou.
+            </p>
           </div>
 
           {!podeEditar && (
