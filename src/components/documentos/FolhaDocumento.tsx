@@ -24,6 +24,7 @@ export default function FolhaDocumento({ titulo, corpo, cabecalho, vias }: Props
   const clinica = cabecalho?.clinica ?? { nome: '', endereco: null, telefone: null }
   const dentista = cabecalho?.dentista ?? { nome: '', cro: null }
   const local = cabecalho?.local ?? ''
+  const ciente = cabecalho?.ciente ?? null
   const contato = [clinica.endereco?.trim(), clinica.telefone?.trim()].filter(Boolean).join(' · ')
   const paginas = vias === 2 ? ['1ª via', '2ª via'] : [null]
 
@@ -50,6 +51,17 @@ export default function FolhaDocumento({ titulo, corpo, cabecalho, vias }: Props
             <div className="border-t border-black pt-2">{dentista.nome}</div>
             {dentista.cro && <div className="text-sm">{dentista.cro}</div>}
           </div>
+
+          {ciente && (
+            <div className="mt-12 flex items-start gap-2">
+              {/* "Ciente:" na altura do traço; o rótulo fica embaixo do traço */}
+              <span className="leading-6">Ciente:</span>
+              <div className="w-72 text-center">
+                <div className="border-b border-black h-6" />
+                <div className="text-sm pt-1">{ciente}</div>
+              </div>
+            </div>
+          )}
 
           {via && <footer className="mt-auto pt-10 text-right text-xs text-neutral-500">{via}</footer>}
         </article>
