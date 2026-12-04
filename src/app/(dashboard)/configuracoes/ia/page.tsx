@@ -10,7 +10,7 @@ interface View {
   conectado: boolean
   last4: string | null
   modelTier: Tier
-  usoMes: { audioMinutes: number; transcricoes: number; evolucoes: number; anamneses: number; agente: number; transcricoesWhatsapp: number; estimatedUsd: number }
+  usoMes: { audioMinutes: number; transcricoes: number; evolucoes: number; anamneses: number; agente: number; transcricoesWhatsapp: number; comandos: number; estimatedUsd: number }
 }
 
 const inputCls = 'w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo'
@@ -220,6 +220,10 @@ export default function IaConfigPage() {
               <div>
                 <dt className="text-tinta-3">Áudios do WhatsApp transcritos</dt>
                 <dd className="text-tinta font-medium">{fmtNum(view.usoMes.transcricoesWhatsapp)}</dd>
+              </div>
+              <div>
+                <dt className="text-tinta-3">Comandos de voz</dt>
+                <dd className="text-tinta font-medium">{fmtNum(view.usoMes.comandos)}</dd>
               </div>
               <div>
                 <dt className="text-tinta-3">Custo estimado</dt>
