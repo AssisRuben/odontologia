@@ -4,6 +4,7 @@ import type { Situacao } from '@/lib/plataforma/situacao'
 
 interface ClinicState {
   clinicId: string | null
+  userId: string | null
   clinicName: string | null
   professionalId: string | null
   professionalName: string | null
@@ -19,6 +20,7 @@ interface ClinicState {
   loading: boolean
   setClinic: (data: {
     clinicId: string
+    userId: string
     clinicName: string
     professionalId: string | null
     professionalName: string | null
@@ -37,6 +39,7 @@ interface ClinicState {
 
 export const useClinicStore = create<ClinicState>((set) => ({
   clinicId: null,
+  userId: null,
   clinicName: null,
   professionalId: null,
   professionalName: null,
