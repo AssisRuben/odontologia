@@ -101,3 +101,34 @@ Todas as evoluções ficam na aba **Evoluções** da ficha, da mais nova para a 
 2. Escolha o arquivo (imagens, PDFs e documentos) e a categoria: **Radiografia**, **Documento** ou **Outros**.
 
 Clique num documento para abri-lo.
+
+## Emitir atestados, declarações e receitas
+
+Na aba **Documentos** da ficha, clique em **Emitir documento** e escolha o tipo:
+
+- **Atestado de afastamento**: afasta o paciente por um número de dias;
+- **Atestado de período**: atesta o período em que o paciente esteve em atendimento;
+- **Declaração de comparecimento**: confirma que o paciente esteve na clínica, com os horários da consulta do dia;
+- **Declaração de acompanhante**: confirma que alguém acompanhou o paciente;
+- **Receituário**: receita de medicamentos.
+
+Abre uma janela com o formulário e, ao lado, a prévia do documento. Os dados já vêm preenchidos: paciente, dentista com o CRO, clínica e os horários da consulta do dia. O texto pode ser editado antes de imprimir; **Refazer a partir do modelo** devolve o texto original. Quando estiver certo, clique em **Emitir e imprimir**: abre a folha para impressão. Para guardar em arquivo, escolha **Salvar como PDF** na janela de impressão do navegador.
+
+Os documentos emitidos ficam em **Documentos emitidos**, na mesma aba. Use **Reimprimir** para imprimir de novo.
+
+**Quem pode emitir**
+
+- Atestados e receituário exigem a permissão de **Prontuário**: quem pode editar emite, quem pode ver apenas consulta e reimprime.
+- Declarações exigem a permissão de **Pacientes**. Por isso a recepção consegue emitir declarações.
+
+**Dentista.** Quem está vinculado a um dentista (e não é o Dono) emite apenas no nome dele. O Dono e quem não tem dentista vinculado, como a recepção, escolhem o dentista. Se o dentista não tem CRO cadastrado, o sistema avisa e o documento sai só com o nome; cadastre o CRO em **Configurações > Profissionais** (veja [Profissionais](#profissionais)).
+
+**CID.** O CID só aparece no documento se você marcar **Paciente autorizou incluir o CID**.
+
+**Local e data.** A cidade vem do endereço da clínica. Se não houver, digite: o sistema lembra naquele computador.
+
+**Receituário.** Use **Inserir modelo** para colocar uma receita comum no texto e ajuste o que precisar. **Imprimir em 2 vias** já vem marcado quando há antibiótico, porque a farmácia fica com uma via.
+
+**Não dá para editar nem apagar.** O documento emitido faz parte do prontuário. Para corrigir, emita um novo. Por isso um paciente com documentos emitidos também não pode ser excluído.
+
+**Assinatura.** É feita à mão na folha impressa.
