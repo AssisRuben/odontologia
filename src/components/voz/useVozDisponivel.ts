@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { getSpeechRecognition } from '@/components/ia/fala'
 import { usePode } from '@/lib/acesso/tela'
+import { ligadoApos } from '@/lib/voz/disponibilidade'
 
 const semAssinatura = () => () => {}
 
@@ -30,11 +31,11 @@ export function useVozDisponivel(): { disponivel: boolean; carregando: boolean }
     if (!podeProntuario || !temFala) return
     let cancelado = false
     fetch('/api/ia/conexao', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { conectado?: boolean; vozComando?: boolean } | null) => {
-        if (!cancelado) setLigado(!!d && d.conectado === true && d.vozComando === true)
+      .then((r) => (r.ok ? r.json() : 'falha'))
+      .then((d: { conectado?: boolean; vozComando?: boolean } | 'falha' | null) => {
+        if (!cancelado) setLigado((anterior) => ligadoApos(anterior, d ?? 'falha'))
       })
-      .catch(() => { if (!cancelado) setLigado(false) })
+      .catch(() => { if (!cancelado) setLigado((anterior) => ligadoApos(anterior, 'falha')) })
     return () => { cancelado = true }
   }, [podeProntuario, temFala, consulta])
 

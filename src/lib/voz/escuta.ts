@@ -6,8 +6,9 @@ export type EstadoEscuta = 'ouvindo' | 'parada' | 'falhou'
 export const ATRASO_REINICIO_MS = 500
 
 /**
- * Sessão mais curta que isso conta como falha rápida (laço de reinício). Sessões normais — inclusive
- * as que o Chrome encerra por silêncio ('no-speech') — não contam e zeram o contador.
+ * Sessão mais curta que isso conta como falha rápida (laço de reinício). Sessões normais sem erro — e
+ * as que o Chrome encerra por silêncio ('no-speech') — não contam; as sem erro zeram o contador.
+ * Sessão que termina em outro erro (ex.: 'network') conta, seja qual for a duração.
  */
 export const SESSAO_CURTA_MS = 2000
 
@@ -15,8 +16,8 @@ const ERROS_FATAIS = new Set(['not-allowed', 'audio-capture', 'service-not-allow
 
 /**
  * Escuta contínua do "Ok Dental": reinicia sozinha quando o navegador encerra o reconhecimento
- * e desiste após `maxReinicios` falhas rápidas seguidas (sessão < `SESSAO_CURTA_MS` ou start() que
- * lança). Silêncio ('no-speech') nunca conta.
+ * e desiste após `maxReinicios` falhas seguidas (sessão < `SESSAO_CURTA_MS`, sessão encerrada por
+ * erro ou start() que lança). Silêncio ('no-speech') nunca conta.
  */
 export function criarEscuta(
   Ctor: new () => SpeechRecognitionLike,
@@ -80,15 +81,16 @@ export function criarEscuta(
   }
 
   /**
-   * Um encerramento (ou start que lançou): falha rápida conta; sessão de duração normal zera o
-   * contador; 'no-speech' nunca conta. Reinicia, ou falha ao passar do limite.
+   * Um encerramento (ou start que lançou): falha rápida ou sessão com erro conta; sessão de duração
+   * normal sem erro zera o contador; 'no-speech' nunca conta. Reinicia, ou falha ao passar do limite.
    */
   function reiniciarOuFalhar() {
     if (!ativa) return
     const rapida = inicioSessao === null || Date.now() - inicioSessao < SESSAO_CURTA_MS
     if (erroSessao === 'no-speech') {
       // silêncio: não conta
-    } else if (rapida) {
+    } else if (rapida || erroSessao) {
+      // falha rápida, ou sessão que terminou em erro (ex.: 'network' com rede instável) seja qual for a duração
       reinicios++
     } else {
       reinicios = 0
