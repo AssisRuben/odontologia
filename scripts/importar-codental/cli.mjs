@@ -21,7 +21,7 @@ import { anonimizarPasta } from './anonimizar.mjs'
 import { gravarPlano } from './gravar.mjs'
 import { lerBackup } from './ler.mjs'
 import { mapearBackup } from './mapear.mjs'
-import { montarRelatorio, resumoTexto } from './relatorio.mjs'
+import { montarRelatorio, resumoEtiquetas, resumoTexto } from './relatorio.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const RAIZ_REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -107,6 +107,7 @@ function resumoGravacao(r) {
     ...linhas,
     `Reaproveitados: ${Object.entries(r.reaproveitados).map(([k, n]) => `${k} ${n}`).join(', ')}`,
     `Dentes: ${r.dentes} | Mensagens automáticas desativadas: ${r.mensagensDesativadas}`,
+    ...resumoEtiquetas(r.etiquetas),
   ].join('\n')
 }
 
