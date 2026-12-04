@@ -4,7 +4,7 @@ import { todayYmd, zonedDateTime } from '@/lib/messaging/time'
 const TZ = 'America/Sao_Paulo'
 
 export type UsageRow = {
-  kind: 'transcricao' | 'evolucao' | 'anamnese' | 'agente' | 'transcricao_whatsapp'
+  kind: 'transcricao' | 'evolucao' | 'anamnese' | 'agente' | 'transcricao_whatsapp' | 'comando'
   model: string
   audio_seconds: number | null
   input_tokens: number | null
@@ -19,6 +19,7 @@ export function summarizeUsage(rows: UsageRow[]): {
   anamneses: number
   agente: number
   transcricoesWhatsapp: number
+  comandos: number
   estimatedUsd: number
 } {
   let seconds = 0
@@ -28,6 +29,7 @@ export function summarizeUsage(rows: UsageRow[]): {
   let anamneses = 0
   let agente = 0
   let transcricoesWhatsapp = 0
+  let comandos = 0
   for (const r of rows) {
     const audio = r.audio_seconds ?? 0
     seconds += audio
@@ -39,6 +41,7 @@ export function summarizeUsage(rows: UsageRow[]): {
     else if (r.kind === 'evolucao') evolucoes++
     else if (r.kind === 'anamnese') anamneses++
     else if (r.kind === 'agente') agente++
+    else if (r.kind === 'comando') comandos++
     else transcricoesWhatsapp++
   }
   return {
@@ -48,6 +51,7 @@ export function summarizeUsage(rows: UsageRow[]): {
     anamneses,
     agente,
     transcricoesWhatsapp,
+    comandos,
     estimatedUsd: Math.round(usd * 100) / 100,
   }
 }

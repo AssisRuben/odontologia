@@ -4,12 +4,15 @@ import { useState } from 'react'
 import { LogOut } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { createClient } from '@/lib/supabase/client'
+import { limparPreferenciaVoz } from '@/lib/voz/preferencia'
 
 export function SairAdmin() {
   const [saindo, setSaindo] = useState(false)
   async function sair() {
     setSaindo(true)
     try {
+      // Logout apaga a preferência "Ok Dental neste computador" (como no menu do usuário).
+      limparPreferenciaVoz(localStorage)
       await createClient().auth.signOut()
     } finally {
       window.location.href = '/login'

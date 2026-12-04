@@ -28,6 +28,7 @@ export interface AnamnesisTemplate {
   clinic_id: string
   name: string
   questions: AnamnesisQuestion[]
+  is_default?: boolean
   created_at: string
 }
 
