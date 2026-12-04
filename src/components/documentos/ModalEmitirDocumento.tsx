@@ -10,7 +10,7 @@ import { dentistaTravado, ROTULO_TIPO, TITULO_TIPO, type Cabecalho, type TipoDoc
 import { cidadeDoEndereco, consultaDoDia, formatarCro, horarioDaConsulta, localEData } from '@/lib/documentos/formatar'
 import { MODELOS_RECEITA, type ItemReceita } from '@/lib/documentos/receitas'
 import {
-  finalidadeTexto, montarTexto, rotuloCiente, textoIncompleto, validarDados, type DadosDocumento, type OpcaoFinalidade,
+  finalidadeTexto, montarTexto, pendenciaFinalidade, rotuloCiente, validarDados, type DadosDocumento, type OpcaoFinalidade,
 } from '@/lib/documentos/textos'
 import { emitirDocumento, type DocumentoEmitido } from '@/lib/documentos/repo'
 import { dentistaInicial, hojeSp, itemVazio, pedeDuasVias } from '@/lib/documentos/emissao'
@@ -142,9 +142,8 @@ export default function ModalEmitirDocumento({ tipo, paciente, consultas, profes
   const faltando =
     (!data && 'Informe a data do documento.') ||
     (tipo === 'atestado_afastamento' && !inicio && 'Informe a data de início do afastamento.') ||
-    (temFinalidade && opcaoFinalidade === 'outra' && !finalidadeOutra.trim() && 'Descreva a finalidade.') ||
+    (temFinalidade && pendenciaFinalidade(opcaoFinalidade, finalidadeOutra, texto)) ||
     validarDados(dados) ||
-    (temFinalidade && textoIncompleto(texto) && 'Escolha a finalidade.') ||
     (!prof && 'Escolha o dentista.') ||
     (!texto.trim() && 'O texto do documento está vazio.') ||
     null

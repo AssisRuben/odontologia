@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  finalidadeTexto, montarTexto, rotuloCiente, textoIncompleto, validarDados, type DadosDocumento,
+  finalidadeTexto, montarTexto, pendenciaFinalidade, rotuloCiente, textoIncompleto, validarDados, type DadosDocumento,
 } from '@/lib/documentos/textos'
 
 const paciente = { nome: 'Maria da Silva', cpf: '12345678900' }
@@ -142,5 +142,31 @@ describe('rotuloCiente', () => {
     expect(rotuloCiente('atestado_periodo')).toBe('Paciente ou responsável')
     expect(rotuloCiente('declaracao_comparecimento')).toBe('Paciente ou responsável')
     expect(rotuloCiente('receituario')).toBeNull()
+  })
+})
+
+describe('pendenciaFinalidade', () => {
+  const comMarcador = 'Atesto, para [escolha a finalidade], que …'
+  it('sem opção e com o marcador pede para escolher', () => {
+    expect(pendenciaFinalidade(null, '', comMarcador)).toBe('Escolha a finalidade.')
+  })
+  it('Outra vazia pede para descrever', () => {
+    expect(pendenciaFinalidade('outra', '  ', comMarcador)).toBe('Descreva a finalidade.')
+  })
+  it('opção escolhida mas texto editado ainda com o marcador aponta o texto', () => {
+    expect(pendenciaFinalidade('trabalhistas', '', comMarcador)).toBe(
+      'Troque "[escolha a finalidade]" no texto ou clique em Refazer a partir do modelo.',
+    )
+  })
+  it('texto completo não tem pendência', () => {
+    expect(pendenciaFinalidade('escolares', '', 'Atesto, para fins escolares, que …')).toBeNull()
+  })
+})
+
+describe('finalidadeTexto sem "para" repetido', () => {
+  it('tira um "para" digitado no começo de Outra', () => {
+    expect(finalidadeTexto('outra', 'para fins de concurso')).toBe('fins de concurso')
+    expect(finalidadeTexto('outra', '  Para  fins de concurso')).toBe('fins de concurso')
+    expect(finalidadeTexto('outra', 'paraná')).toBe('paraná')
   })
 })

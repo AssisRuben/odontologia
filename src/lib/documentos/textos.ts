@@ -12,12 +12,22 @@ export const MARCADOR_FINALIDADE = '[escolha a finalidade]'
 export function finalidadeTexto(opcao: OpcaoFinalidade | null, outra: string): string {
   if (opcao === 'trabalhistas') return 'fins trabalhistas'
   if (opcao === 'escolares') return 'fins escolares'
-  if (opcao === 'outra') return outra.trim()
+  // O campo já mostra "para" na frente: um "para" digitado no começo sairia repetido.
+  if (opcao === 'outra') return outra.trim().replace(/^para\s+/i, '')
   return ''
 }
 
 export function textoIncompleto(texto: string): boolean {
   return texto.includes(MARCADOR_FINALIDADE)
+}
+
+/** O que falta para a finalidade estar completa no texto que será impresso, ou null. */
+export function pendenciaFinalidade(opcao: OpcaoFinalidade | null, outra: string, texto: string): string | null {
+  if (opcao === 'outra' && !outra.trim()) return 'Descreva a finalidade.'
+  if (!textoIncompleto(texto)) return null
+  return opcao
+    ? `Troque "${MARCADOR_FINALIDADE}" no texto ou clique em Refazer a partir do modelo.`
+    : 'Escolha a finalidade.'
 }
 
 /** Rótulo da linha de "Ciente" na folha; o receituário não tem. */
