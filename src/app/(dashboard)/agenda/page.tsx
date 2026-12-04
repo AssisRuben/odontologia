@@ -25,6 +25,7 @@ import { usePagamentosDasConsultas } from '@/components/agenda/usePagamentosDasC
 import { aConfirmarHoje, aguardandoHoje, emAtendimentoHoje, naSaidaHoje } from '@/lib/agenda/aguardando'
 import { acaoDoParametroFinalizar, corEspera, dataDoRetorno, minutosDesde, patchAoFinalizar, patchDaAcao, patchDesfazer, proximoPassoAoFinalizar, textoHa, type AcaoFluxo } from '@/lib/agenda/fluxo'
 import { formatHora, todayYmd } from '@/lib/messaging/time'
+import { aplicarCarga, ESTADO_AGENDA_INICIAL, type EstadoAgenda } from '@/lib/agenda/estado-agenda'
 import type { Appointment, Professional, Patient, InsurancePlan } from '@/types'
 import { cn } from '@/lib/utils'
 
@@ -145,7 +146,7 @@ function AgendaConteudo() {
     return () => window.removeEventListener('resize', checkMobile)
   }, [])
   const [currentDate, setCurrentDate] = useState(() => dataInicial(searchParams.get('data')))
-  const [agendaState, setAgendaState] = useState<{ appointments: Appointment[]; version: number }>({ appointments: [], version: 0 })
+  const [agendaState, setAgendaState] = useState<EstadoAgenda>(ESTADO_AGENDA_INICIAL)
   const appointments = agendaState.appointments
   const [professionals, setProfessionals] = useState<Professional[]>([])
   const [patients, setPatients] = useState<Patient[]>([])
@@ -350,7 +351,8 @@ function AgendaConteudo() {
     carregarConsultas(clinicId, janela).then(
       (lista) => {
         if (!ativo) return
-        setAgendaState(prev => ({ appointments: lista, version: prev.version + 1 }))
+        // Recarga do mesmo período (ações do card) não recria o calendário: a rolagem fica onde estava.
+        setAgendaState(prev => aplicarCarga(prev, lista, chaveJanela))
         setCargaConsultas({ chave: chaveJanela, erro: false })
       },
       (e) => {
@@ -411,7 +413,7 @@ function AgendaConteudo() {
       carregarConsultas(clinicId, janelaRef.current).then(
         (lista) => {
           if (!ativo) return
-          setAgendaState(prev => ({ appointments: lista, version: prev.version }))
+          setAgendaState(prev => ({ ...prev, appointments: lista }))
           setMarcasKey((k) => k + 1)
         },
         (e) => console.error('[agenda] erro ao atualizar consultas ao voltar para a aba:', e),

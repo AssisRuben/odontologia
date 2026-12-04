@@ -15,11 +15,11 @@ export function createAiDeps(admin: SupabaseClient, opts?: AiClientOptions): AiD
     async getStored(clinicId) {
       const { data, error } = await admin
         .from('ai_connections')
-        .select('api_key, api_key_last4, model_tier')
+        .select('api_key, api_key_last4, model_tier, voice_commands')
         .eq('clinic_id', clinicId)
         .maybeSingle()
       check(error)
-      return data ? (data as { api_key: string; api_key_last4: string; model_tier: AiTier }) : null
+      return data ? (data as { api_key: string; api_key_last4: string; model_tier: AiTier; voice_commands: boolean }) : null
     },
     async save(row) {
       const { error } = await admin.from('ai_connections').upsert(row, { onConflict: 'clinic_id' })
@@ -27,6 +27,10 @@ export function createAiDeps(admin: SupabaseClient, opts?: AiClientOptions): AiD
     },
     async remove(clinicId) {
       const { error } = await admin.from('ai_connections').delete().eq('clinic_id', clinicId)
+      check(error)
+    },
+    async setVoice(clinicId, ativo) {
+      const { error } = await admin.from('ai_connections').update({ voice_commands: ativo }).eq('clinic_id', clinicId)
       check(error)
     },
     async listUsage(clinicId, fromIso) {

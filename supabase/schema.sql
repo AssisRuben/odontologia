@@ -167,6 +167,7 @@ CREATE TABLE anamnesis_templates (
   clinic_id  UUID NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
   name       TEXT NOT NULL,
   questions  JSONB NOT NULL DEFAULT '[]',  -- [{ id, text, type: text|yesno|options, options? }]
+  is_default BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -1818,6 +1819,7 @@ CREATE TABLE IF NOT EXISTS ai_connections (
   api_key       TEXT NOT NULL,
   api_key_last4 TEXT NOT NULL,
   model_tier    TEXT NOT NULL DEFAULT 'economico' CHECK (model_tier IN ('economico','caprichado')),
+  voice_commands BOOLEAN NOT NULL DEFAULT FALSE,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -2082,7 +2084,7 @@ ALTER TABLE clinics ADD COLUMN IF NOT EXISTS agent_config JSONB NOT NULL DEFAULT
 -- ── ai_usage: usos novos ────────────────────────────────────
 
 ALTER TABLE ai_usage DROP CONSTRAINT IF EXISTS ai_usage_kind_check;
-ALTER TABLE ai_usage ADD CONSTRAINT ai_usage_kind_check CHECK (kind IN ('transcricao','evolucao','anamnese','agente','transcricao_whatsapp'));
+ALTER TABLE ai_usage ADD CONSTRAINT ai_usage_kind_check CHECK (kind IN ('transcricao','evolucao','anamnese','agente','transcricao_whatsapp','comando'));
 
 -- ============================================================
 -- AGENDAMENTO PELO AGENTE DO WHATSAPP (etapa 6b)
@@ -2172,6 +2174,51 @@ $fn$;
 
 REVOKE ALL ON FUNCTION public.book_whatsapp_appointment(UUID, UUID, UUID, TIMESTAMPTZ, TIMESTAMPTZ, TEXT, UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.book_whatsapp_appointment(UUID, UUID, UUID, TIMESTAMPTZ, TIMESTAMPTZ, TEXT, UUID) TO service_role;
+
+-- ── Marcar retorno por voz, sem conflito (service role) ──
+-- Serializa as gravações do mesmo profissional. Erros:
+--   HORARIO_OCUPADO   → já existe consulta ativa no intervalo
+--   CONSULTA_INVALIDA → profissional, paciente ou intervalo inválidos
+
+CREATE OR REPLACE FUNCTION public.book_voice_appointment(
+  p_clinic_id UUID, p_patient_id UUID, p_professional_id UUID,
+  p_start TIMESTAMPTZ, p_end TIMESTAMPTZ, p_notes TEXT
+) RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public
+AS $fn$
+DECLARE
+  v_id UUID;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext(p_professional_id::text));
+
+  IF p_start IS NULL OR p_end IS NULL OR p_end <= p_start
+     OR NOT EXISTS (SELECT 1 FROM professionals WHERE id = p_professional_id AND clinic_id = p_clinic_id)
+     OR NOT EXISTS (SELECT 1 FROM patients WHERE id = p_patient_id AND clinic_id = p_clinic_id)
+  THEN
+    RAISE EXCEPTION 'CONSULTA_INVALIDA';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM appointments
+    WHERE clinic_id = p_clinic_id
+      AND professional_id = p_professional_id
+      AND status NOT IN ('cancelled','no_show')
+      AND start_time < p_end AND end_time > p_start
+  ) THEN
+    RAISE EXCEPTION 'HORARIO_OCUPADO';
+  END IF;
+
+  INSERT INTO appointments (clinic_id, patient_id, professional_id, start_time, end_time, status, procedure, notes, source)
+  VALUES (p_clinic_id, p_patient_id, p_professional_id, p_start, p_end, 'scheduled', NULL, p_notes, 'voz')
+  RETURNING id INTO v_id;
+
+  RETURN v_id;
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION public.book_voice_appointment(UUID, UUID, UUID, TIMESTAMPTZ, TIMESTAMPTZ, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.book_voice_appointment(UUID, UUID, UUID, TIMESTAMPTZ, TIMESTAMPTZ, TEXT) TO service_role;
 
 -- ============================================================
 -- CONVÊNIOS: OPERADORAS, TABELA, GUIAS E LOTE DO MÊS (etapa 7a)

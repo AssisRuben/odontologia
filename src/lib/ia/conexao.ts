@@ -5,9 +5,10 @@ import type { AiClient } from './openai'
 import { monthStartIso, summarizeUsage, type UsageRow } from './uso'
 
 export interface AiDeps {
-  getStored(clinicId: string): Promise<{ api_key: string; api_key_last4: string; model_tier: AiTier } | null>
+  getStored(clinicId: string): Promise<{ api_key: string; api_key_last4: string; model_tier: AiTier; voice_commands: boolean } | null>
   save(row: { clinic_id: string; api_key: string; api_key_last4: string; model_tier: AiTier; updated_at: string }): Promise<void>
   remove(clinicId: string): Promise<void>
+  setVoice(clinicId: string, ativo: boolean): Promise<void>
   listUsage(clinicId: string, fromIso: string): Promise<UsageRow[]>
   makeClient(apiKey: string): AiClient
 }
@@ -76,6 +77,7 @@ export async function getAiView(clinicId: string, deps: AiDeps, now: Date): Prom
   last4: string | null
   modelTier: AiTier
   usoMes: ReturnType<typeof summarizeUsage>
+  vozComando: boolean
 }> {
   const [stored, rows] = await Promise.all([deps.getStored(clinicId), deps.listUsage(clinicId, monthStartIso(now))])
   return {
@@ -83,5 +85,17 @@ export async function getAiView(clinicId: string, deps: AiDeps, now: Date): Prom
     last4: stored?.api_key_last4 ?? null,
     modelTier: stored?.model_tier ?? 'economico',
     usoMes: summarizeUsage(rows),
+    vozComando: stored?.voice_commands ?? false,
   }
+}
+
+export async function setVozComando(clinicId: string, ativo: unknown, deps: AiDeps): Promise<SaveResult> {
+  if (typeof ativo !== 'boolean') return { ok: false, status: 422, error: 'Valor inválido' }
+  const stored = await deps.getStored(clinicId)
+  if (!stored) {
+    if (ativo) return { ok: false, status: 409, error: 'Conecte a IA antes de ativar o comando de voz' }
+    return { ok: true }
+  }
+  await deps.setVoice(clinicId, ativo)
+  return { ok: true }
 }

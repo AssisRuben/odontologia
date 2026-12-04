@@ -2,9 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { LogOut, Settings, User } from 'lucide-react'
+import { LogOut, Mic, Settings, User } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useClinicStore } from '@/store/clinicStore'
+import { useVozStore } from '@/store/vozStore'
+import { useVozDisponivel } from '@/components/voz/useVozDisponivel'
+import { gravarVozAtiva, lerVozAtiva, limparPreferenciaVoz } from '@/lib/voz/preferencia'
 
 /** Iniciais do nome (ex.: "Marco Fiusa" → "MF"). */
 function iniciais(nome: string | null): string {
@@ -18,7 +21,10 @@ function iniciais(nome: string | null): string {
 
 /** Avatar do topo: mostra quem está logado e permite sair. */
 export function MenuUsuario() {
-  const { professionalName } = useClinicStore()
+  const { professionalName, clinicId, userId } = useClinicStore()
+  const { disponivel: vozDisponivel } = useVozDisponivel()
+  const computadorAtivo = useVozStore((s) => s.computadorAtivo)
+  const setComputadorAtivo = useVozStore((s) => s.setComputadorAtivo)
   const [open, setOpen] = useState(false)
   const [email, setEmail] = useState<string | null>(null)
   const [saindo, setSaindo] = useState(false)
@@ -44,9 +50,22 @@ export function MenuUsuario() {
     return () => { cancelado = true }
   }, [open, email])
 
+  // Preferência deste computador, lida quando clínica e usuário são conhecidos.
+  useEffect(() => {
+    setComputadorAtivo(lerVozAtiva(localStorage, clinicId, userId))
+  }, [clinicId, userId, setComputadorAtivo])
+
+  function alternarVoz() {
+    const novo = !computadorAtivo
+    gravarVozAtiva(localStorage, clinicId, userId, novo)
+    setComputadorAtivo(novo)
+  }
+
   async function sair() {
     setSaindo(true)
     try {
+      limparPreferenciaVoz(localStorage)
+      setComputadorAtivo(false)
       await createClient().auth.signOut()
     } finally {
       window.location.href = '/login'
@@ -87,6 +106,24 @@ export function MenuUsuario() {
             <Settings className="w-4 h-4 text-tinta-3" />
             Configurações
           </Link>
+
+          {vozDisponivel && (
+            <button
+              role="menuitemcheckbox"
+              aria-checked={computadorAtivo}
+              onClick={alternarVoz}
+              className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-tinta-2 hover:bg-porcelana-2"
+            >
+              <Mic className="w-4 h-4 text-tinta-3" />
+              <span className="flex-1 text-left">Ok Dental neste computador</span>
+              <span
+                aria-hidden="true"
+                className={`relative inline-block w-8 h-[18px] rounded-full transition-colors ${computadorAtivo ? 'bg-petroleo' : 'bg-linha'}`}
+              >
+                <span className={`absolute top-0.5 left-0.5 w-[14px] h-[14px] rounded-full bg-white transition-transform ${computadorAtivo ? 'translate-x-[14px]' : ''}`} />
+              </span>
+            </button>
+          )}
 
           <button
             role="menuitem"

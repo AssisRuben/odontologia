@@ -13,6 +13,7 @@ import {
   type SpeechRecognitionLike,
   type SpeechResultEvent,
 } from './fala'
+import { useVozStore } from '@/store/vozStore'
 
 const MAX_SEGUNDOS = 600
 const ERRO_MICROFONE = 'Permita o uso do microfone no navegador.'
@@ -20,6 +21,7 @@ const ERRO_TRANSCRICAO = 'Não foi possível transcrever agora. Tente de novo.'
 const ERRO_DITADO = 'Não foi possível iniciar o ditado neste navegador.'
 const ERRO_GRAVADOR = 'Não foi possível gravar neste navegador.'
 const ERRO_GRANDE = 'Gravação grande demais para enviar. Grave trechos menores.'
+const DICA_OK_DENTAL = 'Ok Dental ativo'
 
 interface BarraVozProps {
   /** IA conectada (Gravar); null enquanto verifica. */
@@ -50,6 +52,8 @@ export function BarraVoz({ gravarDisponivel, onTexto, disabled, onOcupado }: Bar
   // APIs do navegador só no cliente: no servidor o snapshot é sempre vazio.
   const podeDitar = useSyncExternalStore(semAssinatura, () => getSpeechRecognition(window) !== null, () => false)
   const mime = useSyncExternalStore(semAssinatura, mimeSuportado, () => null)
+  // O Chrome só permite um reconhecimento por vez: com o Ok Dental escutando, a voz já vai para esta tela.
+  const okDental = useVozStore(s => s.ativo)
   const mostrar = botoesVoz({ podeDitar, podeGravar: mime !== null, iaConectada: gravarDisponivel })
 
   const onTextoRef = useRef(onTexto)
@@ -266,7 +270,13 @@ export function BarraVoz({ gravarDisponivel, onTexto, disabled, onOcupado }: Bar
           </button>
         )}
         {mostrar.ditar && livre && (
-          <button type="button" onClick={ditar} disabled={disabled} className={`${botao} ${neutro}`}>
+          <button
+            type="button"
+            onClick={ditar}
+            disabled={disabled || okDental}
+            title={okDental ? DICA_OK_DENTAL : undefined}
+            className={`${botao} ${neutro}`}
+          >
             <Mic className="w-4 h-4" /> Ditar
           </button>
         )}
@@ -276,10 +286,17 @@ export function BarraVoz({ gravarDisponivel, onTexto, disabled, onOcupado }: Bar
           </button>
         )}
         {mostrar.gravar && livre && (
-          <button type="button" onClick={gravar} disabled={disabled} className={`${botao} ${neutro}`}>
+          <button
+            type="button"
+            onClick={gravar}
+            disabled={disabled || okDental}
+            title={okDental ? DICA_OK_DENTAL : undefined}
+            className={`${botao} ${neutro}`}
+          >
             <Mic className="w-4 h-4" /> Gravar
           </button>
         )}
+        {okDental && livre && (mostrar.ditar || mostrar.gravar) && <span className="text-xs text-tinta-4">{DICA_OK_DENTAL}</span>}
         {modo === 'transcrevendo' && (
           <span className="inline-flex items-center gap-1.5 text-sm text-tinta-3">
             <Loader2 className="w-4 h-4 animate-spin" /> Transcrevendo…
