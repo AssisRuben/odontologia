@@ -43,7 +43,9 @@ describe.each(['2026-11-29-cargos-usuarios.sql', 'schema.sql'])('%s policies por
     expect(sec).toMatch(/FROM pg_policies\s+WHERE schemaname = 'public' AND tablename = t/)
     const lista = sec.match(/FOREACH t IN ARRAY ARRAY\[([^\]]+)\]/)![1]
     const nomes = lista.split(',').map((s) => s.trim().replace(/^'|'$/g, ''))
-    expect([...nomes].sort()).toEqual([...TABELAS].sort())
+    // appointment_tags veio depois (2026-12-04-etiquetas-consulta.sql); só o schema.sql a lista aqui.
+    const esperadas = file === 'schema.sql' ? [...TABELAS, 'appointment_tags'] : TABELAS
+    expect([...nomes].sort()).toEqual([...esperadas].sort())
   })
 
   it('payments_ler usa só financeiro', () => {

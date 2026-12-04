@@ -88,3 +88,18 @@ export function resumoTexto(r) {
   ]
   return linhas.join('\n')
 }
+
+/**
+ * Seção "Etiquetas" do resumo da gravação: só contagens (os nomes e os ids ficam no
+ * resultado-gravacao.json). `e` é o retorno de converter_etiquetas_codental ou { erro }.
+ */
+export function resumoEtiquetas(e) {
+  if (!e) return []
+  if (e.erro) return [`Etiquetas: não convertidas (erro ${e.erro}). Rode a chamada manual do README, seção Etiquetas.`]
+  const sobras = e.sobras ?? []
+  const deFora = sobras.reduce((s, x) => s + (x.etiquetas?.length ?? 0), 0)
+  return [
+    `Etiquetas: consultas marcadas ${e.consultas} | etiquetas criadas ${e.etiquetas_criadas} | nomes cortados em 30 caracteres ${(e.cortadas ?? []).length}`,
+    ...(sobras.length ? [`  consultas com mais de 10: ${sobras.length} (${deFora} etiqueta(s) de fora; veja "sobras" no resultado-gravacao.json)`] : []),
+  ]
+}

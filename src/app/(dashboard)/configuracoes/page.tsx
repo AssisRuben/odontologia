@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useClinicStore } from '@/store/clinicStore'
 import { rotaPermitida } from '@/lib/acesso/tela'
-import { Building2, Users, UserCog, ShieldCheck, CreditCard, MessageSquare, Shield, FileText, Wallet, Sparkles, Bot, FlaskConical, Receipt, ChevronRight } from 'lucide-react'
+import { Building2, Users, UserCog, ShieldCheck, CreditCard, MessageSquare, Shield, FileText, Wallet, Sparkles, Bot, FlaskConical, Receipt, Tag, ChevronRight } from 'lucide-react'
 
 const configCards = [
   {
@@ -54,6 +54,13 @@ const configCards = [
     description: 'Laboratórios usados nos trabalhos de prótese.',
     icon: FlaskConical,
     color: '#8B5CF6',
+  },
+  {
+    id: 'etiquetas',
+    title: 'Etiquetas da agenda',
+    description: 'Lembretes coloridos nas consultas, como Cirurgia ou Ligar.',
+    icon: Tag,
+    color: '#F59E0B',
   },
   {
     id: 'mensagens',
