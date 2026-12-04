@@ -22,7 +22,12 @@ export async function POST(req: NextRequest) {
     const p = parseComandoBody(body)
     if (!p.ok) return { status: p.status, body: { error: p.error } }
 
-    const ai = await getAiForClinic(clinicId, createAiDeps(admin))
+    const deps = createAiDeps(admin)
+    const stored = await deps.getStored(clinicId)
+    if (!stored) return { status: NO_KEY_ERROR.status, body: { error: NO_KEY_ERROR.error } }
+    // Clínica desligou o Ok Dental: recusa antes de chamar a IA.
+    if (stored.voice_commands !== true) return { status: 403, body: { error: 'Comando de voz desativado na clínica' } }
+    const ai = await getAiForClinic(clinicId, deps)
     if (!ai) return { status: NO_KEY_ERROR.status, body: { error: NO_KEY_ERROR.error } }
 
     const { data: clinica, error } = await admin

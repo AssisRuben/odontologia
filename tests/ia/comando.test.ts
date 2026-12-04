@@ -27,6 +27,28 @@ describe('resolverComando', () => {
   })
 })
 
+describe('resolverComando: prazo fora do limite', () => {
+  const r = (quantidade: number, unidade: 'dias' | 'semanas' | 'meses' | 'anos' = 'meses') =>
+    resolverComando({ ...base, prazo: { quantidade, unidade } }, '2026-12-03').dataAlvo
+  it('negativo → sem data', () => {
+    expect(r(-1)).toBeNull()
+  })
+  it('enorme → sem data (e não lança)', () => {
+    expect(r(121)).toBeNull()
+    expect(r(1e9, 'anos')).toBeNull()
+    expect(r(Number.MAX_VALUE, 'dias')).toBeNull()
+  })
+  it('NaN/Infinity → sem data', () => {
+    expect(r(Number.NaN)).toBeNull()
+    expect(r(Number.POSITIVE_INFINITY)).toBeNull()
+  })
+  it('limites 0 e 120 valem; fração é truncada', () => {
+    expect(r(0, 'dias')).toBe('2026-12-03')
+    expect(r(120, 'anos')).toBe('2146-12-03')
+    expect(r(2.7, 'dias')).toBe('2026-12-05')
+  })
+})
+
 describe('parseComandoBody', () => {
   it('valida o texto', () => {
     expect(parseComandoBody({ texto: '  ' }).ok).toBe(false)

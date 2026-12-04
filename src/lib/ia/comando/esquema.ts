@@ -54,6 +54,9 @@ export type Comando = {
 
 const YMD = /^(\d{4})-(\d{2})-(\d{2})$/
 
+/** Maior prazo aceito ("daqui a N ..."), em qualquer unidade; fora de [0, 120] o prazo é ignorado. */
+export const PRAZO_MAX = 120
+
 /** Data civil (meio-dia local, sem efeito de fuso); null se não for uma data real em YYYY-MM-DD. */
 function parseYmd(s: string): Date | null {
   const m = YMD.exec(s)
@@ -75,10 +78,12 @@ export function resolverComando(ia: ComandoIa, hojeYmd: string): Comando {
   const dt = ia.data ? parseYmd(ia.data) : null
   if (dt && ia.data && hoje && ia.data >= hojeYmd) {
     dataAlvo = ia.data
-  } else if (ia.prazo && hoje && Number.isFinite(ia.prazo.quantidade)) {
+  } else if (ia.prazo && hoje && Number.isFinite(ia.prazo.quantidade) && ia.prazo.quantidade >= 0 && ia.prazo.quantidade <= PRAZO_MAX) {
     const q = Math.trunc(ia.prazo.quantidade)
     const soma = { dias: addDays, semanas: addWeeks, meses: addMonths, anos: addYears }[ia.prazo.unidade]
-    dataAlvo = format(soma(hoje, q), 'yyyy-MM-dd')
+    const alvo = soma(hoje, q)
+    // Data inválida nunca derruba o comando: fica sem data-alvo.
+    dataAlvo = Number.isNaN(alvo.getTime()) ? null : format(alvo, 'yyyy-MM-dd')
   }
   return {
     acao: ia.acao,

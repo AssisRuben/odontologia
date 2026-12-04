@@ -7,6 +7,7 @@ let acessoAtual: Acesso
 const organize = vi.fn()
 const recordUsage = vi.fn()
 const getAiForClinic = vi.fn()
+const getStored = vi.fn()
 
 const admin = {
   from: () => ({
@@ -17,7 +18,7 @@ const admin = {
 vi.mock('@/lib/auth/currentClinic', () => ({ getAcesso: async () => acessoAtual }))
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => admin }))
 vi.mock('@/lib/ia/repo', () => ({
-  createAiDeps: () => ({}),
+  createAiDeps: () => ({ getStored: (...a: unknown[]) => getStored(...a) }),
   recordUsage: (...a: unknown[]) => recordUsage(...a),
 }))
 vi.mock('@/lib/ia/conexao', () => ({ getAiForClinic: (...a: unknown[]) => getAiForClinic(...a) }))
@@ -33,6 +34,7 @@ beforeEach(() => {
   organize.mockReset()
   recordUsage.mockReset().mockResolvedValue(undefined)
   getAiForClinic.mockReset().mockResolvedValue({ model: 'm', client: { organize } })
+  getStored.mockReset().mockResolvedValue({ api_key: 'k', api_key_last4: '1234', model_tier: 'economico', voice_commands: true })
 })
 
 describe('/api/ia/comando', () => {
@@ -44,7 +46,16 @@ describe('/api/ia/comando', () => {
   it('texto inválido → 422', async () => {
     expect((await POST(req({ texto: ' ' }))).status).toBe(422)
   })
+  it('clínica com comando de voz desligado → 403 sem chamar a IA', async () => {
+    getStored.mockResolvedValue({ api_key: 'k', api_key_last4: '1234', model_tier: 'economico', voice_commands: false })
+    const r = await POST(req({ texto: 'abrir Ana' }))
+    expect(r.status).toBe(403)
+    expect(await r.json()).toEqual({ error: 'Comando de voz desativado na clínica' })
+    expect(organize).not.toHaveBeenCalled()
+    expect(recordUsage).not.toHaveBeenCalled()
+  })
   it('sem chave de IA → NO_KEY_ERROR', async () => {
+    getStored.mockResolvedValue(null)
     getAiForClinic.mockResolvedValue(null)
     const r = await POST(req({ texto: 'abrir Ana' }))
     expect(r.status).toBe(NO_KEY_ERROR.status)
