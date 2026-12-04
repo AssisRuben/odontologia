@@ -153,7 +153,7 @@ Regra por tipo (decisão do dono):
 - A aba Documentos continua ligada ao módulo `pacientes`, como hoje.
 
 **Em nome de qual dentista (decisão do dono, opção "a"):**
-- Um usuário **ligado a um profissional** (`professionals.user_id = auth.uid()`) que não é o dono da clínica só emite em nome desse profissional. No modal, o campo dentista vem travado nele.
+- Um usuário **ligado a um profissional** (`clinic_users.professional_id` do vínculo do usuário) que não é o dono da clínica só emite em nome desse profissional. No modal, o campo dentista vem travado nele.
 - O **dono da clínica** e os usuários **sem profissional ligado** (por exemplo, a recepção) escolhem qualquer dentista da clínica. A recepção prepara o documento e o dentista assina.
 - A regra também é conferida no banco (no `WITH CHECK` do insert ou numa função), não só na tela.
 
