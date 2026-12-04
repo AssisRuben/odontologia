@@ -6,9 +6,9 @@ import { Mic, MicOff, Pause, Play, X } from 'lucide-react'
 import { ModalBaixaMaterial } from '@/components/kits/ModalBaixaMaterial'
 import type { EstadoEscuta } from '@/lib/voz/escuta'
 import type { EstadoVoz, Intencao, PacienteVoz } from '@/lib/voz/maquina'
-import { semBaixa } from '@/lib/voz/pendencias'
+import { semBaixa, semPaciente } from '@/lib/voz/pendencias'
 import { cn } from '@/lib/utils'
-import { useVozStore } from '@/store/vozStore'
+import { useVozStore, type PendenciasVoz } from '@/store/vozStore'
 
 export type AvisoVoz = { id: number; texto: string }
 
@@ -29,7 +29,10 @@ const TITULO: Record<Intencao['tipo'], string> = {
   retorno: 'Agendar retorno',
 }
 
-/** Indicador fixo (canto inferior esquerdo), painel grande de confirmação/escolha e avisos do Ok Dental. */
+/**
+ * Indicador fixo (canto inferior esquerdo), painel grande de confirmação/escolha e avisos do Ok Dental.
+ * Camadas em z-[80]: acima dos modais da página (z-[60]/z-[70]), para o clique no indicador nunca cair no fundo deles.
+ */
 export function PainelVoz({ estado, escuta, erroEscuta, agora, avisos, onPausar, onRetomar }: Props) {
   // Fila de baixas aberta pela faixa de pendências: um ModalBaixaMaterial por tratamento, fora do canto fixo.
   const [fila, setFila] = useState<string[]>([])
@@ -43,8 +46,13 @@ export function PainelVoz({ estado, escuta, erroEscuta, agora, avisos, onPausar,
   return (
     <div className="print:hidden">
       <Painel estado={estado} agora={agora} />
-      {fila.length > 0 && <ModalBaixaMaterial key={fila[0]} treatmentId={fila[0]} onClose={fecharBaixa} />}
-      <div className="fixed left-4 bottom-20 md:bottom-4 z-50 flex flex-col items-start gap-2 max-w-[calc(100vw-2rem)]">
+      {fila.length > 0 && (
+        // Acima dos modais da página, abaixo das camadas do Ok Dental.
+        <div className="relative z-[75]">
+          <ModalBaixaMaterial key={fila[0]} treatmentId={fila[0]} onClose={fecharBaixa} />
+        </div>
+      )}
+      <div className="fixed left-4 bottom-20 md:bottom-4 z-[80] flex flex-col items-start gap-2 max-w-[calc(100vw-2rem)]">
         {avisos.map((a) => (
           <div key={a.id} role="status" className="max-w-md rounded-xl bg-petroleo text-white px-4 py-3 text-lg shadow-lg">
             {a.texto}
@@ -57,33 +65,49 @@ export function PainelVoz({ estado, escuta, erroEscuta, agora, avisos, onPausar,
   )
 }
 
-/** O que a evolução salva por voz deixou para depois: baixa de material e retorno. */
+/** O que as evoluções salvas por voz deixaram para depois: uma linha por paciente (baixa de material e retorno). */
 function FaixaPendencias({ baixando, onDarBaixa }: { baixando: boolean; onDarBaixa(ids: string[]): void }) {
+  const lista = useVozStore((s) => s.pendencias)
+  if (lista.length === 0) return null
+  return (
+    <div role="status" className="max-w-md rounded-xl border border-linha bg-white px-4 py-3 shadow-lg space-y-3">
+      {lista.map((pend) => (
+        <LinhaPendencias key={pend.pacienteId} pend={pend} baixando={baixando} onDarBaixa={onDarBaixa} />
+      ))}
+    </div>
+  )
+}
+
+function LinhaPendencias({ pend, baixando, onDarBaixa }: { pend: PendenciasVoz; baixando: boolean; onDarBaixa(ids: string[]): void }) {
   const router = useRouter()
-  const pend = useVozStore((s) => s.pendencias)
 
   function agendarRetorno() {
-    if (!pend?.retorno) return
+    if (!pend.retorno) return
     const q = new URLSearchParams({ aba: 'consultas', retorno: pend.retorno.data, prof: pend.retorno.professionalId, motivo: pend.retorno.motivo })
     router.push(`/pacientes/${pend.pacienteId}?${q.toString()}`)
   }
 
+  function dispensar() {
+    const v = useVozStore.getState()
+    v.setPendencias(semPaciente(v.pendencias, pend.pacienteId))
+  }
+
   const partes: string[] = []
-  if (pend && pend.baixas.length > 0) partes.push(`baixa de material (${pend.baixas.length})`)
-  if (pend?.retorno) {
+  if (pend.baixas.length > 0) partes.push(`baixa de material (${pend.baixas.length})`)
+  if (pend.retorno) {
     const [, m, d] = pend.retorno.data.split('-')
     partes.push(`agendar retorno (${d}/${m})`)
   }
   const botao = 'h-8 px-3 rounded-lg border border-petroleo bg-petroleo-50 text-sm font-medium text-petroleo hover:bg-petroleo-100'
 
-  if (!pend || partes.length === 0) return null
+  if (partes.length === 0) return null
   return (
-    <div role="status" className="max-w-md rounded-xl border border-linha bg-white px-4 py-3 shadow-lg">
+    <div>
       <div className="flex items-start gap-3">
         <p className="flex-1 text-sm text-tinta">
           <span className="font-semibold">Pendências de {pend.pacienteNome}:</span> {partes.join(' · ')}
         </p>
-        <button type="button" onClick={() => useVozStore.getState().setPendencias(null)} aria-label="Dispensar pendências" title="Dispensar" className="p-1 -m-1 rounded-full text-tinta-4 hover:bg-porcelana hover:text-tinta-2">
+        <button type="button" onClick={dispensar} aria-label={`Dispensar pendências de ${pend.pacienteNome}`} title="Dispensar" className="p-1 -m-1 rounded-full text-tinta-4 hover:bg-porcelana hover:text-tinta-2">
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -180,8 +204,9 @@ function Painel({ estado, agora }: { estado: EstadoVoz; agora: number }) {
   }
 
   return (
-    <div className="fixed inset-x-0 top-[18vh] z-50 flex justify-center px-4 pointer-events-none">
-      <div role="dialog" aria-live="polite" aria-label="Ok Dental" className="pointer-events-auto w-full max-w-2xl rounded-2xl border border-linha bg-white shadow-2xl p-6 md:p-8">
+    // Sem controles: não bloqueia a página (pointer-events-none também no cartão).
+    <div className="fixed inset-x-0 top-[18vh] z-[80] flex justify-center px-4 pointer-events-none">
+      <div role="dialog" aria-live="polite" aria-label="Ok Dental" className="pointer-events-none w-full max-w-2xl rounded-2xl border border-linha bg-white shadow-2xl p-6 md:p-8">
         <div className="flex items-start justify-between gap-4">
           <p className="text-lg font-medium text-tinta-3">{titulo}</p>
           <span className="shrink-0 text-sm tabular-nums text-tinta-4">{restante}s</span>

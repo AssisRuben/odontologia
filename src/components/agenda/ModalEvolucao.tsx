@@ -14,6 +14,7 @@ import { ModalBaixaMaterial } from '@/components/kits/ModalBaixaMaterial'
 import type { Appointment, Professional } from '@/types'
 import { inicioEvolucao } from '@/lib/pacientes/novaEvolucao'
 import { useAlvoVoz, useVozStore, type AlvoVoz } from '@/store/vozStore'
+import { comPendencias } from '@/lib/voz/pendencias'
 
 interface Evolution {
   id: string
@@ -217,7 +218,8 @@ export function ModalEvolucao({ open, appointment, paciente, profissionalInicial
     if (useVozStore.getState().ativo) {
       // Por voz não abre baixa nem nova consulta: ficam na faixa de pendências do Ok Dental.
       if (ids.length > 0 || retorno) {
-        useVozStore.getState().setPendencias({ pacienteId: patientId, pacienteNome: inicio.patientName, baixas: ids, retorno })
+        const v = useVozStore.getState()
+        v.setPendencias(comPendencias(v.pendencias, { pacienteId: patientId, pacienteNome: inicio.patientName, baixas: ids, retorno }))
       }
       if (!montado.current) return { ok: true }
       setLoading(false)

@@ -50,7 +50,7 @@ describe('pacienteDaRota', () => {
 })
 
 describe('montarContexto', () => {
-  const base = { agora: 5, alvo: null, pacienteNaTela: null, professionalId: null, professionalName: null, dentistas: [], pendencias: null }
+  const base = { agora: 5, alvo: null, pacienteNaTela: null, professionalId: null, professionalName: null, dentistas: [], pendencias: [] }
 
   it('sem alvo nem dentista', () => {
     expect(montarContexto(base)).toEqual({
@@ -79,10 +79,20 @@ describe('montarContexto', () => {
   })
   it('pendência de retorno vem das pendências da evolução', () => {
     const pendencias = { pacienteId: 'p1', pacienteNome: 'Maria', baixas: ['t1'], retorno: { data: '2027-06-01', motivo: 'limpeza', professionalId: 'd1' } }
-    expect(montarContexto({ ...base, pendencias }).pendenciaRetorno).toEqual({
+    expect(montarContexto({ ...base, pendencias: [pendencias] }).pendenciaRetorno).toEqual({
       paciente: { id: 'p1', nome: 'Maria', idade: null }, dataAlvo: '2027-06-01', dentistaId: 'd1', motivo: 'limpeza',
     })
-    expect(montarContexto({ ...base, pendencias: { ...pendencias, retorno: null } }).pendenciaRetorno).toBeNull()
+    expect(montarContexto({ ...base, pendencias: [{ ...pendencias, retorno: null }] }).pendenciaRetorno).toBeNull()
+  })
+  it('várias pendências: prefere a do paciente na tela; senão a mais recente com retorno', () => {
+    const maria = { pacienteId: 'p1', pacienteNome: 'Maria', baixas: [], retorno: { data: '2027-06-01', motivo: 'limpeza', professionalId: 'd1' } }
+    const joao = { pacienteId: 'p2', pacienteNome: 'João', baixas: [], retorno: { data: '2027-07-01', motivo: 'canal', professionalId: 'd2' } }
+    const ze = { pacienteId: 'p3', pacienteNome: 'Zé', baixas: ['t1'], retorno: null }
+    const pendencias = [maria, joao, ze]
+    expect(montarContexto({ ...base, pendencias }).pendenciaRetorno?.paciente.id).toBe('p2')
+    expect(montarContexto({ ...base, pendencias, pacienteNaTela: { id: 'p1', nome: 'Maria', idade: 30 } }).pendenciaRetorno?.paciente.id).toBe('p1')
+    // Paciente na tela sem retorno pendente: cai na mais recente com retorno.
+    expect(montarContexto({ ...base, pendencias, pacienteNaTela: { id: 'p3', nome: 'Zé', idade: 30 } }).pendenciaRetorno?.paciente.id).toBe('p2')
   })
 })
 

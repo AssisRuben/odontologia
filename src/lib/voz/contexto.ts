@@ -3,6 +3,7 @@
 import { isUuid } from '@/lib/ia/uuid'
 import type { AlvoVoz, PendenciasVoz } from '@/store/vozStore'
 import type { ContextoVoz, DentistaVoz, EfeitoVoz, PacienteVoz } from './maquina'
+import { pendenciaDeRetorno } from './pendencias'
 
 /** Idade em anos completos na data local de `hoje`; null sem data válida (ou data futura). */
 export function idadeDe(birthdate: string | null | undefined, hoje: Date): number | null {
@@ -29,7 +30,7 @@ export type EntradaContexto = {
   professionalId: string | null
   professionalName: string | null
   dentistas: DentistaVoz[]
-  pendencias: PendenciasVoz | null
+  pendencias: PendenciasVoz[]
 }
 
 export function montarContexto(e: EntradaContexto): ContextoVoz {
@@ -39,15 +40,16 @@ export function montarContexto(e: EntradaContexto): ContextoVoz {
       ? { id: e.professionalId, nome: e.professionalName }
       : (e.dentistas.find((d) => d.id === e.professionalId) ?? null)
     : null
-  const r = e.pendencias?.retorno
+  const pend = pendenciaDeRetorno(e.pendencias, e.pacienteNaTela?.id ?? null)
+  const r = pend?.retorno
   return {
     agora: e.agora,
     tela: a ? { tipo: a.tipo, pacienteId: a.pacienteId, sujo: a.sujo(), precisaOrganizar: a.precisaOrganizar() } : null,
     pacienteNaTela: e.pacienteNaTela,
     dentistaDoUsuario: doUsuario,
     dentistas: e.dentistas,
-    pendenciaRetorno: r && e.pendencias
-      ? { paciente: { id: e.pendencias.pacienteId, nome: e.pendencias.pacienteNome, idade: null }, dataAlvo: r.data, dentistaId: r.professionalId, motivo: r.motivo }
+    pendenciaRetorno: r && pend
+      ? { paciente: { id: pend.pacienteId, nome: pend.pacienteNome, idade: null }, dataAlvo: r.data, dentistaId: r.professionalId, motivo: r.motivo }
       : null,
   }
 }

@@ -13,7 +13,7 @@ export type AlvoVoz = {
   trocarModelo?(nome: string): boolean
 }
 
-/** O que a evolução salva por voz deixou para depois (o modal não abre baixa nem nova consulta). */
+/** O que a evolução salva por voz deixou para depois (o modal não abre baixa nem nova consulta), por paciente. */
 export type PendenciasVoz = {
   pacienteId: string
   pacienteNome: string
@@ -25,7 +25,7 @@ type VozState = {
   ativo: boolean // assistente escutando (não pausado)
   computadorAtivo: boolean // preferência "Ok Dental neste computador"
   alvo: AlvoVoz | null
-  pendencias: PendenciasVoz | null
+  pendencias: PendenciasVoz[] // uma entrada por paciente, a mais recente no fim
   setAtivo(v: boolean): void
   setComputadorAtivo(v: boolean): void
   registrarAlvo(a: AlvoVoz): () => void
@@ -36,7 +36,7 @@ export const useVozStore = create<VozState>((set, get) => ({
   ativo: false,
   computadorAtivo: false,
   alvo: null,
-  pendencias: null,
+  pendencias: [],
   setAtivo: (v) => set({ ativo: v }),
   setComputadorAtivo: (v) => set({ computadorAtivo: v }),
   registrarAlvo: (a) => {
