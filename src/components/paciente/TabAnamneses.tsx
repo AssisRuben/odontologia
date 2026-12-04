@@ -13,6 +13,7 @@ import { mesclarAnamnese, conflitosAnamnese, linhasNovas, type IaAnamnese } from
 import { appendText } from '@/lib/ia/texto'
 import { acharModelo, modeloPadrao, estadoOrganizacao } from '@/lib/ia/anamnese/modelo'
 import { useAlvoVoz, useVozStore, type AlvoVoz } from '@/store/vozStore'
+import { useClinicStore } from '@/store/clinicStore'
 import type { AnamnesisTemplate, AnamnesisQuestion } from '@/types'
 
 interface Anamnese {
@@ -33,6 +34,7 @@ interface Props {
 
 export function TabAnamneses({ patientId, clinicId }: Props) {
   const podeEscrever = usePode('prontuario', 'write')
+  const permissoesCarregadas = useClinicStore((s) => s.permissoes !== null)
   const [anamneses, setAnamneses]   = useState<Anamnese[]>([])
   const [templates, setTemplates]   = useState<AnamnesisTemplate[]>([])
   const [loading, setLoading]       = useState(true)
@@ -70,19 +72,24 @@ export function TabAnamneses({ patientId, clinicId }: Props) {
   const vozParam = searchParams.get('voz')
   const modeloParam = searchParams.get('modelo')
   useEffect(() => {
-    if (vozParam !== 'anamnese' || loading || !podeEscrever) return
-    if (showModalRef.current) {
-      // Já aberto: não remonta (preserva o que foi ditado); só aplica o modelo pedido.
-      if (modeloParam) useVozStore.getState().alvo?.trocarModelo?.(modeloParam)
-    } else {
-      abrirModal(modeloParam)
+    if (vozParam !== 'anamnese') return
+    // Sem permissão (já carregada) para escrever no prontuário: só limpa voz/modelo da URL (mantém a aba).
+    const semPermissao = permissoesCarregadas && !podeEscrever
+    if (!semPermissao) {
+      if (loading || !podeEscrever) return
+      if (showModalRef.current) {
+        // Já aberto: não remonta (preserva o que foi ditado); só aplica o modelo pedido.
+        if (modeloParam) useVozStore.getState().alvo?.trocarModelo?.(modeloParam)
+      } else {
+        abrirModal(modeloParam)
+      }
     }
     const params = new URLSearchParams(searchParams.toString())
     params.delete('voz')
     params.delete('modelo')
     const qs = params.toString()
     router.replace(qs ? `${pathname}?${qs}` : pathname)
-  }, [vozParam, modeloParam, loading, podeEscrever]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [vozParam, modeloParam, loading, podeEscrever, permissoesCarregadas]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return (
     <div className="flex justify-center py-16">
@@ -283,17 +290,23 @@ function ModalNovaAnamnese({ patientId, clinicId, templates, modeloInicialId, on
     savingRef.current = true
     setSaving(true)
     setErroSalvar('')
-    const supabase = createClient()
-    const { error } = await supabase.from('anamneses').insert({
-      clinic_id: clinicId,
-      patient_id: patientId,
-      template_id: selectedTemplateId || null,
-      answers,
-      notes: notes || null,
-      ai_used: aiUsed,
-    })
-    savingRef.current = false
-    setSaving(false)
+    let error: { message: string } | null
+    try {
+      const supabase = createClient()
+      ;({ error } = await supabase.from('anamneses').insert({
+        clinic_id: clinicId,
+        patient_id: patientId,
+        template_id: selectedTemplateId || null,
+        answers,
+        notes: notes || null,
+        ai_used: aiUsed,
+      }))
+    } catch (e) {
+      error = { message: e instanceof Error ? e.message : 'falha de conexão' }
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
     if (error) {
       const msg = `Erro ao salvar: ${error.message}`
       setErroSalvar(msg)

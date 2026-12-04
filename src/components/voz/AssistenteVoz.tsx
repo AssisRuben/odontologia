@@ -48,6 +48,7 @@ function Assistente({ clinicId }: { clinicId: string }) {
   const dentistas = useRef<DentistaVoz[]>([])
   const despacharRef = useRef<(e: EventoVoz) => void>(() => {})
   const escutaRef = useRef<{ iniciar(): void; parar(): void } | null>(null)
+  const executorRef = useRef<{ novaGeracao(): void } | null>(null)
   const audio = useRef<AudioContext | null>(null)
   const proximoAviso = useRef(0)
 
@@ -57,9 +58,21 @@ function Assistente({ clinicId }: { clinicId: string }) {
     setTimeout(() => setAvisos((l) => l.filter((a) => a.id !== id)), AVISO_MS)
   }, [])
 
-  const bip = useCallback(() => {
+  /** Cria/retoma o AudioContext (o Chrome o deixa suspenso até um gesto do usuário). */
+  const prepararAudio = useCallback((): AudioContext | null => {
     try {
       const ctx = (audio.current ??= new AudioContext())
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
+      return ctx
+    } catch {
+      return null
+    }
+  }, [])
+
+  const bip = useCallback(() => {
+    try {
+      const ctx = prepararAudio()
+      if (!ctx) return
       const osc = ctx.createOscillator()
       osc.frequency.value = 880
       osc.connect(ctx.destination)
@@ -68,7 +81,7 @@ function Assistente({ clinicId }: { clinicId: string }) {
     } catch {
       // sem áudio: segue sem bip
     }
-  }, [])
+  }, [prepararAudio])
 
   // Executor dos efeitos e escuta: vivem enquanto o assistente estiver montado.
   useEffect(() => {
@@ -105,6 +118,7 @@ function Assistente({ clinicId }: { clinicId: string }) {
       },
       fetch: (...a) => fetch(...a),
     })
+    executorRef.current = executor
 
     despacharRef.current = (evento) => {
       const { professionalId, professionalName } = useClinicStore.getState()
@@ -132,6 +146,7 @@ function Assistente({ clinicId }: { clinicId: string }) {
     return () => {
       despacharRef.current = () => {}
       executor.encerrar()
+      executorRef.current = null
       escutaRef.current?.parar()
       escutaRef.current = null
       useVozStore.getState().setAtivo(false)
@@ -181,11 +196,16 @@ function Assistente({ clinicId }: { clinicId: string }) {
     return () => clearInterval(t)
   }, [temPrazo])
 
+  // Cliques no indicador são gesto do usuário: aproveitam para liberar o áudio do bip.
   function pausar() {
+    prepararAudio()
     despacharRef.current({ tipo: 'pausar' })
   }
 
   function retomar() {
+    prepararAudio()
+    // Resultados de antes da pausa não valem mais.
+    executorRef.current?.novaGeracao()
     despacharRef.current({ tipo: 'retomar' })
     escutaRef.current?.iniciar()
   }

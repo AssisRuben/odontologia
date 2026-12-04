@@ -32,18 +32,23 @@ type Desfecho = { tipo: 'concluido'; mensagem: string } | { tipo: 'falhou'; mens
 
 class Encerrado extends Error {}
 
-export function criarExecutor(d: DepsExecutor): { executar(e: EfeitoVoz): void; encerrar(): void } {
+export function criarExecutor(d: DepsExecutor): { executar(e: EfeitoVoz): void; encerrar(): void; novaGeracao(): void } {
   const ativos = new Set<AbortController>()
   let encerrado = false
+  /**
+   * Geração: sobe ao pausar (efeito `pararEscuta`) e ao retomar (`novaGeracao`). Resultado de
+   * interpretar/buscar iniciado numa geração antiga é descartado; desfecho de salvar/marcar vira aviso.
+   */
+  let geracao = 0
 
-  function despachar(e: EventoVoz) {
-    if (!encerrado) d.despachar(e)
+  function despachar(g: number, e: EventoVoz) {
+    if (!encerrado && g === geracao) d.despachar(e)
   }
 
   /** Desfecho de algo iniciado em `executando`: se a pessoa pausou no meio, ainda mostra o resultado. */
-  function desfecho(e: Desfecho) {
+  function desfecho(g: number, e: Desfecho) {
     if (encerrado) return
-    if (d.fase() === 'executando') d.despachar(e)
+    if (g === geracao && d.fase() === 'executando') d.despachar(e)
     else d.avisar(e.mensagem)
   }
 
@@ -73,64 +78,69 @@ export function criarExecutor(d: DepsExecutor): { executar(e: EfeitoVoz): void; 
   const erroDe = (j: Record<string, unknown>) => (typeof j.error === 'string' && j.error ? j.error : ERRO_AGORA)
 
   async function tela(qual: 'organizar' | 'salvar', padrao: string) {
+    const g = geracao
     const a = d.alvo()
-    if (!a) return desfecho({ tipo: 'falhou', mensagem: TXT_NADA_SALVAR })
+    if (!a) return desfecho(g, { tipo: 'falhou', mensagem: TXT_NADA_SALVAR })
     let t: ReturnType<typeof setTimeout> | undefined
     try {
       const prazo = new Promise<never>((_, rej) => { t = setTimeout(() => rej(new Error('prazo')), PRAZO_TELA_MS) })
       const r = await Promise.race([qual === 'organizar' ? a.organizar() : a.salvar(), prazo])
-      desfecho(r.ok ? { tipo: 'concluido', mensagem: r.mensagem ?? padrao } : { tipo: 'falhou', mensagem: r.mensagem ?? ERRO_AGORA })
+      desfecho(g, r.ok ? { tipo: 'concluido', mensagem: r.mensagem ?? padrao } : { tipo: 'falhou', mensagem: r.mensagem ?? ERRO_AGORA })
     } catch {
-      desfecho({ tipo: 'falhou', mensagem: ERRO_AGORA })
+      desfecho(g, { tipo: 'falhou', mensagem: ERRO_AGORA })
     } finally {
       clearTimeout(t)
     }
   }
 
   async function interpretar(texto: string) {
+    const g = geracao
     try {
       const { ok, j } = await postar('/api/ia/comando', { texto })
-      if (ok && typeof j.acao === 'string') despachar({ tipo: 'interpretado', comando: j as unknown as Comando })
-      else despachar({ tipo: 'falhaIa', mensagem: ok ? ERRO_AGORA : erroDe(j) })
+      if (ok && typeof j.acao === 'string') despachar(g, { tipo: 'interpretado', comando: j as unknown as Comando })
+      else despachar(g, { tipo: 'falhaIa', mensagem: ok ? ERRO_AGORA : erroDe(j) })
     } catch (e) {
-      if (!(e instanceof Encerrado)) despachar({ tipo: 'falhaIa', mensagem: ERRO_AGORA })
+      if (!(e instanceof Encerrado)) despachar(g, { tipo: 'falhaIa', mensagem: ERRO_AGORA })
     }
   }
 
   async function buscarPacientes(nome: string) {
+    const g = geracao
     try {
       const lista = await comPrazo((s) => d.buscarPacientes(nome, s))
-      despachar({ tipo: 'pacientes', lista })
+      despachar(g, { tipo: 'pacientes', lista })
     } catch (e) {
-      if (!(e instanceof Encerrado)) despachar({ tipo: 'falhou', mensagem: ERRO_AGORA })
+      if (!(e instanceof Encerrado)) despachar(g, { tipo: 'falhou', mensagem: ERRO_AGORA })
     }
   }
 
   async function buscarHorarios(dentistaId: string, dataAlvo: string, periodo: 'manha' | 'tarde' | null) {
+    const g = geracao
     try {
       const { ok, j } = await postar('/api/voz/retorno/horarios', { professionalId: dentistaId, dataAlvo, periodo })
-      if (!ok || !Array.isArray(j.ofertas)) return despachar({ tipo: 'falhou', mensagem: erroDe(j) })
+      if (!ok || !Array.isArray(j.ofertas)) return despachar(g, { tipo: 'falhou', mensagem: erroDe(j) })
       const ofertas: OfertaVoz[] = (j.ofertas as OfertaVoz[]).map(({ n, start, end, professional_id, texto }) => ({ n, start, end, professional_id, texto }))
-      if (j.relaxou === true && ofertas.length > 0) d.avisar(TXT_RELAXOU)
-      despachar({ tipo: 'horarios', ofertas })
+      if (j.relaxou === true && ofertas.length > 0 && g === geracao) d.avisar(TXT_RELAXOU)
+      despachar(g, { tipo: 'horarios', ofertas })
     } catch (e) {
-      if (!(e instanceof Encerrado)) despachar({ tipo: 'falhou', mensagem: ERRO_AGORA })
+      if (!(e instanceof Encerrado)) despachar(g, { tipo: 'falhou', mensagem: ERRO_AGORA })
     }
   }
 
   async function marcarRetorno(pacienteId: string, oferta: OfertaVoz, motivo: string | null) {
+    const g = geracao
     try {
       const { ok, status, j } = await postar('/api/voz/retorno', {
         patientId: pacienteId, professionalId: oferta.professional_id, start: oferta.start, end: oferta.end, motivo,
       })
       if (ok) {
         if (!encerrado) d.retornoMarcado(pacienteId)
-        desfecho({ tipo: 'concluido', mensagem: `Retorno marcado: ${oferta.texto}` })
+        desfecho(g, { tipo: 'concluido', mensagem: `Retorno marcado: ${oferta.texto}` })
       }
-      else if (status === 409) desfecho({ tipo: 'falhou', mensagem: typeof j.error === 'string' ? j.error : TEXTO_OCUPADO, reofertar: true })
-      else desfecho({ tipo: 'falhou', mensagem: erroDe(j) })
+      else if (status === 409) desfecho(g, { tipo: 'falhou', mensagem: typeof j.error === 'string' ? j.error : TEXTO_OCUPADO, reofertar: true })
+      else desfecho(g, { tipo: 'falhou', mensagem: erroDe(j) })
     } catch (e) {
-      if (!(e instanceof Encerrado)) desfecho({ tipo: 'falhou', mensagem: ERRO_AGORA })
+      if (!(e instanceof Encerrado)) desfecho(g, { tipo: 'falhou', mensagem: ERRO_AGORA })
     }
   }
 
@@ -153,12 +163,17 @@ export function criarExecutor(d: DepsExecutor): { executar(e: EfeitoVoz): void; 
       }
       case 'buscarHorarios': void buscarHorarios(e.dentistaId, e.dataAlvo, e.periodo); return
       case 'marcarRetorno': void marcarRetorno(e.pacienteId, e.oferta, e.motivo); return
-      case 'pararEscuta': return d.pararEscuta()
+      case 'pararEscuta':
+        geracao++
+        return d.pararEscuta()
     }
   }
 
   return {
     executar,
+    novaGeracao() {
+      geracao++
+    },
     encerrar() {
       encerrado = true
       ativos.forEach((c) => c.abort())

@@ -149,6 +149,48 @@ describe('executor do Ok Dental', () => {
     expect(avisos).toEqual(['Salvo'])
   })
 
+  it('pausa/retomada: interpretar/buscar de antes são descartados; salvar/marcar viram aviso', async () => {
+    let soltar: (r: Response) => void = () => {}
+    const f = vi.fn(() => new Promise<Response>((res) => { soltar = res }))
+    let liberarBusca: (l: never[]) => void = () => {}
+    const { ex, eventos, avisos } = montar({
+      fetch: f as unknown as typeof fetch,
+      buscarPacientes: () => new Promise((res) => { liberarBusca = res }),
+    })
+    ex.executar({ tipo: 'interpretar', texto: 'abrir Maria' })
+    const soltarInterpretar = soltar
+    ex.executar({ tipo: 'buscarPacientes', nome: 'Maria' })
+    ex.executar({ tipo: 'buscarHorarios', dentistaId: 'd1', dataAlvo: '2027-06-01', periodo: null })
+    const soltarHorarios = soltar
+    ex.executar({ tipo: 'marcarRetorno', pacienteId: 'p1', oferta, motivo: null })
+    const soltarMarcar = soltar
+    ex.executar({ tipo: 'pararEscuta' }) // pausou
+    ex.novaGeracao() // retomou
+    soltarInterpretar(resposta(200, { acao: 'abrir_paciente', paciente: 'Maria', modelo: null, dentista: null, dataAlvo: null, periodo: null }))
+    liberarBusca([])
+    soltarHorarios(resposta(200, { ofertas: [oferta], relaxou: true }))
+    soltarMarcar(resposta(200, {}))
+    await vi.runAllTimersAsync()
+    expect(eventos).toEqual([])
+    expect(avisos).toEqual([`Retorno marcado: ${oferta.texto}`])
+  })
+
+  it('novaGeracao sozinha (retomar) também descarta o interpretar pendente', async () => {
+    const comando = { acao: 'abrir_paciente', paciente: 'Maria', modelo: null, dentista: null, dataAlvo: null, periodo: null }
+    let soltar: (r: Response) => void = () => {}
+    const f = vi.fn(() => new Promise<Response>((res) => { soltar = res }))
+    const { ex, eventos } = montar({ fetch: f as unknown as typeof fetch })
+    ex.executar({ tipo: 'interpretar', texto: 'x' })
+    const soltarVelho = soltar
+    ex.novaGeracao()
+    ex.executar({ tipo: 'interpretar', texto: 'y' })
+    const soltarNovo = soltar
+    soltarVelho(resposta(200, { ...comando, paciente: 'Velho' }))
+    soltarNovo(resposta(200, comando))
+    await vi.runAllTimersAsync()
+    expect(eventos).toEqual([{ tipo: 'interpretado', comando }])
+  })
+
   it('encerrar aborta o que está pendente sem despachar', async () => {
     const { ex, eventos } = montar()
     ex.executar({ tipo: 'interpretar', texto: 'x' })
