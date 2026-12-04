@@ -9,7 +9,9 @@ import { usePode } from '@/lib/acesso/tela'
 import { dentistaTravado, ROTULO_TIPO, TITULO_TIPO, type Cabecalho, type TipoDocumento } from '@/lib/documentos/tipos'
 import { cidadeDoEndereco, consultaDoDia, formatarCro, horarioDaConsulta, localEData } from '@/lib/documentos/formatar'
 import { MODELOS_RECEITA, type ItemReceita } from '@/lib/documentos/receitas'
-import { montarTexto, validarDados, type DadosDocumento } from '@/lib/documentos/textos'
+import {
+  finalidadeTexto, montarTexto, rotuloCiente, textoIncompleto, validarDados, type DadosDocumento, type OpcaoFinalidade,
+} from '@/lib/documentos/textos'
 import { emitirDocumento, type DocumentoEmitido } from '@/lib/documentos/repo'
 import { dentistaInicial, hojeSp, itemVazio, pedeDuasVias } from '@/lib/documentos/emissao'
 import JanelaImpressao from './JanelaImpressao'
@@ -65,6 +67,11 @@ export default function ModalEmitirDocumento({ tipo, paciente, consultas, profes
   const [acompNome, setAcompNome] = useState('')
   const [acompCpf, setAcompCpf] = useState('')
   // Receituário
+  // Atestados e declarações: finalidade obrigatória (abre sem opção) e linha de Ciente.
+  const [opcaoFinalidade, setOpcaoFinalidade] = useState<OpcaoFinalidade | null>(null)
+  const [finalidadeOutra, setFinalidadeOutra] = useState('')
+  const [incluirCiente, setIncluirCiente] = useState(true)
+
   const [itens, setItens] = useState<ItemReceita[]>(() => [itemVazio()])
   const [viasManual, setViasManual] = useState<boolean | null>(null)
 
@@ -111,20 +118,22 @@ export default function ModalEmitirDocumento({ tipo, paciente, consultas, profes
 
   const dados: DadosDocumento = (() => {
     const base = { paciente: pessoa, data }
+    const finalidade = finalidadeTexto(opcaoFinalidade, finalidadeOutra)
     switch (tipo) {
       case 'atestado_afastamento':
-        return { ...base, tipo, dias: diasNum, inicio, cid: cid.trim() || null, cidAutorizado }
+        return { ...base, tipo, finalidade, dias: diasNum, inicio, cid: cid.trim() || null, cidAutorizado }
       case 'atestado_periodo':
-        return { ...base, tipo, horaInicio: horas.inicio, horaFim: horas.fim, repouso }
+        return { ...base, tipo, finalidade, horaInicio: horas.inicio, horaFim: horas.fim, repouso }
       case 'declaracao_comparecimento':
-        return { ...base, tipo, horaInicio: horas.inicio, horaFim: horas.fim }
+        return { ...base, tipo, finalidade, horaInicio: horas.inicio, horaFim: horas.fim }
       case 'declaracao_acompanhante':
-        return { ...base, tipo, horaInicio: horas.inicio, horaFim: horas.fim, acompanhante: { nome: acompNome, cpf: acompCpf.trim() || null } }
+        return { ...base, tipo, finalidade, horaInicio: horas.inicio, horaFim: horas.fim, acompanhante: { nome: acompNome, cpf: acompCpf.trim() || null } }
       case 'receituario':
         return { ...base, tipo, itens }
     }
   })()
 
+  const temFinalidade = tipo !== 'receituario'
   const datasOk = !!data && (tipo !== 'atestado_afastamento' || !!inicio)
   const textoAuto = datasOk ? montarTexto(dados) : ''
   const texto = textoEditado ?? textoAuto
@@ -133,7 +142,9 @@ export default function ModalEmitirDocumento({ tipo, paciente, consultas, profes
   const faltando =
     (!data && 'Informe a data do documento.') ||
     (tipo === 'atestado_afastamento' && !inicio && 'Informe a data de início do afastamento.') ||
+    (temFinalidade && opcaoFinalidade === 'outra' && !finalidadeOutra.trim() && 'Descreva a finalidade.') ||
     validarDados(dados) ||
+    (temFinalidade && textoIncompleto(texto) && 'Escolha a finalidade.') ||
     (!prof && 'Escolha o dentista.') ||
     (!texto.trim() && 'O texto do documento está vazio.') ||
     null
@@ -179,6 +190,7 @@ export default function ModalEmitirDocumento({ tipo, paciente, consultas, profes
       clinica: { nome: clinica.name, endereco: clinica.address, telefone: clinica.phone },
       dentista: { nome: prof.name, cro },
       local: localEData(cidade, data),
+      ciente: incluirCiente ? rotuloCiente(tipo) : null,
     }
     const r = await emitirDocumento(createClient(), {
       clinicId,
@@ -308,6 +320,38 @@ export default function ModalEmitirDocumento({ tipo, paciente, consultas, profes
                   </select>
                 </div>
               )}
+            </div>
+          )}
+
+          {temFinalidade && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className={label} htmlFor="doc-finalidade">Finalidade</label>
+                  <select id="doc-finalidade" value={opcaoFinalidade ?? ''}
+                    onChange={(e) => setOpcaoFinalidade((e.target.value || null) as OpcaoFinalidade | null)} className={select}>
+                    <option value="">Escolha…</option>
+                    <option value="trabalhistas">Trabalhistas</option>
+                    <option value="escolares">Escolares</option>
+                    <option value="outra">Outra</option>
+                  </select>
+                </div>
+                {opcaoFinalidade === 'outra' && (
+                  <div className="col-span-2">
+                    <label className={label} htmlFor="doc-finalidade-outra">Complete a frase</label>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-tinta-2">para</span>
+                      <input id="doc-finalidade-outra" value={finalidadeOutra} placeholder="fins de concurso público"
+                        onChange={(e) => setFinalidadeOutra(e.target.value)} className={input} />
+                    </div>
+                  </div>
+                )}
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer text-sm text-tinta">
+                <input type="checkbox" checked={incluirCiente} onChange={(e) => setIncluirCiente(e.target.checked)}
+                  className="w-4 h-4 rounded border-linha-forte" />
+                Incluir linha de Ciente ({rotuloCiente(tipo)?.toLowerCase()} assina)
+              </label>
             </div>
           )}
 
