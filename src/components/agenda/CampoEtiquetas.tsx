@@ -7,7 +7,7 @@ import {
   CORES_ETIQUETA,
   MAX_NOME_ETIQUETA,
   PALETA_ETIQUETAS,
-  alternarEtiqueta,
+  alternarPreservando,
   corPadraoNova,
   etiquetasDaConsulta,
   type CorEtiqueta,
@@ -57,23 +57,21 @@ export function CampoEtiquetas({
   const porId = useMemo(() => new Map(etiquetas.map((e) => [e.id, e])), [etiquetas])
   const escolhidas = etiquetasDaConsulta({ tag_ids: valor }, porId)
 
+  // Fecha o painel; o formulário de criar e os erros só existem com ele aberto.
   function fechar() {
     setAberto(false)
     setCriando(false)
     setErro('')
     setErroCriar('')
   }
+  const fecharRef = useRef(fechar)
+  useEffect(() => { fecharRef.current = fechar })
 
   // Clique fora fecha.
   useEffect(() => {
     if (!aberto) return
     function aoClicar(e: MouseEvent) {
-      if (raiz.current && !raiz.current.contains(e.target as Node)) {
-        setAberto(false)
-        setCriando(false)
-        setErro('')
-        setErroCriar('')
-      }
+      if (raiz.current && !raiz.current.contains(e.target as Node)) fecharRef.current()
     }
     document.addEventListener('mousedown', aoClicar)
     return () => document.removeEventListener('mousedown', aoClicar)
@@ -83,9 +81,9 @@ export function CampoEtiquetas({
     if (criando) campoNome.current?.focus()
   }, [criando])
 
-  // Ids que não existem mais (etiqueta excluída) não contam no limite; o banco os descarta ao salvar.
+  // Ids que a tela não conhece (outra aba, lista que não carregou) são mantidos; o banco descarta os excluídos.
   function marcar(tagId: string) {
-    const r = alternarEtiqueta(valor.filter((x) => porId.has(x)), tagId)
+    const r = alternarPreservando(valor, new Set(porId.keys()), tagId)
     setErro(r.erro ?? '')
     if (!r.erro) onChange(r.ids)
   }
@@ -162,7 +160,7 @@ export function CampoEtiquetas({
       {aberto && (
         <div id={`${id}-painel`} className="mt-1 rounded-lg border border-linha bg-white">
           {etiquetas.length > 0 && (
-            <ul role="group" aria-labelledby={`${id}-rotulo`} className="max-h-56 overflow-y-auto py-1">
+            <ul aria-labelledby={`${id}-rotulo`} className="max-h-56 overflow-y-auto py-1">
               {etiquetas.map((e) => (
                 <li key={e.id}>
                   <label className="flex items-center gap-2.5 px-3 py-2 text-sm text-tinta cursor-pointer hover:bg-porcelana has-[:focus-visible]:bg-porcelana">

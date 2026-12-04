@@ -7,6 +7,7 @@ import {
   MAX_ETIQUETAS,
   PALETA_ETIQUETAS,
   alternarEtiqueta,
+  alternarPreservando,
   corPadraoNova,
   etiquetasDaConsulta,
   filtrarPorEtiqueta,
@@ -136,5 +137,32 @@ describe('corPadraoNova', () => {
     const todas = CORES_ETIQUETA.map((c, i) => et(String(i), c, c))
     expect(corPadraoNova(todas)).toBe('vermelho')
     expect(corPadraoNova([...todas, et('x', 'X', 'vermelho')])).toBe('laranja')
+  })
+})
+
+describe('alternarPreservando', () => {
+  const conhecidos = new Set(['a', 'b', 'c'])
+
+  it('mantém ids desconhecidos ao marcar e ao desmarcar', () => {
+    expect(alternarPreservando(['x', 'a'], conhecidos, 'b')).toEqual({ ids: ['x', 'a', 'b'] })
+    expect(alternarPreservando(['x', 'a', 'b'], conhecidos, 'a')).toEqual({ ids: ['x', 'b'] })
+  })
+
+  it('marca um id que a lista ainda não tem (recém-criado) sem perder os outros', () => {
+    expect(alternarPreservando(['x', 'a'], new Set(), 'novo')).toEqual({ ids: ['x', 'a', 'novo'] })
+  })
+
+  it('não duplica: desmarca o id mesmo que ele não esteja na lista', () => {
+    expect(alternarPreservando(['x', 'a'], conhecidos, 'x')).toEqual({ ids: ['a'] })
+  })
+
+  it('o limite de 10 conta só os ids conhecidos', () => {
+    const dez = Array.from({ length: 10 }, (_, i) => `k${i}`)
+    const todos = new Set([...dez, 'novo'])
+    const valor = ['velho1', 'velho2', ...dez.slice(0, 9)]
+    expect(alternarPreservando(valor, todos, 'k9').ids).toEqual([...valor, 'k9'])
+    const r = alternarPreservando([...valor, 'k9'], todos, 'novo')
+    expect(r.erro).toMatch(/até 10/)
+    expect(r.ids).toEqual([...valor, 'k9'])
   })
 })

@@ -92,3 +92,15 @@ export function corPadraoNova(etiquetas: Pick<Etiqueta, 'color'>[]): CorEtiqueta
   for (const e of etiquetas) uso.set(e.color, (uso.get(e.color) ?? 0) + 1)
   return CORES_ETIQUETA.reduce((melhor, c) => ((uso.get(c) ?? 0) < (uso.get(melhor) ?? 0) ? c : melhor))
 }
+
+/**
+ * Marca ou desmarca `id` sem perder os ids que a tela não conhece (etiqueta criada em outra aba,
+ * ou lista que não carregou). O limite conta só os conhecidos (o próprio `id` conta como conhecido);
+ * ids de etiquetas excluídas o banco descarta antes de contar.
+ */
+export function alternarPreservando(valor: string[], conhecidos: Set<string>, id: string): { ids: string[]; erro?: string } {
+  const conhece = (x: string) => conhecidos.has(x) || x === id
+  const r = alternarEtiqueta(valor.filter(conhece), id)
+  if (r.erro) return { ids: valor, erro: r.erro }
+  return { ids: [...valor.filter((x) => !conhece(x)), ...r.ids] }
+}
