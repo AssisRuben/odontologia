@@ -864,6 +864,11 @@ await cenario('Fechar o dia: depois da etapa 2, o arquivo da entrega (2x) devolv
   confere('com o arquivo da entrega 2x: Dono liga o fechamento', liga.affectedRows === 1, liga)
   const desliga = await altera('NULL')
   confere('com o arquivo da entrega 2x: Dono desliga o fechamento', desliga.affectedRows === 1, desliga)
+  await altera(`'2000-01-01'`)
+  confere('data passada ao ligar: servidor carimba agora', await valor(db, `SELECT auto_close_since > now() - interval '1 minute' FROM clinics WHERE id = $1`, [cl]) === true)
+  await db.query(`UPDATE clinics SET messaging_config = '{"timezone":"Lugar/Nenhum"}'::jsonb WHERE id = $1`, [cl])
+  const exec = await db.query('SELECT public.fechar_dia_atendimentos()').then(() => 'ok').catch((e) => e.message)
+  confere('fuso inválido não derruba o fechamento', exec === 'ok', exec)
 })
 
 await cenario('RLS: banco novo (schema.sql atual, Donos pelo cadastro da etapa 3)', async () => {

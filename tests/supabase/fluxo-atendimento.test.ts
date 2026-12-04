@@ -43,6 +43,25 @@ describe.each(['2026-12-03-fluxo-atendimento.sql', 'schema.sql'])('%s', (file) =
     expect(sql).toContain('finished_at = COALESCE(finished_at, end_time)')
     expect(sql).toContain('REVOKE EXECUTE ON FUNCTION public.fechar_dia_atendimentos() FROM PUBLIC, anon, authenticated')
   })
+
+  it('o fechamento valida o fuso e isola cada clínica', () => {
+    const start = sql.indexOf('FUNCTION public.fechar_dia_atendimentos()')
+    const body = sql.slice(start, sql.indexOf('REVOKE EXECUTE ON FUNCTION public.fechar_dia_atendimentos()'))
+    expect(body).toContain('pg_timezone_names')
+    expect(body).toContain("'America/Sao_Paulo'")
+    expect(body).toMatch(/EXCEPTION WHEN OTHERS THEN\s+RAISE WARNING/)
+  })
+
+  it('ligar o fechamento carimba agora no servidor', () => {
+    expect(sql).toContain('DROP TRIGGER IF EXISTS clinics_stamp_auto_close ON clinics;')
+    expect(sql).toMatch(/CREATE TRIGGER clinics_stamp_auto_close\s+BEFORE INSERT OR UPDATE ON clinics/)
+    expect(sql).toContain('OLD.auto_close_since IS DISTINCT FROM NEW.auto_close_since')
+    expect(sql).toContain('NEW.auto_close_since := now();')
+  })
+
+  it('indexa pagamentos por consulta', () => {
+    expect(sql).toContain('CREATE INDEX IF NOT EXISTS payments_appointment_idx ON payments (appointment_id) WHERE appointment_id IS NOT NULL;')
+  })
 })
 
 describe('agendamentos.sql', () => {

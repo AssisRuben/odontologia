@@ -5679,20 +5679,52 @@ DECLARE
   v_hoje  DATE;
 BEGIN
   FOR c IN SELECT id, messaging_config, auto_close_since FROM clinics WHERE auto_close_since IS NOT NULL LOOP
-    v_tz := COALESCE(c.messaging_config->>'timezone', 'America/Sao_Paulo');
-    v_hoje := (now() AT TIME ZONE v_tz)::date;
+    -- Uma clínica com problema não pode travar o fechamento das outras.
+    BEGIN
+      v_tz := COALESCE(NULLIF(c.messaging_config->>'timezone', ''), 'America/Sao_Paulo');
+      IF NOT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = v_tz) THEN
+        v_tz := 'America/Sao_Paulo';
+      END IF;
+      v_hoje := (now() AT TIME ZONE v_tz)::date;
 
-    UPDATE appointments SET status = 'no_show'
-     WHERE clinic_id = c.id AND status IN ('scheduled','confirmed')
-       AND start_time >= c.auto_close_since
-       AND (start_time AT TIME ZONE v_tz)::date < v_hoje;
+      UPDATE appointments SET status = 'no_show'
+       WHERE clinic_id = c.id AND status IN ('scheduled','confirmed')
+         AND start_time >= c.auto_close_since
+         AND (start_time AT TIME ZONE v_tz)::date < v_hoje;
 
-    UPDATE appointments SET status = 'completed', finished_at = COALESCE(finished_at, end_time)
-     WHERE clinic_id = c.id AND status IN ('waiting','in_progress')
-       AND start_time >= c.auto_close_since
-       AND (start_time AT TIME ZONE v_tz)::date < v_hoje;
+      UPDATE appointments SET status = 'completed', finished_at = COALESCE(finished_at, end_time)
+       WHERE clinic_id = c.id AND status IN ('waiting','in_progress')
+         AND start_time >= c.auto_close_since
+         AND (start_time AT TIME ZONE v_tz)::date < v_hoje;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'fechar_dia_atendimentos: clínica % ignorada: %', c.id, SQLERRM;
+    END;
   END LOOP;
 END;
 $fn$;
 
 REVOKE EXECUTE ON FUNCTION public.fechar_dia_atendimentos() FROM PUBLIC, anon, authenticated;
+
+-- ── Ligar o fechamento: o servidor carimba "agora" ──────────
+-- Quem liga (ou muda) a opção não escolhe a data: assim não dá para marcar o passado
+-- e transformar o histórico em faltas.
+CREATE OR REPLACE FUNCTION public.clinics_stamp_auto_close()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $fn$
+BEGIN
+  IF NEW.auto_close_since IS NOT NULL
+     AND (TG_OP = 'INSERT' OR OLD.auto_close_since IS DISTINCT FROM NEW.auto_close_since) THEN
+    NEW.auto_close_since := now();
+  END IF;
+  RETURN NEW;
+END;
+$fn$;
+
+DROP TRIGGER IF EXISTS clinics_stamp_auto_close ON clinics;
+CREATE TRIGGER clinics_stamp_auto_close
+  BEFORE INSERT OR UPDATE ON clinics
+  FOR EACH ROW EXECUTE FUNCTION public.clinics_stamp_auto_close();
+
+-- Pagamentos ligados a uma consulta (bloco Pagamento da saída).
+CREATE INDEX IF NOT EXISTS payments_appointment_idx ON payments (appointment_id) WHERE appointment_id IS NOT NULL;
