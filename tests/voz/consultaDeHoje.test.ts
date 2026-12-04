@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { consultaDeHoje } from '@/lib/voz/consultaDeHoje'
+import { consultaDeHoje, comDentista } from '@/lib/voz/consultaDeHoje'
 
 // Horários locais → ISO (como vem do banco), para o teste valer em qualquer fuso.
 const em = (h: number, dia = 4) => new Date(2026, 11, dia, h, 0).toISOString()
@@ -26,5 +26,16 @@ describe('consultaDeHoje', () => {
 
   it('nenhuma → null', () => {
     expect(consultaDeHoje([], 'p1', '2026-12-04')).toBeNull()
+  })
+})
+
+describe('comDentista', () => {
+  const apt = { id: 'a1', professional_id: 'd1' }
+  it('dentista escolhido por voz substitui o da consulta, mantendo a consulta', () => {
+    expect(comDentista(apt, 'd2')).toEqual({ id: 'a1', professional_id: 'd2' })
+  })
+  it('sem dentista escolhido ou sem consulta: inalterado', () => {
+    expect(comDentista(apt, null)).toBe(apt)
+    expect(comDentista(null, 'd2')).toBeNull()
   })
 })

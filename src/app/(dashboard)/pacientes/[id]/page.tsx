@@ -19,7 +19,7 @@ import type { Patient, Appointment, Payment, FiscalInvoice, Professional, Insura
 import { ModalEvolucao } from '@/components/agenda/ModalEvolucao'
 import { ModalNovaConsulta } from '@/components/agenda/ModalNovaConsulta'
 import { profissionalPadrao } from '@/lib/pacientes/novaEvolucao'
-import { consultaDeHoje } from '@/lib/voz/consultaDeHoje'
+import { comDentista, consultaDeHoje } from '@/lib/voz/consultaDeHoje'
 import { semRetorno } from '@/lib/voz/pendencias'
 import { useVozStore } from '@/store/vozStore'
 import { Odontograma } from '@/components/paciente/Odontograma'
@@ -174,10 +174,11 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
   // ?voz=evolucao (Ok Dental): abre a evolução; se já está aberta, não remonta (preserva o ditado).
   function abrirEvolucaoVoz(p: Patient) {
     if (!evolucaoAbertaRef.current) {
-      const prof = searchParams.get('prof')
+      const pedido = searchParams.get('prof')
+      const prof = pedido && professionals.some((x) => x.id === pedido) ? pedido : null
       setEvolucaoVoz({
-        appointment: consultaDeHoje(appointments, p.id, format(new Date(), 'yyyy-MM-dd')),
-        prof: prof && professionals.some((x) => x.id === prof) ? prof : null,
+        appointment: comDentista(consultaDeHoje(appointments, p.id, format(new Date(), 'yyyy-MM-dd')), prof),
+        prof,
       })
       setEvolucaoAberta(true)
     }
@@ -194,9 +195,12 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
   }
 
   useEffect(() => {
-    if (vozParam !== 'evolucao' || loading || !patient || !clinicId || !profsCarregados || !escreverProntuario) return
+    if (vozParam !== 'evolucao') return
+    // Sem permissão (já carregada) para escrever no prontuário: só limpa a URL.
+    if (permissoes !== null && !escreverProntuario) return limparParametros(['voz', 'prof'])
+    if (loading || !patient || !clinicId || !profsCarregados || !escreverProntuario) return
     abrirEvolucaoVoz(patient)
-  }, [vozParam, loading, patient, clinicId, profsCarregados, escreverProntuario]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [vozParam, loading, patient, clinicId, profsCarregados, escreverProntuario, permissoes]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!retornoParam || loading || !patient || !clinicId) return

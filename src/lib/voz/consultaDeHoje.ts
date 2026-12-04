@@ -25,3 +25,8 @@ export function consultaDeHoje<T extends { patient_id: string; start_time: strin
   }
   return melhor
 }
+
+/** Dentista escolhido por voz (o logado ou a resposta a "Qual dentista?") prevalece sobre o da consulta, que segue vinculada. */
+export function comDentista<T extends { professional_id: string }>(consulta: T | null, prof: string | null): T | null {
+  return consulta && prof ? { ...consulta, professional_id: prof } : consulta
+}

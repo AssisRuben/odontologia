@@ -31,26 +31,7 @@ const TITULO: Record<Intencao['tipo'], string> = {
 
 /** Indicador fixo (canto inferior esquerdo), painel grande de confirmação/escolha e avisos do Ok Dental. */
 export function PainelVoz({ estado, escuta, erroEscuta, agora, avisos, onPausar, onRetomar }: Props) {
-  return (
-    <div className="print:hidden">
-      <Painel estado={estado} agora={agora} />
-      <div className="fixed left-4 bottom-20 md:bottom-4 z-50 flex flex-col items-start gap-2 max-w-[calc(100vw-2rem)]">
-        {avisos.map((a) => (
-          <div key={a.id} role="status" className="max-w-md rounded-xl bg-petroleo text-white px-4 py-3 text-lg shadow-lg">
-            {a.texto}
-          </div>
-        ))}
-        <FaixaPendencias />
-        <Indicador estado={estado} escuta={escuta} erro={erroEscuta} onPausar={onPausar} onRetomar={onRetomar} />
-      </div>
-    </div>
-  )
-}
-
-/** O que a evolução salva por voz deixou para depois: baixa de material e retorno. */
-function FaixaPendencias() {
-  const router = useRouter()
-  const pend = useVozStore((s) => s.pendencias)
+  // Fila de baixas aberta pela faixa de pendências: um ModalBaixaMaterial por tratamento, fora do canto fixo.
   const [fila, setFila] = useState<string[]>([])
 
   function fecharBaixa(resolvido: boolean) {
@@ -58,6 +39,28 @@ function FaixaPendencias() {
     if (resolvido) v.setPendencias(semBaixa(v.pendencias, fila[0]))
     setFila((f) => f.slice(1))
   }
+
+  return (
+    <div className="print:hidden">
+      <Painel estado={estado} agora={agora} />
+      {fila.length > 0 && <ModalBaixaMaterial key={fila[0]} treatmentId={fila[0]} onClose={fecharBaixa} />}
+      <div className="fixed left-4 bottom-20 md:bottom-4 z-50 flex flex-col items-start gap-2 max-w-[calc(100vw-2rem)]">
+        {avisos.map((a) => (
+          <div key={a.id} role="status" className="max-w-md rounded-xl bg-petroleo text-white px-4 py-3 text-lg shadow-lg">
+            {a.texto}
+          </div>
+        ))}
+        <FaixaPendencias baixando={fila.length > 0} onDarBaixa={setFila} />
+        <Indicador estado={estado} escuta={escuta} erro={erroEscuta} onPausar={onPausar} onRetomar={onRetomar} />
+      </div>
+    </div>
+  )
+}
+
+/** O que a evolução salva por voz deixou para depois: baixa de material e retorno. */
+function FaixaPendencias({ baixando, onDarBaixa }: { baixando: boolean; onDarBaixa(ids: string[]): void }) {
+  const router = useRouter()
+  const pend = useVozStore((s) => s.pendencias)
 
   function agendarRetorno() {
     if (!pend?.retorno) return
@@ -73,28 +76,24 @@ function FaixaPendencias() {
   }
   const botao = 'h-8 px-3 rounded-lg border border-petroleo bg-petroleo-50 text-sm font-medium text-petroleo hover:bg-petroleo-100'
 
+  if (!pend || partes.length === 0) return null
   return (
-    <>
-      {fila.length > 0 && <ModalBaixaMaterial key={fila[0]} treatmentId={fila[0]} onClose={fecharBaixa} />}
-      {pend && partes.length > 0 && (
-        <div role="status" className="max-w-md rounded-xl border border-linha bg-white px-4 py-3 shadow-lg">
-          <div className="flex items-start gap-3">
-            <p className="flex-1 text-sm text-tinta">
-              <span className="font-semibold">Pendências de {pend.pacienteNome}:</span> {partes.join(' · ')}
-            </p>
-            <button type="button" onClick={() => useVozStore.getState().setPendencias(null)} aria-label="Dispensar pendências" title="Dispensar" className="p-1 -m-1 rounded-full text-tinta-4 hover:bg-porcelana hover:text-tinta-2">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {pend.baixas.length > 0 && (
-              <button type="button" onClick={() => setFila(pend.baixas)} disabled={fila.length > 0} className={cn(botao, 'disabled:opacity-50')}>Dar baixa</button>
-            )}
-            {pend.retorno && <button type="button" onClick={agendarRetorno} className={botao}>Agendar retorno</button>}
-          </div>
-        </div>
-      )}
-    </>
+    <div role="status" className="max-w-md rounded-xl border border-linha bg-white px-4 py-3 shadow-lg">
+      <div className="flex items-start gap-3">
+        <p className="flex-1 text-sm text-tinta">
+          <span className="font-semibold">Pendências de {pend.pacienteNome}:</span> {partes.join(' · ')}
+        </p>
+        <button type="button" onClick={() => useVozStore.getState().setPendencias(null)} aria-label="Dispensar pendências" title="Dispensar" className="p-1 -m-1 rounded-full text-tinta-4 hover:bg-porcelana hover:text-tinta-2">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {pend.baixas.length > 0 && (
+          <button type="button" onClick={() => onDarBaixa(pend.baixas)} disabled={baixando} className={cn(botao, 'disabled:opacity-50')}>Dar baixa</button>
+        )}
+        {pend.retorno && <button type="button" onClick={agendarRetorno} className={botao}>Agendar retorno</button>}
+      </div>
+    </div>
   )
 }
 

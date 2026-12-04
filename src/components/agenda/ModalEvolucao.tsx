@@ -60,8 +60,6 @@ export function ModalEvolucao({ open, appointment, paciente, profissionalInicial
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const montado = useRef(true)
   const retornoRef = useRef<{ data: string; motivo: string; professionalId: string } | null>(null)
-  // Ok Dental escutando: a evolução salva deixa baixa e retorno como pendências, sem abrir janelas.
-  const modoVoz = useVozStore((s) => s.ativo)
   // Estado mais recente para o assistente de voz (que lê/chama a cada evento) e travas contra ações concorrentes.
   const descRef = useRef('')
   const organizadoRef = useRef<string | null>(null) // texto mostrado após a última organização
@@ -215,7 +213,8 @@ export function ModalEvolucao({ open, appointment, paciente, profissionalInicial
     } catch {
       ids = []
     }
-    if (modoVoz) {
+    // Ok Dental escutando (lido na hora, depois das esperas): baixa e retorno viram pendências, sem abrir janelas.
+    if (useVozStore.getState().ativo) {
       // Por voz não abre baixa nem nova consulta: ficam na faixa de pendências do Ok Dental.
       if (ids.length > 0 || retorno) {
         useVozStore.getState().setPendencias({ pacienteId: patientId, pacienteNome: inicio.patientName, baixas: ids, retorno })
@@ -253,7 +252,11 @@ export function ModalEvolucao({ open, appointment, paciente, profissionalInicial
     if (organizandoRef.current || savingRef.current) return { ok: false, mensagem: 'Aguarde…' }
     // Texto enviado à IA: a resposta só vale se ele não mudou durante a organização.
     const enviado = descRef.current
-    if (!enviado.trim()) return { ok: false, mensagem: 'Descreva a evolução antes de organizar.' }
+    if (!enviado.trim()) {
+      const msg = 'Descreva a evolução antes de organizar.'
+      setError(msg)
+      return { ok: false, mensagem: msg }
+    }
     organizandoRef.current = true
     setError('')
     setOrganizando(true)
