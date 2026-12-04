@@ -14,6 +14,9 @@ import { usePode } from '@/lib/acesso/tela'
 import { MiniCalendario } from '@/components/agenda/MiniCalendario'
 import { LegendaSituacao } from '@/components/agenda/LegendaSituacao'
 import { CalendarioAgenda } from '@/components/agenda/CalendarioAgenda'
+import { FiltroEtiqueta } from '@/components/agenda/FiltroEtiqueta'
+import { ListaEtiqueta } from '@/components/agenda/ListaEtiqueta'
+import { useAbrirNaAgenda, useFiltroEtiqueta } from '@/components/agenda/useFiltroEtiqueta'
 import { ModalNovaConsulta } from '@/components/agenda/ModalNovaConsulta'
 import { PopoverConsulta } from '@/components/agenda/PopoverConsulta'
 import { ModalEditarConsulta } from '@/components/agenda/ModalEditarConsulta'
@@ -27,7 +30,7 @@ import { aConfirmarHoje, aguardandoHoje, emAtendimentoHoje, naSaidaHoje } from '
 import { acaoDoParametroFinalizar, corEspera, dataDoRetorno, minutosDesde, patchAoFinalizar, patchDaAcao, patchDesfazer, proximoPassoAoFinalizar, textoHa, type AcaoFluxo } from '@/lib/agenda/fluxo'
 import { formatHora, todayYmd } from '@/lib/messaging/time'
 import { carregarEtiquetas } from '@/lib/agenda/etiquetas-dados'
-import { etiquetasDaConsulta, type Etiqueta } from '@/lib/agenda/etiquetas'
+import { etiquetasDaConsulta, filtrarPorEtiqueta, type Etiqueta } from '@/lib/agenda/etiquetas'
 import { aplicarCarga, ESTADO_AGENDA_INICIAL, type EstadoAgenda } from '@/lib/agenda/estado-agenda'
 import type { Appointment, Professional, Patient, InsurancePlan } from '@/types'
 import { cn } from '@/lib/utils'
@@ -158,6 +161,9 @@ function AgendaConteudo() {
     setEtiquetas((es) => (es.some((e) => e.id === nova.id) ? es : [...es, nova].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))))
   // Estável entre renders: o calendário não deve receber props novas à toa (a rolagem voltaria ao início).
   const etiquetasPorId = useMemo(() => new Map(etiquetas.map((e) => [e.id, e])), [etiquetas])
+  const { filtro: etiquetaFiltro, setFiltro: setEtiquetaFiltro, etiquetaFiltrada, lista: listaEtiqueta, abrirLista, fecharLista } = useFiltroEtiqueta(etiquetas)
+  // Botão do painel no celular: recebe o foco quando a lista (aberta pela gaveta) fecha.
+  const [botaoPainelCelular, setBotaoPainelCelular] = useState<HTMLButtonElement | null>(null)
   const [selectedProfessional, setSelectedProfessional] = useState<Professional | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [modalDate, setModalDate] = useState<Date | undefined>()
@@ -384,11 +390,15 @@ function AgendaConteudo() {
     }
   }
 
+  // Calendário: profissional E etiqueta. O painel do dia usa `appointments` (não segue a etiqueta).
   const filteredAppointments = useMemo(() =>
-    selectedProfessional
-      ? appointments.filter((a) => a.professional_id === selectedProfessional.id)
-      : appointments,
-    [appointments, selectedProfessional]
+    filtrarPorEtiqueta(
+      selectedProfessional
+        ? appointments.filter((a) => a.professional_id === selectedProfessional.id)
+        : appointments,
+      etiquetaFiltro,
+    ),
+    [appointments, selectedProfessional, etiquetaFiltro]
   )
 
   // Consultas do intervalo exibido (semana ou dia) — base dos indicadores do WhatsApp
@@ -445,6 +455,9 @@ function AgendaConteudo() {
     openPopover(apt, el.getBoundingClientRect())
   }
 
+  // Consulta escolhida na lista da etiqueta: vai ao dia e abre o card quando o período carregar.
+  const abrirNaAgenda = useAbrirNaAgenda({ carregando: carregandoConsultas, appointments, irPara: setCurrentDate, openPopover })
+
   if (clinicLoading) {
     return (
       <div className="flex items-center justify-center h-[calc(100vh-56px)]">
@@ -465,7 +478,8 @@ function AgendaConteudo() {
   const tituloCurto = view === 'timeGridWeek'
     ? titulo
     : capitalizar(format(currentDate, "EEE, d 'de' MMMM", { locale: ptBR }))
-  const subtitulo = selectedProfessional ? selectedProfessional.name : 'Todos os profissionais'
+  // Com etiqueta filtrada, o subtítulo avisa (no celular o seletor fica escondido na gaveta).
+  const subtitulo = `${selectedProfessional ? selectedProfessional.name : 'Todos os profissionais'}${etiquetaFiltrada ? ` · ${etiquetaFiltrada.name}` : ''}`
 
   const chipClasse = (ativo: boolean) => cn(
     'inline-flex items-center gap-1.5 h-8 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors',
@@ -611,6 +625,14 @@ function AgendaConteudo() {
               </button>
             ))}
           </div>
+          <div className="mt-3 empty:hidden">
+            <FiltroEtiqueta
+              etiquetas={etiquetas}
+              valor={etiquetaFiltro}
+              onChange={setEtiquetaFiltro}
+              onVerLista={() => { setSidebarOpen(false); abrirLista(botaoPainelCelular, clinicTz) }}
+            />
+          </div>
           {professionals.length === 0 && (
             <Link href="/configuracoes/profissionais" className="text-sm text-petroleo font-medium hover:underline">
               Cadastrar profissional
@@ -653,6 +675,7 @@ function AgendaConteudo() {
 
             {/* Celular: abre o painel (sala de espera, confirmar, profissionais, calendário) */}
             <button
+              ref={setBotaoPainelCelular}
               onClick={() => setSidebarOpen(true)}
               aria-label="Abrir painel do dia"
               className="md:hidden relative w-10 h-10 grid place-items-center rounded-[10px] bg-white ring-1 ring-inset ring-linha text-tinta-3 shrink-0"
@@ -740,6 +763,16 @@ function AgendaConteudo() {
                   {primeiroNome(prof.name)}
                 </button>
               ))}
+            </div>
+
+            {/* Etiqueta — computador */}
+            <div className="hidden md:flex ml-auto pl-2 empty:hidden">
+              <FiltroEtiqueta
+                etiquetas={etiquetas}
+                valor={etiquetaFiltro}
+                onChange={setEtiquetaFiltro}
+                onVerLista={(botao) => abrirLista(botao, clinicTz)}
+              />
             </div>
           </div>
         </div>
@@ -879,6 +912,19 @@ function AgendaConteudo() {
           onPacienteCriado={(novo) => setPatients((ps) => [...ps, novo].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')))}
           etiquetas={etiquetas}
           onEtiquetaCriada={etiquetaCriada}
+        />
+      )}
+
+      {listaEtiqueta && etiquetaFiltrada && clinicId && (
+        <ListaEtiqueta
+          key={`${etiquetaFiltrada.id}|${selectedProfessional?.id ?? ''}|${listaEtiqueta.desdeIso}`}
+          clinicId={clinicId}
+          etiqueta={etiquetaFiltrada}
+          professionalId={selectedProfessional?.id ?? null}
+          desdeIso={listaEtiqueta.desdeIso}
+          fuso={clinicTz}
+          onAbrir={(apt) => { fecharLista(false); abrirNaAgenda(apt) }}
+          onFechar={() => fecharLista()}
         />
       )}
 

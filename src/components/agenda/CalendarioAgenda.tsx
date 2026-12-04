@@ -181,6 +181,8 @@ export function CalendarioAgenda({
         )}
         eventDidMount={(info) => {
           const apt = info.event.extendedProps.appointment as Appointment | undefined
+          // Para achar o bloco ao abrir a consulta pela lista da etiqueta.
+          if (apt) info.el.dataset.aptId = apt.id
           const profColor = apt?.professional?.color || apt?.color
           if (profColor) info.el.style.setProperty('--prof', profColor)
 
