@@ -3,8 +3,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ChevronDown, Plus } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { SeletorCorEtiqueta } from './SeletorCorEtiqueta'
 import {
-  CORES_ETIQUETA,
   MAX_NOME_ETIQUETA,
   PALETA_ETIQUETAS,
   alternarPreservando,
@@ -202,19 +202,7 @@ export function CampoEtiquetas({
                 placeholder="Nome da etiqueta"
                 className="w-full h-10 px-3 rounded-lg border border-linha text-sm bg-white focus:outline-none focus:ring-2 focus:ring-petroleo"
               />
-              <div role="group" aria-label="Cor da etiqueta" className="flex flex-wrap gap-2">
-                {CORES_ETIQUETA.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={PALETA_ETIQUETAS[c].nome}
-                    aria-pressed={c === cor}
-                    onClick={() => setCor(c)}
-                    className={`w-7 h-7 rounded-full border-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-petroleo ${c === cor ? 'border-tinta' : 'border-white'}`}
-                    style={{ backgroundColor: PALETA_ETIQUETAS[c].hex }}
-                  />
-                ))}
-              </div>
+              <SeletorCorEtiqueta valor={cor} onChange={setCor} />
               {erroCriar && <p role="alert" className="text-xs text-red-600">{erroCriar}</p>}
               <div className="flex gap-2">
                 <button

@@ -36,7 +36,7 @@ export function validarPermissoes(
 
 type Acesso = { modulos: Modulo[] } | { dono: true } | { livre: true };
 
-const INDICE_CONFIG: Modulo[] = ['configuracoes', 'agente_ia', 'mensagens', 'convenios', 'protese'];
+const INDICE_CONFIG: Modulo[] = ['configuracoes', 'agente_ia', 'mensagens', 'convenios', 'protese', 'agenda'];
 
 const REGRAS: [string, Acesso][] = [
   ['/configuracoes/usuarios', { dono: true }],
@@ -46,6 +46,7 @@ const REGRAS: [string, Acesso][] = [
   ['/configuracoes/mensagens', { modulos: ['mensagens'] }],
   ['/configuracoes/convenios', { modulos: ['convenios'] }],
   ['/configuracoes/laboratorios', { modulos: ['protese'] }],
+  ['/configuracoes/etiquetas', { modulos: ['agenda', 'configuracoes'] }],
   ['/agenda', { modulos: ['agenda'] }],
   ['/pacientes', { modulos: ['pacientes'] }],
   ['/orcamentos', { modulos: ['orcamentos'] }],
