@@ -87,14 +87,22 @@ function diaSp(iso: string): string {
   return `${z.getFullYear()}-${String(z.getMonth() + 1).padStart(2, '0')}-${String(z.getDate()).padStart(2, '0')}`
 }
 
+/** Primeira consulta do dia (America/Sao_Paulo) que não foi cancelada nem falta. */
+export function consultaDoDia<C extends { start_time: string; status: string }>(
+  consultas: C[],
+  dataIso: string,
+): C | null {
+  const validas = consultas
+    .filter((c) => c.status !== 'cancelled' && c.status !== 'no_show' && diaSp(c.start_time) === dataIso)
+    .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime())
+  return validas[0] ?? null
+}
+
 /** Horário (America/Sao_Paulo) da primeira consulta do dia que não foi cancelada nem falta. */
 export function horarioDaConsulta(
   consultas: { start_time: string; end_time: string; status: string }[],
   dataIso: string,
 ): { inicio: string; fim: string } | null {
-  const validas = consultas
-    .filter((c) => c.status !== 'cancelled' && c.status !== 'no_show' && diaSp(c.start_time) === dataIso)
-    .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime())
-  const c = validas[0]
+  const c = consultaDoDia(consultas, dataIso)
   return c ? { inicio: hhmm(c.start_time), fim: hhmm(c.end_time) } : null
 }
