@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { ATRASO_REINICIO_MS, criarEscuta, type EstadoEscuta } from '@/lib/voz/escuta'
+import { ATRASO_REINICIO_MS, SESSAO_CURTA_MS, criarEscuta, type EstadoEscuta } from '@/lib/voz/escuta'
 import type { SpeechRecognitionLike, SpeechResultEvent } from '@/components/ia/fala'
 
 class Falso implements SpeechRecognitionLike {
@@ -68,7 +68,7 @@ describe('criarEscuta', () => {
     expect(finais).toEqual(['ok dental agenda'])
   })
 
-  it('6 onend seguidos sem resultado falham (indicador reflete falha após reinícios)', () => {
+  it('laço rápido: 6 sessões curtas (< SESSAO_CURTA_MS) seguidas falham', () => {
     const { escuta, estados, rec } = montar()
     escuta.iniciar()
     const r = rec()
@@ -82,6 +82,77 @@ describe('criarEscuta', () => {
     passo()
     expect(estados.at(-1)).toEqual(['falhou', 'A escuta parou.'])
     expect(r.starts).toBe(6)
+  })
+
+  it('sessões longas em silêncio (20 de 8 s sem resultado) nunca falham', () => {
+    const { escuta, estados, rec } = montar()
+    escuta.iniciar()
+    const r = rec()
+    for (let i = 0; i < 20; i++) {
+      vi.advanceTimersByTime(8000)
+      r.onerror?.({ error: 'no-speech' })
+      r.onend?.()
+      passo()
+    }
+    expect(r.starts).toBe(21)
+    expect(estados.some(([e]) => e === 'falhou')).toBe(false)
+  })
+
+  it('sessões longas sem erro também não contam (zeram o contador)', () => {
+    const { escuta, estados, rec } = montar()
+    escuta.iniciar()
+    const r = rec()
+    for (let i = 0; i < 20; i++) {
+      vi.advanceTimersByTime(8000)
+      r.onend?.()
+      passo()
+    }
+    expect(estados.some(([e]) => e === 'falhou')).toBe(false)
+  })
+
+  it('no-speech em sessão curta não conta', () => {
+    const { escuta, estados, rec } = montar()
+    escuta.iniciar()
+    const r = rec()
+    for (let i = 0; i < 10; i++) {
+      r.onerror?.({ error: 'no-speech' })
+      r.onend?.()
+      passo()
+    }
+    expect(estados.some(([e]) => e === 'falhou')).toBe(false)
+  })
+
+  it('laço rápido com sessões logo abaixo de SESSAO_CURTA_MS falha após maxReinicios', () => {
+    const { escuta, estados, rec } = montar(3)
+    escuta.iniciar()
+    const r = rec()
+    for (let i = 0; i < 3; i++) {
+      vi.advanceTimersByTime(SESSAO_CURTA_MS - 100)
+      r.onend?.()
+      passo()
+    }
+    expect(estados.at(-1)?.[0]).toBe('ouvindo')
+    vi.advanceTimersByTime(SESSAO_CURTA_MS - 100)
+    r.onend?.()
+    expect(estados.at(-1)?.[0]).toBe('falhou')
+  })
+
+  it('uma sessão normal no meio de falhas rápidas zera o contador', () => {
+    const { escuta, estados, rec } = montar(3)
+    escuta.iniciar()
+    const r = rec()
+    for (let i = 0; i < 3; i++) {
+      r.onend?.()
+      passo()
+    }
+    vi.advanceTimersByTime(SESSAO_CURTA_MS)
+    r.onend?.()
+    passo()
+    for (let i = 0; i < 3; i++) {
+      r.onend?.()
+      passo()
+    }
+    expect(estados.some(([e]) => e === 'falhou')).toBe(false)
   })
 
   it('resultado final zera o contador de reinícios', () => {
