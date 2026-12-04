@@ -32,6 +32,7 @@ export const PLANOS = ler(path.join(REPO, 'supabase/2026-12-01-planos-admin.sql'
 export const CADASTRO = ler(path.join(REPO, 'supabase/2026-12-02-cadastro-cobranca.sql'))
 export const FLUXO = ler(path.join(REPO, 'supabase/2026-12-03-fluxo-atendimento.sql'))
 export const EXCLUIR = ler(path.join(REPO, 'supabase/2026-12-03-excluir-paciente.sql'))
+export const DOCS = ler(path.join(REPO, 'supabase/2026-12-04-documentos-clinicos.sql'))
 export const ETIQUETAS = ler(path.join(REPO, 'supabase/2026-12-04-etiquetas-consulta.sql'))
 // Colunas de clinics que o usuário pode alterar (lidas do código, sem importar TS).
 export const COLUNAS_EDITAVEIS = (() => {
@@ -980,6 +981,79 @@ await cenario('Excluir paciente sem histórico (banco novo + arquivo 2x)', async
   await db.exec('SET ROLE anon')
   await esperaErro('anon não executa', db.query('SELECT public.excluir_paciente($1)', [outro]), 'permission denied')
   await db.exec('RESET ROLE')
+})
+
+await cenario('Documentos emitidos (banco novo + arquivo 2x)', async () => {
+  const db = await novoBanco(SCHEMA_NOVO)
+  await rodar(db, EXCLUIR)
+  await rodar(db, DOCS)
+  await rodar(db, DOCS)
+  const donoA = await novoLoginEtapa3(db, 'doc-dono-a@exemplo.test', { name: 'Dono A', clinic_name: 'Clínica A' })
+  const donoB = await novoLoginEtapa3(db, 'doc-dono-b@exemplo.test', { name: 'Dono B', clinic_name: 'Clínica B' })
+  const clA = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [donoA])
+  const clB = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [donoB])
+  // O profissional do cadastro já está ligado ao Dono; P1 e P2 são novos.
+  const p1 = await valor(db, `INSERT INTO professionals (clinic_id, name) VALUES ($1, 'Primeiro') RETURNING id`, [clA])
+  const p2 = await valor(db, `INSERT INTO professionals (clinic_id, name) VALUES ($1, 'Segundo') RETURNING id`, [clA])
+  const vinc = async (email, cargo, permissoes, profissional) => {
+    const uid = await convidar(db, email)
+    if (permissoes) await db.query(`INSERT INTO clinic_roles (clinic_id, name, permissions) VALUES ($1, $2, $3)`, [clA, cargo, JSON.stringify(permissoes)])
+    await db.query(`INSERT INTO clinic_users (clinic_id, user_id, role_id, professional_id, name, active) SELECT $1, $2, id, $4, $3, true FROM clinic_roles WHERE clinic_id = $1 AND name = $3`, [clA, uid, cargo, profissional ?? null])
+    return uid
+  }
+  const recep = await vinc('doc-recep@exemplo.test', 'Recepcionista')
+  const dent = await vinc('doc-dent@exemplo.test', 'Dentista', undefined, p1)
+  const pac = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Paciente') RETURNING id`, [clA])
+  const pac2 = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Outro') RETURNING id`, [clA])
+  const pacB = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Da B') RETURNING id`, [clB])
+  const cons = await valor(db, `INSERT INTO appointments (clinic_id, patient_id, professional_id, start_time, end_time) VALUES ($1, $2, $3, now(), now() + interval '1 hour') RETURNING id`, [clA, pac2, p1])
+  const emitir = (uid, o) => como(db, uid, () => db.query(
+    `INSERT INTO issued_documents (clinic_id, patient_id, professional_id, appointment_id, kind, title, body, header, copies, created_by)
+     VALUES ($1, $2, $3, $4, $5, 'Título', 'Texto', '{}', $6, $7)`,
+    [clA, o.paciente ?? pac, o.prof, o.consulta ?? null, o.kind, o.copies ?? 1, o.createdBy ?? null]))
+  const contar = (uid) => como(db, uid, () => valor(db, 'SELECT count(*)::int FROM issued_documents'))
+
+  await emitir(dent, { kind: 'atestado_afastamento', prof: p1 })
+  confere('Dentista emite atestado em nome do profissional ligado', (await valor(db, 'SELECT count(*)::int FROM issued_documents')) === 1)
+  await esperaErro('Dentista não emite em nome de outro profissional', emitir(dent, { kind: 'atestado_afastamento', prof: p2 }), 'row-level security')
+  await emitir(recep, { kind: 'declaracao_comparecimento', prof: p2 })
+  confere('Recepcionista emite declaração em nome de qualquer profissional', (await valor(db, 'SELECT count(*)::int FROM issued_documents')) === 2)
+  await esperaErro('Recepcionista não emite receituário', emitir(recep, { kind: 'receituario', prof: p2 }), 'row-level security')
+  confere('Recepcionista lê só as declarações', (await contar(recep)) === 1)
+  confere('Dentista lê todos', (await contar(dent)) === 2)
+
+  await emitir(donoA, { kind: 'receituario', prof: p2, copies: 2 })
+  confere('Dono emite receituário com 2 vias', (await valor(db, 'SELECT count(*)::int FROM issued_documents WHERE copies = 2')) === 1)
+  await esperaErro('atestado com 2 vias é recusado', emitir(donoA, { kind: 'atestado_periodo', prof: p1, copies: 2 }), 'check')
+  await esperaErro('paciente de outra clínica', emitir(donoA, { kind: 'receituario', prof: p1, paciente: pacB }), 'paciente_de_outra_clinica')
+  await esperaErro('consulta de outro paciente', emitir(donoA, { kind: 'receituario', prof: p1, consulta: cons }), 'consulta_invalida')
+
+  const upd = await como(db, donoA, () => db.query(`UPDATE issued_documents SET body = 'x'`))
+  const del = await como(db, donoA, () => db.query('DELETE FROM issued_documents'))
+  confere('Dono A não edita nem apaga (0 linhas)', upd.affectedRows === 0 && del.affectedRows === 0 && (await valor(db, 'SELECT count(*)::int FROM issued_documents')) === 3, [upd.affectedRows, del.affectedRows])
+  confere('Dono B não lê documentos da clínica A', (await contar(donoB)) === 0)
+
+  await emitir(dent, { kind: 'receituario', prof: p1, createdBy: donoB })
+  confere('created_by é quem emitiu, mesmo enviando outro valor', (await valor(db, `SELECT created_by FROM issued_documents WHERE kind = 'receituario' AND professional_id = $1`, [p1])) === dent)
+
+  // Vínculo inativo não emite; profissional de outra clínica é recusado; sessão de suporte emite na clínica da sessão.
+  const pB = await valor(db, `INSERT INTO professionals (clinic_id, name) VALUES ($1, 'Da B') RETURNING id`, [clB])
+  await esperaErro('profissional de outra clínica é recusado', emitir(donoA, { kind: 'atestado_afastamento', prof: pB }), 'profissional_de_outra_clinica')
+  await db.query(`UPDATE clinic_users SET active = false WHERE user_id = $1`, [recep])
+  await esperaErro('vínculo inativo não emite', emitir(recep, { kind: 'declaracao_comparecimento', prof: p2 }), 'row-level security')
+  await esperaErro('header precisa ser objeto JSON', como(db, donoA, () => db.query(
+    `INSERT INTO issued_documents (clinic_id, patient_id, professional_id, kind, title, body, header) VALUES ($1, $2, $3, 'receituario', 'T', 'x', '[]')`, [clA, pac, p1])), 'check')
+  const adm = await novoLoginEtapa3(db, 'doc-admin@exemplo.test', { name: 'Admin', admin_plataforma: 'true' })
+  await db.query(`INSERT INTO platform_admins (user_id, name) VALUES ($1, 'Admin')`, [adm])
+  await db.query('INSERT INTO support_sessions (admin_user_id, clinic_id) VALUES ($1, $2)', [adm, clA])
+  const antes = await valor(db, 'SELECT count(*)::int FROM issued_documents')
+  await emitir(adm, { kind: 'receituario', prof: p2 })
+  confere('Suporte emite em nome de qualquer profissional da clínica da sessão', (await valor(db, 'SELECT count(*)::int FROM issued_documents')) === antes + 1)
+  await esperaErro('Suporte não emite em clínica fora da sessão', como(db, adm, () => db.query(
+    `INSERT INTO issued_documents (clinic_id, patient_id, professional_id, kind, title, body, header) VALUES ($1, $2, $3, 'receituario', 'T', 'x', '{}')`, [clB, pacB, pB])), 'row-level security')
+
+  const r = await como(db, donoA, () => valor(db, 'SELECT public.excluir_paciente($1)', [pac]))
+  confere('excluir_paciente com documento: tem_historico com issued_documents', r?.motivo === 'tem_historico' && r.tabelas.includes('issued_documents'), r)
 })
 
 await cenario('Etiquetas (banco novo + arquivo 2x)', async () => {
