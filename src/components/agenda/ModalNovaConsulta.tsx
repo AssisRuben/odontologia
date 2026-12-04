@@ -9,6 +9,8 @@ import { quartosDaHora } from '@/lib/agenda/quartos'
 import { somarMinutos, minutosEntre, minutosAteMeiaNoite } from '@/lib/agenda/duracao'
 import { contemTexto } from '@/lib/busca/texto'
 import { CampoDuracao } from './CampoDuracao'
+import { CampoEtiquetas } from './CampoEtiquetas'
+import { mensagemErroEtiquetas, type Etiqueta } from '@/lib/agenda/etiquetas'
 import { FormCadastroPaciente } from '@/components/paciente/FormCadastroPaciente'
 import type { Patient, Professional, InsurancePlan } from '@/types'
 import { formatPhone } from '@/lib/utils'
@@ -40,6 +42,10 @@ interface ModalNovaConsultaProps {
   podeCadastrarPaciente?: boolean
   /** Avisa quem abriu a janela que um paciente foi cadastrado aqui (para entrar na lista). */
   onPacienteCriado?: (p: Patient) => void
+  /** Etiquetas da clínica; sem a lista, o campo Etiquetas não aparece. */
+  etiquetas?: Etiqueta[]
+  /** Avisa quem abriu a janela que uma etiqueta foi criada aqui. */
+  onEtiquetaCriada?: (e: Etiqueta) => void
 }
 
 const statusOptions = [
@@ -67,6 +73,8 @@ export function ModalNovaConsulta({
   insurancePlans,
   podeCadastrarPaciente = false,
   onPacienteCriado,
+  etiquetas,
+  onEtiquetaCriada,
 }: ModalNovaConsultaProps) {
   const [patientSearch, setPatientSearch] = useState('')
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null)
@@ -79,6 +87,7 @@ export function ModalNovaConsulta({
   const [notes, setNotes] = useState('')
   const [status, setStatus] = useState('scheduled')
   const [insurancePlanId, setInsurancePlanId] = useState('')
+  const [tagIds, setTagIds] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
@@ -109,6 +118,7 @@ export function ModalNovaConsulta({
       setNotes(initialNotes ?? '')
       setStatus('scheduled')
       setInsurancePlanId(paciente?.insurance_plan_id || '')
+      setTagIds([])
       setLoading(false)
       setError('')
       setSuccess(false)
@@ -207,12 +217,13 @@ export function ModalNovaConsulta({
       status,
       procedure: procedure || null,
       notes: notes || null,
+      tag_ids: tagIds,
     }
 
     const { error: insertError } = await supabase.from('appointments').insert(payload)
 
     if (insertError) {
-      setError(`Erro ao salvar: ${insertError.message}`)
+      setError(mensagemErroEtiquetas(insertError.message ?? '') ?? `Erro ao salvar: ${insertError.message}`)
       setLoading(false)
       return
     }
@@ -511,6 +522,16 @@ export function ModalNovaConsulta({
               ))}
             </select>
           </div>
+
+          {etiquetas && (
+            <CampoEtiquetas
+              clinicId={clinicId}
+              etiquetas={etiquetas}
+              valor={tagIds}
+              onChange={setTagIds}
+              onCriada={(e) => onEtiquetaCriada?.(e)}
+            />
+          )}
 
           {/* Observações */}
           <div>

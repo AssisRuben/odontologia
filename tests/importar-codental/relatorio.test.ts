@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { montarRelatorio, resumoTexto } from '../../scripts/importar-codental/relatorio.mjs'
+import { montarRelatorio, resumoEtiquetas, resumoTexto } from '../../scripts/importar-codental/relatorio.mjs'
 import { principal } from '../../scripts/importar-codental/cli.mjs'
 
 const NOME = 'Fulano Sigiloso'
@@ -161,5 +161,28 @@ describe('montarRelatorio: riscos da importação', () => {
     const texto = resumoTexto(r)
     expect(texto).toContain('Dentistas distintos')
     expect(texto).toContain('Tratamentos vivos com histórico pago: 0')
+  })
+})
+
+describe('resumoEtiquetas', () => {
+  it('seção Etiquetas com as contagens da conversão', () => {
+    const texto = resumoEtiquetas({
+      consultas: 3, etiquetas_criadas: 2, cortadas: ['Nome comprido demais'],
+      sobras: [{ consulta: UUID_A, etiquetas: ['X', 'Y'] }],
+    }).join('\n')
+    expect(texto).toContain('Etiquetas:')
+    expect(texto).toContain('consultas marcadas 3')
+    expect(texto).toContain('etiquetas criadas 2')
+    expect(texto).toContain('nomes cortados em 30 caracteres 1')
+    expect(texto).toContain('consultas com mais de 10: 1 (2 etiqueta(s) de fora')
+    expect(texto).not.toContain(UUID_A)
+  })
+
+  it('erro na conversão manda rodar a chamada manual', () => {
+    expect(resumoEtiquetas({ erro: '42883' }).join('\n')).toMatch(/não convertidas \(erro 42883\).*README/)
+  })
+
+  it('sem resultado não imprime nada', () => {
+    expect(resumoEtiquetas(undefined)).toEqual([])
   })
 })

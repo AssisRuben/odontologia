@@ -143,6 +143,8 @@ export interface Appointment {
   procedure?: string
   notes?: string
   color?: string
+  /** Ids das etiquetas da consulta (máx. 10). */
+  tag_ids?: string[]
   source: string | null
   created_at: string
   patient?: Patient
