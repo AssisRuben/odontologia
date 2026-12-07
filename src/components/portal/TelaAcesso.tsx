@@ -3,13 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { MarcaDental } from './MarcaDental'
-
-function mascara(v: string): string {
-  const d = v.replace(/\D/g, '').slice(0, 8)
-  if (d.length <= 2) return d
-  if (d.length <= 4) return `${d.slice(0, 2)}/${d.slice(2)}`
-  return `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}`
-}
+import { mascaraData, dataCompleta } from './mascaraData'
 
 export default function TelaAcesso({ token, primeiroNome, clinica, aviso }: {
   token: string
@@ -64,13 +58,13 @@ export default function TelaAcesso({ token, primeiroNome, clinica, aviso }: {
             autoComplete="bday"
             placeholder="dd/mm/aaaa"
             value={data}
-            onChange={(e) => setData(mascara(e.target.value))}
+            onChange={(e) => setData(mascaraData(e.target.value))}
             className="mt-3 w-full rounded-xl border border-linha-forte bg-white p-2.5 text-sm text-tinta placeholder:text-tinta-4"
           />
           {erro && <p role="alert" className="mt-2 text-sm text-gengiva-escuro">{erro}</p>}
           <button
             type="submit"
-            disabled={enviando || data.length < 10}
+            disabled={enviando || !dataCompleta(data)}
             className="mt-3 w-full rounded-xl bg-petroleo px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
           >
             {enviando ? 'Entrando...' : 'Entrar'}
