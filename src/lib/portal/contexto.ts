@@ -24,7 +24,7 @@ export type AberturaPortal =
 const INDISPONIVEL: AberturaPortal = { kind: 'indisponivel', texto: TEXTO_INDISPONIVEL }
 
 /** Segredo ausente ou com menos de 32 caracteres conta como não configurado. */
-function segredoValido(s: string | undefined): s is string {
+export function segredoValido(s: string | undefined): s is string {
   return typeof s === 'string' && s.length >= 32
 }
 

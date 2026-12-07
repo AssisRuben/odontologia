@@ -1,3 +1,5 @@
+import { normalizeAgentConfig } from '@/lib/agente/config'
+
 export type PortalConfig = {
   enabled: boolean
   booking_enabled: boolean
@@ -58,4 +60,15 @@ export function validatePortalConfig(
       horas_minimas_alterar: o.horas_minimas_alterar,
     },
   }
+}
+
+/** Valida o corpo do PUT contra os tipos ativos da agenda online (agent_config.tipos). */
+export function salvarPortalConfig(
+  atualAgent: unknown,
+  body: unknown,
+): { status: number; body: { config: PortalConfig } | { error: string } } {
+  const ids = new Set(normalizeAgentConfig(atualAgent).tipos.filter((t) => t.ativo).map((t) => t.id))
+  const v = validatePortalConfig(body, ids)
+  if (!v.ok) return { status: 422, body: { error: v.error } }
+  return { status: 200, body: { config: v.config } }
 }
