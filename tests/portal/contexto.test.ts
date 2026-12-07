@@ -53,4 +53,12 @@ describe('abrirSessao', () => {
     const r = await abrirSessao(TOKEN, cookie('link-1'), agora, deps, SEGREDO)
     expect(r).toMatchObject({ kind: 'sessao', sessao: { somenteLeitura: true } })
   })
+  it('link bloqueado não abre sessão nem com cookie válido', async () => {
+    const { deps } = depsFalsas(linkFalso({ blocked_at: '2026-12-04T11:00:00Z' }))
+    expect(await abrirSessao(TOKEN, cookie('link-1'), agora, deps, SEGREDO)).toMatchObject({ kind: 'acesso', aviso: TEXTO_BLOQUEADO })
+  })
+  it('link em espera mantém o cookie válido funcionando', async () => {
+    const { deps } = depsFalsas(linkFalso({ locked_until: '2026-12-04T12:10:00Z' }))
+    expect((await abrirSessao(TOKEN, cookie('link-1'), agora, deps, SEGREDO)).kind).toBe('sessao')
+  })
 })

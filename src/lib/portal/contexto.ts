@@ -43,7 +43,9 @@ export async function abrirSessao(
   const link = await deps.buscarLink(token)
   if (!linkUsavel(link, agora)) return INDISPONIVEL
 
-  const s = lerSessao(cookie, segredo, agora)
+  const sit = situacaoDoLink(link, agora)
+  // Link travado (blocked_at) não abre sessão nem com cookie válido; a espera de 15 min não derruba o paciente.
+  const s = sit === 'bloqueado' ? null : lerSessao(cookie, segredo, agora)
   if (s && s.l === link.id && s.v === link.session_version) {
     return {
       kind: 'sessao',
@@ -58,7 +60,6 @@ export async function abrirSessao(
     }
   }
 
-  const sit = situacaoDoLink(link, agora)
   return {
     kind: 'acesso',
     primeiroNome: link.patient_first_name,
