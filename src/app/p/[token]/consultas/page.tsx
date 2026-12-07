@@ -1,0 +1,21 @@
+import ShellPortal from '@/components/portal/ShellPortal'
+import ListaConsultas from '@/components/portal/ListaConsultas'
+import { exigirSessao } from '@/lib/portal/pagina'
+
+export const dynamic = 'force-dynamic'
+
+export default async function Page({ params }: PageProps<'/p/[token]/consultas'>) {
+  const { token } = await params
+  const { sessao, deps } = await exigirSessao(token)
+  const agora = new Date()
+  const desde = new Date(agora)
+  desde.setFullYear(desde.getFullYear() - 1)
+  const todas = await deps.consultas(sessao.clinicId, sessao.patientId, desde)
+  const futuras = todas.filter((c) => new Date(c.start_time) > agora).sort((a, b) => a.start_time.localeCompare(b.start_time))
+  const passadas = todas.filter((c) => new Date(c.start_time) <= agora).sort((a, b) => b.start_time.localeCompare(a.start_time))
+  return (
+    <ShellPortal token={token} sessao={sessao}>
+      <ListaConsultas futuras={futuras} passadas={passadas} tz={sessao.clinica.timezone} />
+    </ShellPortal>
+  )
+}

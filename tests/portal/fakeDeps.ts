@@ -25,6 +25,10 @@ export function depsFalsas(link: LinkPortal | null, erro: 'ok' | 'espera' | 'blo
     registrarErro: vi.fn(async () => erro),
     registrarAcerto: vi.fn(async () => acerto),
     registrarEvento: vi.fn(async (e: EventoPortal) => { eventos.push(e) }),
+    consultas: vi.fn(async () => []),
+    tratamentos: vi.fn(async () => []),
+    parcelas: vi.fn(async () => []),
+    orcamentoPendente: vi.fn(async () => null),
   } satisfies PortalDeps
   return { deps: deps as PortalDeps & typeof deps, eventos }
 }

@@ -32,11 +32,47 @@ export type EventoPortal = {
   appointment_id?: string | null
 }
 
+export type ConsultaPortal = {
+  id: string
+  start_time: string
+  end_time: string
+  status: string
+  procedure: string | null
+  professional_id: string
+  professional_name: string
+  source: string | null
+}
+
+export type TratamentoPortal = {
+  id: string
+  procedure: string
+  status: 'planned' | 'in_progress' | 'completed' | 'cancelled'
+  executado_em: string | null
+}
+
+export type ParcelaPortal = {
+  id: string
+  amount: number
+  due_date: string | null
+  status: string
+  installment_number: number | null
+  installment_count: number | null
+  description: string | null
+  invoice_url: string | null
+}
+
 export interface PortalDeps {
   buscarLink(token: string): Promise<LinkPortal | null>
   registrarErro(linkId: string, agora: Date): Promise<'ok' | 'espera' | 'bloqueado'>
   registrarAcerto(linkId: string, agora: Date): Promise<'ok' | 'espera' | 'bloqueado'>
   registrarEvento(e: EventoPortal): Promise<void>
+  /** Consultas do paciente de `desde` em diante (sem observações internas). */
+  consultas(clinicId: string, patientId: string, desde: Date): Promise<ConsultaPortal[]>
+  /** Tratamentos do paciente, sem valores. */
+  tratamentos(clinicId: string, patientId: string): Promise<TratamentoPortal[]>
+  parcelas(clinicId: string, patientId: string): Promise<ParcelaPortal[]>
+  /** Link ativo de um orçamento enviado ao paciente. */
+  orcamentoPendente(clinicId: string, patientId: string): Promise<{ token: string } | null>
 }
 
 function check(error: { message: string } | null): void {
@@ -105,6 +141,67 @@ export function createPortalDeps(admin: SupabaseClient): PortalDeps {
         kind: e.kind, appointment_id: e.appointment_id ?? null,
       })
       check(error)
+    },
+    async consultas(clinicId, patientId, desde) {
+      const { data, error } = await admin
+        .from('appointments')
+        .select('id, start_time, end_time, status, procedure, professional_id, source, professionals(name)')
+        .eq('clinic_id', clinicId)
+        .eq('patient_id', patientId)
+        .gte('start_time', desde.toISOString())
+        .order('start_time', { ascending: true })
+      check(error)
+      type Linha = Omit<ConsultaPortal, 'professional_name'> & { professionals: Um<{ name: string }> }
+      return ((data ?? []) as unknown as Linha[]).map(({ professionals, ...c }) => ({
+        ...c,
+        professional_name: um(professionals)?.name ?? '',
+      }))
+    },
+    async tratamentos(clinicId, patientId) {
+      const { data, error } = await admin
+        .from('treatments')
+        .select('id, procedure, status, completed_at, date')
+        .eq('clinic_id', clinicId)
+        .eq('patient_id', patientId)
+      check(error)
+      type Linha = { id: string; procedure: string; status: TratamentoPortal['status']; completed_at: string | null; date: string | null }
+      return ((data ?? []) as unknown as Linha[]).map((t) => ({
+        id: t.id,
+        procedure: t.procedure,
+        status: t.status,
+        executado_em: t.status === 'completed' ? (t.completed_at ?? t.date) : null,
+      }))
+    },
+    async parcelas(clinicId, patientId) {
+      const { data, error } = await admin
+        .from('payments')
+        .select('id, amount, due_date, status, installment_number, installment_count, description, invoice_url')
+        .eq('clinic_id', clinicId)
+        .eq('patient_id', patientId)
+      check(error)
+      return ((data ?? []) as unknown as ParcelaPortal[]).map((p) => ({ ...p, amount: Number(p.amount) }))
+    },
+    async orcamentoPendente(clinicId, patientId) {
+      const bud = await admin
+        .from('budgets')
+        .select('id')
+        .eq('clinic_id', clinicId)
+        .eq('patient_id', patientId)
+        .eq('status', 'sent')
+        .order('created_at', { ascending: false })
+      check(bud.error)
+      const ids = ((bud.data ?? []) as { id: string }[]).map((b) => b.id)
+      if (ids.length === 0) return null
+      const { data, error } = await admin
+        .from('budget_links')
+        .select('token')
+        .eq('clinic_id', clinicId)
+        .in('budget_id', ids)
+        .is('revoked_at', null)
+        .limit(1)
+      check(error)
+      const row = ((data ?? []) as { token: string }[])[0]
+      return row ? { token: row.token } : null
     },
   }
 }

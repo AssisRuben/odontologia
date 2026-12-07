@@ -28,7 +28,7 @@ function segredoValido(s: string | undefined): s is string {
   return typeof s === 'string' && s.length >= 32
 }
 
-function linkUsavel(l: LinkPortal | null, agora: Date): l is LinkPortal {
+export function linkUsavel(l: LinkPortal | null, agora: Date): l is LinkPortal {
   return !!l && situacaoDoLink(l, agora) !== 'revogado' && l.clinic.portal_config.enabled && l.clinic.modulo_liberado
 }
 
