@@ -52,7 +52,9 @@ export default function PortalConfigPage() {
       setView(data)
       setEnabled(data.config.enabled)
       setBooking(data.config.booking_enabled)
-      setLiberados(data.config.tipos_liberados)
+      // Tipo desativado/removido no agente some daqui (sem checkbox, não pode voltar no PUT).
+      const ativos = new Set(data.tipos.map(t => t.id))
+      setLiberados(data.config.tipos_liberados.filter(id => ativos.has(id)))
       setHoras(String(data.config.horas_minimas_alterar))
     } catch {
       if (mounted.current) setLoadError('Não foi possível carregar as configurações. Verifique sua conexão.')

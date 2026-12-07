@@ -62,13 +62,30 @@ export function validatePortalConfig(
   }
 }
 
-/** Valida o corpo do PUT contra os tipos ativos da agenda online (agent_config.tipos). */
+/** Ids dos tipos ativos da agenda online (agent_config.tipos). */
+export function idsTiposAtivos(atualAgent: unknown): Set<string> {
+  return new Set(normalizeAgentConfig(atualAgent).tipos.filter((t) => t.ativo).map((t) => t.id))
+}
+
+/** Mantém só os ids que ainda são tipos ativos (tipo desativado/removido some em silêncio). */
+export function filtrarTiposAtivos(tipos: string[], ids: Set<string>): string[] {
+  return tipos.filter((t) => ids.has(t))
+}
+
+/**
+ * Valida o corpo do PUT contra os tipos ativos da agenda online (agent_config.tipos).
+ * Ids que deixaram de ser tipos ativos são descartados antes da validação, para que
+ * desativar um tipo no agente nunca trave o salvamento (nem o desligar) do portal.
+ */
 export function salvarPortalConfig(
   atualAgent: unknown,
   body: unknown,
 ): { status: number; body: { config: PortalConfig } | { error: string } } {
-  const ids = new Set(normalizeAgentConfig(atualAgent).tipos.filter((t) => t.ativo).map((t) => t.id))
-  const v = validatePortalConfig(body, ids)
+  const ids = idsTiposAtivos(atualAgent)
+  const o = asObj(body)
+  const tipos = strings(o.tipos_liberados)
+  const corpo = tipos ? { ...o, tipos_liberados: filtrarTiposAtivos(tipos, ids) } : body
+  const v = validatePortalConfig(corpo, ids)
   if (!v.ok) return { status: 422, body: { error: v.error } }
   return { status: 200, body: { config: v.config } }
 }
