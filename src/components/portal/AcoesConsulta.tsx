@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { partesDataHora, soDigitos } from './formato'
+import { partesDataHora } from './formato'
+import { waMe } from '@/lib/portal/whatsapp'
 
 const BOTAO = 'flex-1 rounded-lg px-2 py-2 text-center text-xs font-semibold disabled:opacity-50'
 
@@ -54,9 +55,9 @@ export default function AcoesConsulta({ token, consulta, tz, podeAlterar, bloque
     setEnviando(false)
   }
 
-  const numero = soDigitos(whatsapp)
-  const falar = numero ? (
-    <a href={`https://wa.me/${numero}`} className={`${BOTAO} bg-petroleo-50 text-petroleo`}>Falar com a clínica</a>
+  const link = waMe(whatsapp)
+  const falar = link ? (
+    <a href={link} className={`${BOTAO} bg-petroleo-50 text-petroleo`}>Falar com a clínica</a>
   ) : (
     <span className="flex-1 py-2 text-center text-[11px] text-tinta-3">Para mudar, fale com a clínica.</span>
   )

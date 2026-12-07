@@ -23,10 +23,6 @@ export function dataHora(iso: string, tz: string): string {
   return `${dia} · ${hora}`
 }
 
-export function soDigitos(s: string | null): string {
-  return (s ?? '').replace(/\D/g, '')
-}
-
 /** Instante -> { semana: 'Ter', data: '8/12', hora: '10:00' } no fuso da clínica. */
 export function partesDataHora(iso: string, tz: string): { semana: string; data: string; hora: string } {
   const partes = new Intl.DateTimeFormat('pt-BR', {

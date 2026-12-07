@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import ShellPortal from '@/components/portal/ShellPortal'
 import EscolherHorario from '@/components/portal/EscolherHorario'
-import { dataHora, soDigitos } from '@/components/portal/formato'
+import { dataHora } from '@/components/portal/formato'
+import { waMe } from '@/lib/portal/whatsapp'
 import { exigirSessao } from '@/lib/portal/pagina'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createPortalAgendaDeps } from '@/lib/portal/repo'
@@ -23,7 +24,7 @@ export default async function Page({ params }: PageProps<'/p/[token]/remarcar/[i
   if (sessao.somenteLeitura) aviso = ERRO_BLOQUEADA
   else if (!c || !ativa) aviso = ERRO_MUDOU
   else if (!podeAlterar(c, agora, horasMinimas)) aviso = ERRO_PRAZO.replace('{h}', String(horasMinimas))
-  const numero = soDigitos(sessao.clinica.whatsapp)
+  const linkWhats = waMe(sessao.clinica.whatsapp)
 
   return (
     <ShellPortal token={token} sessao={sessao}>
@@ -41,8 +42,8 @@ export default async function Page({ params }: PageProps<'/p/[token]/remarcar/[i
       {aviso || !c ? (
         <div className="rounded-xl border border-linha bg-white p-4 text-[13px] text-tinta-2">
           <p>{aviso}</p>
-          {numero && (
-            <a href={`https://wa.me/${numero}`} className="mt-2 block rounded-lg bg-petroleo-50 px-3 py-2 text-center text-xs font-semibold text-petroleo">
+          {linkWhats && (
+            <a href={linkWhats} className="mt-2 block rounded-lg bg-petroleo-50 px-3 py-2 text-center text-xs font-semibold text-petroleo">
               Falar com a clínica
             </a>
           )}

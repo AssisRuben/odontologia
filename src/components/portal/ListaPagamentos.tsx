@@ -1,5 +1,6 @@
 import type { ParcelaLista } from '@/lib/portal/visao'
-import { dataCompleta, moeda, soDigitos } from './formato'
+import { dataCompleta, moeda } from './formato'
+import { waMe } from '@/lib/portal/whatsapp'
 
 const PILULA: Record<ParcelaLista['situacao'], { texto: string; classe: string }> = {
   pendente: { texto: 'Em aberto', classe: 'bg-petroleo-50 text-petroleo-medio' },
@@ -13,9 +14,9 @@ function Acao({ token, p, whatsapp }: { token: string; p: ParcelaLista; whatsapp
   if (p.pagavel) {
     return <a href={`/p/${token}/api/pagamento/${p.id}`} className={`${botao} bg-gengiva text-white`}>Pagar</a>
   }
-  const numero = soDigitos(whatsapp)
-  if (!numero) return <p className="mt-2 text-[11px] text-tinta-3">Fale com a clínica para pagar</p>
-  return <a href={`https://wa.me/${numero}`} className={`${botao} bg-petroleo-50 text-petroleo`}>Falar com a clínica</a>
+  const link = waMe(whatsapp)
+  if (!link) return <p className="mt-2 text-[11px] text-tinta-3">Fale com a clínica para pagar</p>
+  return <a href={link} className={`${botao} bg-petroleo-50 text-petroleo`}>Falar com a clínica</a>
 }
 
 export default function ListaPagamentos({ token, parcelas, whatsapp }: { token: string; parcelas: ParcelaLista[]; whatsapp: string | null }) {
