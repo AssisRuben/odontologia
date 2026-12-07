@@ -1,5 +1,6 @@
 import { abrirSessao } from './contexto'
 import type { PortalDeps } from './repo'
+import { hojeNoFuso, situacaoDe } from './visao'
 
 export type ResultadoPagamento = { status: 302; url: string } | { status: 404 }
 
@@ -17,9 +18,17 @@ export async function resolverPagamento(
   const { sessao } = r
   const parcelas = await deps.parcelas(sessao.clinicId, sessao.patientId)
   const parcela = parcelas.find((p) => p.id === parcelaId)
-  if (!parcela?.invoice_url || parcela.status === 'paid' || !parcela.invoice_url.startsWith('https://')) return { status: 404 }
-  await deps.registrarEvento({
-    clinic_id: sessao.clinicId, patient_id: sessao.patientId, link_id: sessao.linkId, kind: 'abriu_pagamento',
-  })
+  const situacao = parcela ? situacaoDe(parcela, hojeNoFuso(agora, sessao.clinica.timezone)) : null
+  if (!parcela?.invoice_url || (situacao !== 'pendente' && situacao !== 'atrasada') || !parcela.invoice_url.startsWith('https://')) {
+    return { status: 404 }
+  }
+  try {
+    await deps.registrarEvento({
+      clinic_id: sessao.clinicId, patient_id: sessao.patientId, link_id: sessao.linkId, kind: 'abriu_pagamento',
+    })
+  } catch (e) {
+    // O registro é só estatística: se falhar, o paciente ainda consegue pagar.
+    console.error('[portal/pagamento] evento não registrado:', (e as Error).message)
+  }
   return { status: 302, url: parcela.invoice_url }
 }

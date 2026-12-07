@@ -26,7 +26,7 @@ export function hojeNoFuso(agora: Date, tz: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(agora)
 }
 
-function situacaoDe(p: ParcelaPortal, hoje: string): ParcelaLista['situacao'] | null {
+export function situacaoDe(p: ParcelaPortal, hoje: string): ParcelaLista['situacao'] | null {
   const s: PaymentStatus = statusExibido({ status: p.status as PaymentStatus, due_date: p.due_date }, hoje)
   if (s === 'paid') return 'paga'
   if (s === 'overdue') return 'atrasada'

@@ -46,6 +46,8 @@ describe('isolamento das leituras do portal', () => {
     const r = await deps().deps.consultas('c1', 'A', new Date('2025-12-01T00:00:00Z'))
     expect(r.map((c) => c.id)).toEqual(['ap-A'])
     expect(r[0].professional_name).toBe('Anne')
+    dados.appointments[0].professionals = { name: 'ANNE SILVA' }
+    expect((await deps().deps.consultas('c1', 'A', new Date()))[0].professional_name).toBe('Anne Silva')
     expect(r[0]).not.toHaveProperty('notes')
   })
   it('tratamentos devolve só os de A, sem valor', async () => {
@@ -96,6 +98,19 @@ describe('resolverPagamento', () => {
     expect(await resolverPagamento(TOKEN, 'pg-B', cookie, agora, d, SEGREDO)).toEqual({ status: 404 })
     expect(await resolverPagamento(TOKEN, 'pg-C', cookie, agora, d, SEGREDO)).toEqual({ status: 404 })
     expect(eventos).toEqual([])
+  })
+  it('parcela cancelada ou estornada com fatura: 404 e sem evento', async () => {
+    for (const status of ['cancelled', 'refunded', 'paid']) {
+      dados.payments.push({ id: `x-${status}`, clinic_id: 'c1', patient_id: 'A', amount: 1, due_date: '2026-12-20', status, invoice_url: 'https://pagar/x' })
+      const { d, cookie, eventos } = cenario()
+      expect(await resolverPagamento(TOKEN, `x-${status}`, cookie, agora, d, SEGREDO), status).toEqual({ status: 404 })
+      expect(eventos).toEqual([])
+    }
+  })
+  it('falha ao registrar o evento não impede o redirecionamento', async () => {
+    const { d, cookie } = cenario()
+    d.registrarEvento.mockRejectedValueOnce(new Error('banco fora'))
+    expect(await resolverPagamento(TOKEN, 'pg-A', cookie, agora, d, SEGREDO)).toEqual({ status: 302, url: 'https://pagar/A' })
   })
   it('sem sessão: 404', async () => {
     const { d } = cenario()

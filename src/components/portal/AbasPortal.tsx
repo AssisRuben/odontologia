@@ -12,14 +12,14 @@ const ABAS = [
 ]
 
 export default function AbasPortal({ token }: { token: string }) {
-  const caminho = usePathname()
+  const caminho = usePathname().replace(/\/+$/, '')
   const base = `/p/${token}`
   return (
     <nav aria-label="Portal do paciente" className="fixed inset-x-0 bottom-0 z-10 border-t border-linha bg-white">
       <ul className="mx-auto flex max-w-lg">
         {ABAS.map((a) => {
           const href = base + a.rota
-          const ativa = a.rota === '' ? caminho === base : caminho.startsWith(href)
+          const ativa = a.rota === '' ? caminho === base : caminho === href || caminho.startsWith(`${href}/`)
           return (
             <li key={a.rota} className="min-w-0 flex-1">
               <Link

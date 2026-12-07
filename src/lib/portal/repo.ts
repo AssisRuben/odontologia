@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Situacao } from '@/lib/plataforma/situacao'
+import { nomeExibicao } from '@/lib/agenda/nome'
 import { normalizePortalConfig, type PortalConfig } from './config'
 
 export type LinkPortal = {
@@ -154,7 +155,7 @@ export function createPortalDeps(admin: SupabaseClient): PortalDeps {
       type Linha = Omit<ConsultaPortal, 'professional_name'> & { professionals: Um<{ name: string }> }
       return ((data ?? []) as unknown as Linha[]).map(({ professionals, ...c }) => ({
         ...c,
-        professional_name: um(professionals)?.name ?? '',
+        professional_name: nomeExibicao(um(professionals)?.name ?? ''),
       }))
     },
     async tratamentos(clinicId, patientId) {
