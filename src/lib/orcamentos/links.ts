@@ -4,7 +4,7 @@ import { todayYmd } from '@/lib/messaging/time'
 
 export const MAX_FAILED_ATTEMPTS = 5
 export const LOCK_MS = 60 * 60 * 1000
-const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/
+export const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/
 
 export interface LinkRecord {
   id: string

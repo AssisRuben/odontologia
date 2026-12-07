@@ -6,7 +6,7 @@ function check(error: { message: string } | null): void {
   if (error) throw new Error(error.message)
 }
 
-const ERROS_RPC = ['HORARIO_OCUPADO', 'CONSULTA_INVALIDA'] as const
+const ERROS_RPC = ['HORARIO_OCUPADO', 'CONSULTA_INVALIDA', 'LIMITE_PORTAL'] as const
 
 export function createAgendaDeps(admin: SupabaseClient): AgendaDeps {
   return {
@@ -98,6 +98,7 @@ export function createAgendaDeps(admin: SupabaseClient): AgendaDeps {
         p_end: args.end,
         p_procedure: args.procedure,
         p_replace_id: args.replaceId,
+        p_source: args.source ?? 'whatsapp',
       })
       if (error) {
         const e = error as { code?: string; message: string }

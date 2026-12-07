@@ -78,4 +78,5 @@ export interface TemplateContext {
   valor?: string
   vencimento?: string
   link?: string
+  portal?: string
 }

@@ -34,6 +34,7 @@ export const FLUXO = ler(path.join(REPO, 'supabase/2026-12-03-fluxo-atendimento.
 export const EXCLUIR = ler(path.join(REPO, 'supabase/2026-12-03-excluir-paciente.sql'))
 export const DOCS = ler(path.join(REPO, 'supabase/2026-12-04-documentos-clinicos.sql'))
 export const ETIQUETAS = ler(path.join(REPO, 'supabase/2026-12-04-etiquetas-consulta.sql'))
+export const PORTAL = ler(path.join(REPO, 'supabase/2026-12-04-portal-paciente.sql'))
 // Colunas de clinics que o usuário pode alterar (lidas do código, sem importar TS).
 export const COLUNAS_EDITAVEIS = (() => {
   const txt = ler(path.join(REPO, 'src/lib/plataforma/clinica.ts'))
@@ -1340,6 +1341,197 @@ await cenario('Etiquetas no banco da produção (antigo + cargos, planos, cadast
   confere('Recepcionista vê as etiquetas da clínica e marca a consulta antiga',
     vistas === 7 && r.affectedRows === 1 && (await valor(db, 'SELECT tag_ids::text FROM appointments WHERE id = $1', [apt])) === `{${retorno}}`,
     { vistas, linhas: r.affectedRows })
+}, { precisaAntigo: true })
+
+const TABELAS_PORTAL = ['patient_portal_links', 'portal_events']
+
+await cenario('Portal do paciente (banco novo + arquivo 2x)', async () => {
+  const db = await novoBanco(SCHEMA_NOVO)
+  // Plano de antes do portal: sem o módulo.
+  const antigo = await valor(db, `INSERT INTO plans (name, modules) VALUES ('Antigo', '{estoque}') RETURNING id`)
+  await rodar(db, PORTAL)
+  await rodar(db, PORTAL)
+  confere('todo plano que existia contém portal_paciente e sem repetir',
+    (await valor(db, `SELECT count(*)::int FROM plans WHERE NOT ('portal_paciente' = ANY(modules))`)) === 0 &&
+    (await valor(db, `SELECT count(*)::int FROM plans WHERE cardinality(array_positions(modules, 'portal_paciente')) > 1`)) === 0)
+  const donoA = await novoLoginEtapa3(db, 'por-dono-a@exemplo.test', { name: 'Dono A', clinic_name: 'Clínica A' })
+  const donoB = await novoLoginEtapa3(db, 'por-dono-b@exemplo.test', { name: 'Dono B', clinic_name: 'Clínica B' })
+  const clA = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [donoA])
+  const clB = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [donoB])
+  confere('clínica criada depois do portal nasce com {portal} na confirmação e no lembrete',
+    (await valor(db, `SELECT count(*)::int FROM message_settings WHERE clinic_id = $1 AND type IN ('confirmation','reminder') AND template LIKE '%{portal}%'`, [clA])) === 2)
+  const prof = await valor(db, 'SELECT id FROM professionals WHERE clinic_id = $1 LIMIT 1', [clA])
+  const pacA = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Paciente A') RETURNING id`, [clA])
+  const pacB = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Paciente B') RETURNING id`, [clB])
+
+  // ── Sem acesso direto: nem authenticated nem anon ──
+  const link0 = await valor(db, 'SELECT id FROM public.portal_garantir_link($1, $2, $3)', [clA, pacA, 'tok-permissoes'])
+  for (const papel of ['authenticated', 'anon']) {
+    for (const tabela of TABELAS_PORTAL) {
+      await db.exec(`SET ROLE ${papel}`)
+      await esperaErro(`${papel} não lê ${tabela}`, db.query(`SELECT * FROM ${tabela}`), 'permission denied')
+      await esperaErro(`${papel} não grava em ${tabela}`,
+        tabela === 'portal_events'
+          ? db.query(`INSERT INTO portal_events (clinic_id, patient_id, kind) VALUES ($1, $2, 'acesso_ok')`, [clA, pacA])
+          : db.query(`UPDATE patient_portal_links SET session_version = 99`),
+        'permission denied')
+      await db.exec('RESET ROLE')
+    }
+    await db.exec(`SET ROLE ${papel}`)
+    await esperaErro(`${papel} não executa portal_registrar_erro`, db.query('SELECT public.portal_registrar_erro($1, now())', [link0]), 'permission denied')
+    await esperaErro(`${papel} não executa portal_registrar_acerto`, db.query('SELECT public.portal_registrar_acerto($1, now())', [link0]), 'permission denied')
+    await esperaErro(`${papel} não executa portal_garantir_link`, db.query('SELECT * FROM public.portal_garantir_link($1, $2, $3)', [clA, pacA, 'x']), 'permission denied')
+    await esperaErro(`${papel} não executa book_whatsapp_appointment`,
+      db.query(`SELECT public.book_whatsapp_appointment($1, $2, $3, now(), now() + interval '1 hour', 'x')`, [clA, pacA, prof]), 'permission denied')
+    await db.exec('RESET ROLE')
+  }
+  confere('as duas tabelas têm RLS ligada e nenhuma policy',
+    (await valor(db, `SELECT count(*)::int FROM pg_class WHERE relname IN ('patient_portal_links','portal_events') AND relrowsecurity`)) === 2 &&
+    (await valor(db, `SELECT count(*)::int FROM pg_policies WHERE tablename IN ('patient_portal_links','portal_events')`)) === 0)
+
+  // ── portal_garantir_link ──
+  const l1 = await um(db, 'SELECT * FROM public.portal_garantir_link($1, $2, $3)', [clA, pacA, 'tok-a-1'])
+  const l2 = await um(db, 'SELECT * FROM public.portal_garantir_link($1, $2, $3)', [clA, pacA, 'tok-a-2'])
+  confere('portal_garantir_link 2x devolve o mesmo link e o token do primeiro', l1.id === l2.id && l1.token === 'tok-permissoes' && l2.token === 'tok-permissoes', { l1, l2 })
+  await esperaErro('paciente de outra clínica: CONSULTA_INVALIDA', db.query('SELECT * FROM public.portal_garantir_link($1, $2, $3)', [clA, pacB, 'tok-b']), 'CONSULTA_INVALIDA')
+  confere('nada foi criado para o paciente de outra clínica', (await valor(db, 'SELECT count(*)::int FROM patient_portal_links WHERE patient_id = $1', [pacB])) === 0)
+  await db.query('UPDATE patient_portal_links SET revoked_at = now() WHERE id = $1', [l1.id])
+  const l3 = await um(db, 'SELECT * FROM public.portal_garantir_link($1, $2, $3)', [clA, pacA, 'tok-a-3'])
+  confere('depois de revogar, cria outro link (um só ativo por paciente)', l3.id !== l1.id && l3.token === 'tok-a-3' &&
+    (await valor(db, 'SELECT count(*)::int FROM patient_portal_links WHERE patient_id = $1 AND revoked_at IS NULL', [pacA])) === 1)
+  await esperaErro('o banco recusa dois links ativos do mesmo paciente',
+    db.query('INSERT INTO patient_portal_links (clinic_id, patient_id, token) VALUES ($1, $2, $3)', [clA, pacA, 'tok-dup']), 'duplicate key')
+  const link = l3.id
+
+  // ── Tentativas de erro e bloqueio ──
+  const agora = new Date().toISOString()
+  const erro = () => valor(db, 'SELECT public.portal_registrar_erro($1, $2::timestamptz)', [link, agora])
+  const respostas = []
+  for (let i = 0; i < 5; i++) respostas.push(await erro())
+  confere('4 erros: ok; o 5º: espera', JSON.stringify(respostas) === '["ok","ok","ok","ok","espera"]', respostas)
+  const e5 = await um(db, 'SELECT failed_attempts, total_failed, blocked_at, locked_until = $2::timestamptz + interval \'15 minutes\' AS quinze FROM patient_portal_links WHERE id = $1', [link, agora])
+  confere('espera: locked_until = agora + 15 min, tentativas zeradas, total 5, sem bloqueio',
+    e5.quinze === true && e5.failed_attempts === 0 && e5.total_failed === 5 && e5.blocked_at === null, e5)
+  const mais = []
+  for (let i = 0; i < 5; i++) mais.push(await erro())
+  confere('mais 5 erros: 10º acumulado devolve bloqueado', JSON.stringify(mais) === '["ok","ok","ok","ok","bloqueado"]', mais)
+  const e10 = await um(db, 'SELECT total_failed, blocked_at IS NOT NULL AS bloqueado FROM patient_portal_links WHERE id = $1', [link])
+  confere('bloqueado: blocked_at preenchido e total 10', e10.bloqueado === true && e10.total_failed === 10, e10)
+  const acerto = () => valor(db, 'SELECT public.portal_registrar_acerto($1, $2::timestamptz)', [link, agora])
+  const antesBloq = await um(db, 'SELECT failed_attempts, total_failed, locked_until, blocked_at FROM patient_portal_links WHERE id = $1', [link])
+  confere('acerto em link bloqueado devolve bloqueado', (await acerto()) === 'bloqueado')
+  const depoisBloq = await um(db, 'SELECT failed_attempts, total_failed, locked_until, blocked_at FROM patient_portal_links WHERE id = $1', [link])
+  confere('acerto em link bloqueado não muda nada', JSON.stringify(antesBloq) === JSON.stringify(depoisBloq), depoisBloq)
+  await db.query("UPDATE patient_portal_links SET blocked_at = NULL, total_failed = 5, locked_until = $2::timestamptz + interval '15 minutes' WHERE id = $1", [link, agora])
+  const antesEsp = await um(db, 'SELECT failed_attempts, total_failed, locked_until FROM patient_portal_links WHERE id = $1', [link])
+  confere('acerto em link em espera devolve espera', (await acerto()) === 'espera')
+  const depoisEsp = await um(db, 'SELECT failed_attempts, total_failed, locked_until FROM patient_portal_links WHERE id = $1', [link])
+  confere('acerto em link em espera mantém locked_until e contadores', JSON.stringify(antesEsp) === JSON.stringify(depoisEsp), depoisEsp)
+  await db.query('UPDATE patient_portal_links SET locked_until = NULL, failed_attempts = 3 WHERE id = $1', [link])
+  confere('acerto em link livre devolve ok', (await acerto()) === 'ok')
+  const ac = await um(db, 'SELECT failed_attempts, total_failed, locked_until, last_access_at = $2::timestamptz AS carimbo FROM patient_portal_links WHERE id = $1', [link, agora])
+  confere('acerto zera tentativas, total e espera e carimba o último acesso',
+    ac.failed_attempts === 0 && ac.total_failed === 0 && ac.locked_until === null && ac.carimbo === true, ac)
+  await esperaErro('acerto em link que não existe: LINK_INVALIDO', db.query('SELECT public.portal_registrar_acerto($1, now())', [randomUUID()]), 'LINK_INVALIDO')
+  await esperaErro('erro em link que não existe: LINK_INVALIDO', db.query('SELECT public.portal_registrar_erro($1, now())', [randomUUID()]), 'LINK_INVALIDO')
+
+  // ── book_whatsapp_appointment com p_source ──
+  const hora = (h) => `now() + interval '${h} hours'`
+  const marcar = (h, extra = '', params = []) => valor(db,
+    `SELECT public.book_whatsapp_appointment($1, $2, $3, ${hora(h)}, ${hora(h + 1)}, 'Consulta'${extra})`, [clA, pacA, prof, ...params])
+  const fonte = (id) => valor(db, 'SELECT source FROM appointments WHERE id = $1', [id])
+  const porPortal = await marcar(10, ", NULL, 'portal'")
+  confere("marcação nova com p_source 'portal' grava source = portal", (await fonte(porPortal)) === 'portal')
+  const semFonte = await marcar(12)
+  confere("sem p_source grava 'whatsapp' (padrão)", (await fonte(semFonte)) === 'whatsapp')
+  await esperaErro("p_source inválido ('x'): CONSULTA_INVALIDA", marcar(14, ", NULL, 'x'"), 'CONSULTA_INVALIDA')
+  await esperaErro('p_source nulo: CONSULTA_INVALIDA', marcar(14, ', NULL, NULL'), 'CONSULTA_INVALIDA')
+
+  const manual = await valor(db, `INSERT INTO appointments (clinic_id, patient_id, professional_id, start_time, end_time, status, source)
+    VALUES ($1, $2, $3, ${hora(20)}, ${hora(21)}, 'scheduled', 'manual') RETURNING id`, [clA, pacA, prof])
+  const remarcada = await valor(db,
+    `SELECT public.book_whatsapp_appointment($1, $2, $3, ${hora(30)}, ${hora(31)}, 'Consulta', $4, 'portal')`, [clA, pacA, prof, manual])
+  const antiga = await um(db, 'SELECT status, cancelled_by FROM appointments WHERE id = $1', [manual])
+  confere("remarcar consulta 'manual' pelo portal: a nova herda 'manual' e a antiga fica cancelada pelo paciente",
+    (await fonte(remarcada)) === 'manual' && antiga.status === 'cancelled' && antiga.cancelled_by === 'patient', { antiga })
+  const semOrigem = await valor(db, `INSERT INTO appointments (clinic_id, patient_id, professional_id, start_time, end_time, status)
+    VALUES ($1, $2, $3, ${hora(40)}, ${hora(41)}, 'confirmed') RETURNING id`, [clA, pacA, prof])
+  const remarcada2 = await valor(db,
+    `SELECT public.book_whatsapp_appointment($1, $2, $3, ${hora(50)}, ${hora(51)}, 'Consulta', $4, 'portal')`, [clA, pacA, prof, semOrigem])
+  confere('remarcar consulta sem origem: a nova também fica sem origem',
+    (await fonte(remarcada2)) === null && (await valor(db, 'SELECT status FROM appointments WHERE id = $1', [semOrigem])) === 'cancelled')
+  // Uma só futura marcada pelo portal por paciente (porPortal, acima, já é uma). Conferido no banco, sob trava por paciente.
+  await esperaErro('segunda marcação nova pelo portal com uma futura do portal: LIMITE_PORTAL',
+    marcar(60, ", NULL, 'portal'"), 'LIMITE_PORTAL')
+  const outraWa = await marcar(62, ", NULL, 'whatsapp'")
+  confere('marcação pelo WhatsApp não é afetada pelo limite do portal', (await fonte(outraWa)) === 'whatsapp')
+  const remPortal = await valor(db,
+    `SELECT public.book_whatsapp_appointment($1, $2, $3, ${hora(64)}, ${hora(65)}, 'Consulta', $4, 'portal')`, [clA, pacA, prof, porPortal])
+  confere('remarcar a consulta do portal não esbarra no limite e continua com origem portal',
+    (await fonte(remPortal)) === 'portal' && (await valor(db, 'SELECT status FROM appointments WHERE id = $1', [porPortal])) === 'cancelled')
+  await db.query(`UPDATE appointments SET start_time = now() - interval '3 hours', end_time = now() - interval '2 hours' WHERE id = $1`, [remPortal])
+  const depoisPassada = await marcar(66, ", NULL, 'portal'")
+  confere('consulta do portal já passada não conta no limite', (await fonte(depoisPassada)) === 'portal')
+  confere('só existe a versão de 8 parâmetros da função',
+    (await valor(db, `SELECT count(*)::int FROM pg_proc WHERE proname = 'book_whatsapp_appointment'`)) === 1)
+
+  // ── Excluir paciente: link e eventos do portal não são histórico ──
+  const excluirComo = (uid, id) => como(db, uid, () => valor(db, 'SELECT public.excluir_paciente($1)', [id]))
+  const soLink = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Duplicado com link') RETURNING id`, [clA])
+  const linkDup = await valor(db, 'SELECT id FROM public.portal_garantir_link($1, $2, $3)', [clA, soLink, 'tok-duplicado'])
+  await db.query(`INSERT INTO portal_events (clinic_id, patient_id, link_id, kind) VALUES ($1, $2, $3, 'acesso_ok')`, [clA, soLink, linkDup])
+  const rDup = await excluirComo(donoA, soLink)
+  confere('paciente só com link (e eventos) do portal é excluído e o link vai junto',
+    rDup?.ok === true &&
+    (await valor(db, 'SELECT count(*)::int FROM patients WHERE id = $1', [soLink])) === 0 &&
+    (await valor(db, 'SELECT count(*)::int FROM patient_portal_links WHERE patient_id = $1', [soLink])) === 0 &&
+    (await valor(db, 'SELECT count(*)::int FROM portal_events WHERE patient_id = $1', [soLink])) === 0, rDup)
+  const linkEConsulta = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Com link e consulta') RETURNING id`, [clA])
+  await valor(db, 'SELECT id FROM public.portal_garantir_link($1, $2, $3)', [clA, linkEConsulta, 'tok-com-consulta'])
+  await db.query(`INSERT INTO appointments (clinic_id, patient_id, professional_id, start_time, end_time) VALUES ($1, $2, $3, now(), now() + interval '1 hour')`, [clA, linkEConsulta, prof])
+  const rHist = await excluirComo(donoA, linkEConsulta)
+  confere('com consulta continua barrado, e o link do portal não aparece na lista',
+    rHist?.ok === false && rHist.motivo === 'tem_historico' && JSON.stringify(rHist.tabelas) === '["appointments"]', rHist)
+
+  // ── Planos ──
+  const modulos = (id) => valor(db, 'SELECT modules::text FROM plans WHERE id = $1', [id])
+  confere('plano que já existia passa a ter portal_paciente uma vez só (arquivo rodou 2x)', (await modulos(antigo)) === '{estoque,portal_paciente}', await modulos(antigo))
+  const novo = await valor(db, `INSERT INTO plans (name) VALUES ('Novo sem módulos') RETURNING id`)
+  confere('plano novo, sem informar módulos, já vem com portal_paciente', (await modulos(novo)) === '{portal_paciente}', await modulos(novo))
+  confere('clinics.portal_config começa vazio', (await valor(db, 'SELECT portal_config::text FROM clinics WHERE id = $1', [clA])) === '{}')
+})
+
+await cenario('Portal do paciente no banco da produção (antigo + cargos, planos, cadastro, fluxo, exclusão, documentos e etiquetas; arquivo 2x)', async () => {
+  const db = await novoBanco(SCHEMA_ANTIGO)
+  const a = await novoLogin(db, 'por-prod-a@exemplo.test', { clinic_name: 'Clínica A' })
+  const clA = await valor(db, 'SELECT clinic_id FROM professionals WHERE user_id = $1', [a])
+  const prof = await valor(db, 'SELECT id FROM professionals WHERE user_id = $1', [a])
+  const pac = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Paciente Antigo') RETURNING id`, [clA])
+  const apt = await valor(db, `INSERT INTO appointments (clinic_id, patient_id, professional_id, start_time, end_time)
+    VALUES ($1, $2, $3, now() + interval '1 day', now() + interval '1 day 1 hour') RETURNING id`, [clA, pac, prof])
+
+  for (const sql of [MIGRACAO, PLANOS, CADASTRO, FLUXO, EXCLUIR, DOCS, ETIQUETAS, PORTAL]) await rodar(db, sql)
+  await rodar(db, PORTAL)
+
+  confere('todo plano da produção ganha portal_paciente, uma vez só',
+    (await valor(db, `SELECT count(*)::int FROM plans WHERE NOT ('portal_paciente' = ANY(modules)) OR cardinality(array_positions(modules, 'portal_paciente')) > 1`)) === 0)
+  confere('a clínica antiga continua no plano Fundadora, que agora inclui o portal',
+    (await valor(db, `SELECT p.modules::text FROM clinics c JOIN plans p ON p.id = c.plan_id WHERE c.id = $1`, [clA])).includes('portal_paciente'))
+  const l1 = await valor(db, 'SELECT id FROM public.portal_garantir_link($1, $2, $3)', [clA, pac, 'tok-prod'])
+  const l2 = await valor(db, 'SELECT id FROM public.portal_garantir_link($1, $2, $3)', [clA, pac, 'tok-prod-2'])
+  confere('paciente que já existia ganha link e o segundo pedido devolve o mesmo', l1 === l2)
+  const nova = await valor(db, `SELECT public.book_whatsapp_appointment($1, $2, $3, now() + interval '3 days', now() + interval '3 days 1 hour', 'Consulta', $4, 'portal')`, [clA, pac, prof, apt])
+  confere('remarcação no banco antigo: nova herda a origem (nula) e a antiga fica cancelada pelo paciente',
+    (await valor(db, 'SELECT source FROM appointments WHERE id = $1', [nova])) === null &&
+    (await valor(db, 'SELECT cancelled_by FROM appointments WHERE id = $1', [apt])) === 'patient')
+  const dup = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Duplicado') RETURNING id`, [clA])
+  await valor(db, 'SELECT id FROM public.portal_garantir_link($1, $2, $3)', [clA, dup, 'tok-prod-dup'])
+  const rDup = await como(db, a, () => valor(db, 'SELECT public.excluir_paciente($1)', [dup]))
+  confere('banco da produção: paciente só com link do portal é excluído (arquivo do portal redefine excluir_paciente)',
+    rDup?.ok === true && (await valor(db, 'SELECT count(*)::int FROM patient_portal_links WHERE patient_id = $1', [dup])) === 0, rDup)
+  const clN = (await cadastrar(db, 'por-prod-nova@exemplo.test', { clinica: 'Clínica Nova' })).clinic
+  confere('clínica nova no banco da produção depois do portal nasce com {portal} na confirmação e no lembrete',
+    (await valor(db, `SELECT count(*)::int FROM message_settings WHERE clinic_id = $1 AND type IN ('confirmation','reminder') AND template LIKE '%{portal}%'`, [clN])) === 2)
 }, { precisaAntigo: true })
 
 console.log(`\n${ok} ok, ${falhas} falha(s)${SCHEMA_ANTIGO === null ? ' (cenários do banco antigo pulados)' : ''}`)

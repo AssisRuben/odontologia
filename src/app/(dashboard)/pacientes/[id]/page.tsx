@@ -33,6 +33,7 @@ import { TabTratamentos } from '@/components/paciente/TabTratamentos'
 import { TabProteses } from '@/components/paciente/TabProteses'
 import { TabConsultas } from '@/components/paciente/TabConsultas'
 import { FaixaEmAtendimento } from '@/components/paciente/FaixaEmAtendimento'
+import { PortalDoPaciente } from '@/components/paciente/PortalDoPaciente'
 import { useClinicStore } from '@/store/clinicStore'
 import { ModalEnviarWhatsApp } from '@/components/mensagens/ModalEnviarWhatsApp'
 import ListaPagamentos from '@/components/pagamentos/ListaPagamentos'
@@ -356,6 +357,8 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
                     Categorizar
                   </button>}
                 </div>
+
+                <PortalDoPaciente patientId={patient.id} podeEscrever={editarPaciente} />
               </div>
 
               {/* Ações */}

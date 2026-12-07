@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react'
-import { MODULOS_OPCIONAIS, ROTULO_MODULO } from '@/lib/acesso/modulos'
+import { MODULOS_OPCIONAIS_DE_PLANO, ROTULO_MODULO_DE_PLANO } from '@/lib/acesso/modulos'
 import { formatarCentavos, rotuloLimite } from '@/lib/plataforma/formatoAdmin'
 
 export type PlanoPublico = {
@@ -21,7 +21,7 @@ export function PassoPlano({ planos, escolhido, onEscolher }: {
     <div className="space-y-3">
       {planos.map((p) => {
         const marcado = p.id === escolhido
-        const extras = MODULOS_OPCIONAIS.filter((m) => p.modulos.includes(m)).map((m) => ROTULO_MODULO[m])
+        const extras = MODULOS_OPCIONAIS_DE_PLANO.filter((m) => p.modulos.includes(m)).map((m) => ROTULO_MODULO_DE_PLANO[m])
         return (
           <label
             key={p.id}

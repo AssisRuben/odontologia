@@ -4,22 +4,23 @@ import { useCallback, useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { chamar, inputCls } from '@/components/usuarios/tipos'
-import { MODULOS, MODULOS_ESSENCIAIS, ROTULO_MODULO, type Modulo } from '@/lib/acesso/modulos'
+import { MODULOS, MODULOS_ESSENCIAIS, MODULOS_SO_DE_PLANO, ROTULO_MODULO_DE_PLANO, type Modulo, type ModuloDePlano } from '@/lib/acesso/modulos'
+import { planoVazio } from '@/lib/plataforma/planos'
 import { formatarCentavos, reaisParaCentavos, rotuloLimite } from '@/lib/plataforma/formatoAdmin'
 
 type Plano = {
   id: string; nome: string; descricao: string; precoCentavos: number; maxProfissionais: number | null
-  diasTeste: number; modulos: Modulo[]; publico: boolean; ativo: boolean; ordem: number; clinicas: number
+  diasTeste: number; modulos: ModuloDePlano[]; publico: boolean; ativo: boolean; ordem: number; clinicas: number
 }
 
 type Form = {
   id: string | null; nome: string; descricao: string; preco: string; max: string; diasTeste: string
-  ordem: string; modulos: Modulo[]; publico: boolean; ativo: boolean
+  ordem: string; modulos: ModuloDePlano[]; publico: boolean; ativo: boolean
 }
 
 const VAZIO: Form = {
   id: null, nome: '', descricao: '', preco: '', max: '', diasTeste: '14', ordem: '0',
-  modulos: [], publico: true, ativo: true,
+  modulos: planoVazio().modulos, publico: true, ativo: true,
 }
 
 const reais = (c: number) => (c / 100).toFixed(2).replace('.', ',')
@@ -62,7 +63,7 @@ export function PlanosClient() {
     const corpo = {
       nome: form.nome, descricao: form.descricao, precoCentavos,
       maxProfissionais: max === '' ? null : Number(max), diasTeste: Number(dias), ordem: Number(ordem),
-      modulos: form.modulos.filter((m) => !MODULOS_ESSENCIAIS.includes(m)),
+      modulos: form.modulos.filter((m) => !MODULOS_ESSENCIAIS.includes(m as Modulo)),
       publico: form.publico, ativo: form.ativo,
     }
     setSalvando(true)
@@ -76,7 +77,7 @@ export function PlanosClient() {
     await carregar()
   }
 
-  function alternarModulo(m: Modulo) {
+  function alternarModulo(m: ModuloDePlano) {
     setForm((f) => f && { ...f, modulos: f.modulos.includes(m) ? f.modulos.filter((x) => x !== m) : [...f.modulos, m] })
   }
 
@@ -148,8 +149,8 @@ export function PlanosClient() {
           <fieldset>
             <legend className="text-sm font-medium text-tinta mb-2">Módulos</legend>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {MODULOS.map((m) => {
-                const essencial = MODULOS_ESSENCIAIS.includes(m)
+              {[...MODULOS, ...MODULOS_SO_DE_PLANO].map((m) => {
+                const essencial = MODULOS_ESSENCIAIS.includes(m as Modulo)
                 return (
                   <label key={m} className="flex items-center gap-2 text-sm text-tinta-2">
                     <input
@@ -158,7 +159,7 @@ export function PlanosClient() {
                       disabled={essencial}
                       onChange={() => alternarModulo(m)}
                     />
-                    {ROTULO_MODULO[m]}
+                    {ROTULO_MODULO_DE_PLANO[m]}
                     {essencial && <span className="text-xs text-tinta-4">essencial</span>}
                   </label>
                 )

@@ -30,7 +30,7 @@ O fechamento mensal da comissão é feito no [Financeiro](#financeiro).
 
 Se a clínica usa o [Agente de IA no WhatsApp](#agente), diga em que horários ele pode oferecer consultas com cada profissional.
 
-1. No formulário do profissional, ligue **Atende pelo WhatsApp**.
+1. No formulário do profissional, ligue **Aceita marcação online (WhatsApp e portal)**.
 2. Para cada dia, informe o período (ex.: 08:00 às 12:00). Use **+ período** para um segundo horário no mesmo dia, ou marque **Não atende**.
 3. **Copiar segunda para os dias úteis** repete o horário de segunda de terça a sexta.
 4. Clique em **Salvar**.
