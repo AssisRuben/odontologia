@@ -4,7 +4,8 @@
 -- contadores de erro e bloqueio) e portal_events (acessos e ações), a coluna
 -- clinics.portal_config, as funções portal_registrar_erro, portal_registrar_acerto e
 -- portal_garantir_link, uma nova versão de book_whatsapp_appointment (parâmetro
--- p_source: 'whatsapp' ou 'portal') e o módulo portal_paciente em todos os planos.
+-- p_source: 'whatsapp' ou 'portal'), o módulo portal_paciente em todos os planos e
+-- uma nova versão de excluir_paciente (link e eventos do portal não impedem a exclusão).
 -- Tudo é acessado só pelo servidor (service role).
 -- Rode depois de supabase/2026-12-04-etiquetas-consulta.sql.
 --
@@ -275,3 +276,72 @@ $fn$;
 
 -- Só o servidor/trigger chama; usuários logados não.
 REVOKE ALL ON FUNCTION public.seed_message_settings(UUID) FROM PUBLIC, anon, authenticated;
+
+-- ── Excluir paciente: link do portal não é histórico ────────
+-- Mesma função de supabase/2026-12-03-excluir-paciente.sql, mas patient_portal_links e
+-- portal_events ficam fora da checagem de "outros registros" (já caem em cascata com o
+-- paciente). Sem isso, depois de "Copiar link" o cadastro duplicado não podia ser excluído.
+
+CREATE OR REPLACE FUNCTION public.excluir_paciente(p_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public
+AS $fn$
+DECLARE
+  v_clinic  UUID;
+  v_nivel   TEXT;
+  v_fk      RECORD;
+  v_existe  BOOLEAN;
+  v_tabelas TEXT[] := ARRAY[]::TEXT[];
+BEGIN
+  SELECT clinic_id INTO v_clinic FROM patients
+   WHERE id = p_id AND clinic_id IN (SELECT public.user_clinic_ids())
+   FOR UPDATE;
+  IF v_clinic IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'motivo', 'nao_encontrado');
+  END IF;
+  -- Com cargos, só quem escreve em Pacientes. Sem cargos (produção antes dessa etapa),
+  -- basta ser da clínica. Chamada dinâmica para a função existir nos dois bancos.
+  IF to_regprocedure('public.nivel_efetivo(uuid,text)') IS NOT NULL THEN
+    EXECUTE 'SELECT public.nivel_efetivo($1, $2)' INTO v_nivel USING v_clinic, 'pacientes';
+    IF v_nivel IS DISTINCT FROM 'write' THEN
+      RETURN jsonb_build_object('ok', false, 'motivo', 'sem_permissao');
+    END IF;
+  END IF;
+
+  FOR v_fk IN
+    SELECT n.nspname AS esquema, t.relname AS tabela, a.attname AS coluna
+      FROM pg_constraint c
+      JOIN pg_class t ON t.oid = c.conrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+      JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+     WHERE c.contype = 'f' AND c.confrelid = 'public.patients'::regclass
+       AND cardinality(c.conkey) = 1
+       -- Link e eventos do portal não são histórico clínico: caem em cascata com o paciente
+       -- (senão "Copiar link" num cadastro duplicado impediria excluí-lo).
+       AND NOT (n.nspname = 'public' AND t.relname IN ('patient_portal_links', 'portal_events'))
+     ORDER BY t.relname, a.attname
+  LOOP
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I.%I WHERE %I = $1)', v_fk.esquema, v_fk.tabela, v_fk.coluna)
+      INTO v_existe USING p_id;
+    IF v_existe AND NOT (v_fk.tabela::TEXT = ANY (v_tabelas)) THEN
+      v_tabelas := v_tabelas || v_fk.tabela::TEXT;
+    END IF;
+  END LOOP;
+  -- Importação (Codental): import_links aponta para o paciente sem FK; apagar quebraria a reimportação.
+  IF to_regclass('public.import_links') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM import_links WHERE clinic_id = v_clinic AND entity = 'paciente' AND target_id = p_id) THEN
+      v_tabelas := v_tabelas || 'import_links'::TEXT;
+    END IF;
+  END IF;
+
+  IF cardinality(v_tabelas) > 0 THEN
+    SELECT array_agg(t ORDER BY t) INTO v_tabelas FROM unnest(v_tabelas) AS t;
+    RETURN jsonb_build_object('ok', false, 'motivo', 'tem_historico', 'tabelas', to_jsonb(v_tabelas));
+  END IF;
+  DELETE FROM patients WHERE id = p_id;
+  RETURN jsonb_build_object('ok', true);
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.excluir_paciente(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.excluir_paciente(uuid) TO authenticated;

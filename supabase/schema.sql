@@ -1056,6 +1056,9 @@ BEGIN
       JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
      WHERE c.contype = 'f' AND c.confrelid = 'public.patients'::regclass
        AND cardinality(c.conkey) = 1
+       -- Link e eventos do portal não são histórico clínico: caem em cascata com o paciente
+       -- (senão "Copiar link" num cadastro duplicado impediria excluí-lo).
+       AND NOT (n.nspname = 'public' AND t.relname IN ('patient_portal_links', 'portal_events'))
      ORDER BY t.relname, a.attname
   LOOP
     EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I.%I WHERE %I = $1)', v_fk.esquema, v_fk.tabela, v_fk.coluna)
