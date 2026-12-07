@@ -4,7 +4,7 @@ import { normalizeMessagingConfig } from './config'
 import { fetchAll, loadPlanInput } from './cycleData'
 import { createSupabaseQueueRepo } from './repo'
 import { planMessages, staleReason, type PlanInput } from './schedule'
-import { garantirLinkPortal } from '@/lib/portal/links'
+import { garantirLinkPortal, portalUrl } from '@/lib/portal/links'
 import { normalizePortalConfig } from '@/lib/portal/config'
 import { clinicaBloqueada, modulosDoPlanoEmbutido, type Situacao } from '@/lib/plataforma/situacao'
 import { processQueue, type ProcessResult } from './sender'
@@ -70,9 +70,11 @@ const PORTAL_LINKS_POR_CICLO = 200
 
 /**
  * Preenche input.portalLinks quando o portal está ligado, no plano e algum modelo ativo usa {portal}.
- * Nunca derruba o ciclo: falha em um paciente só tira a linha da mensagem dele (logando só a mensagem de erro).
+ * Só pacientes de consultas próximas (confirmação/lembrete). Os links que já existem vêm numa única
+ * consulta; só quem não tem link chama garantirLinkPortal (sequencial, até 200 por ciclo).
+ * Nunca derruba o ciclo: falha em um paciente só tira a linha da mensagem dele (loga só a mensagem de erro).
  */
-async function carregarLinksPortal(
+export async function carregarLinksPortal(
   admin: SupabaseClient,
   clinicId: string,
   portalConfig: unknown,
@@ -83,11 +85,24 @@ async function carregarLinksPortal(
     if (!input.settings.some((s) => s.enabled && s.template.includes('{portal}'))) return
     const plano = await admin.rpc('modulo_no_plano', { p_clinic: clinicId, p_modulo: 'portal_paciente' })
     if (plano.error || plano.data !== true) return
-    const ids = new Set<string>()
-    for (const a of input.upcoming) ids.add(a.patient_id)
-    for (const p of input.payments) ids.add(p.patient_id)
-    const alvos = [...ids].filter((id) => input.patients.get(id)?.birthdate).slice(0, PORTAL_LINKS_POR_CICLO)
-    for (const id of alvos) {
+    const alvos = [...new Set(input.upcoming.map((a) => a.patient_id))].filter((id) => input.patients.get(id)?.birthdate)
+    if (!alvos.length) return
+
+    for (let i = 0; i < alvos.length; i += 200) {
+      const { data, error } = await admin
+        .from('patient_portal_links')
+        .select('patient_id, token')
+        .eq('clinic_id', clinicId)
+        .is('revoked_at', null)
+        .in('patient_id', alvos.slice(i, i + 200))
+      check(error)
+      for (const r of (data ?? []) as { patient_id: string; token: string }[]) {
+        input.portalLinks.set(r.patient_id, portalUrl(r.token))
+      }
+    }
+
+    const faltam = alvos.filter((id) => !input.portalLinks.has(id)).slice(0, PORTAL_LINKS_POR_CICLO)
+    for (const id of faltam) {
       try {
         input.portalLinks.set(id, (await garantirLinkPortal(admin, clinicId, id)).url)
       } catch (err) {

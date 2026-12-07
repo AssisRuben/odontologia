@@ -274,4 +274,4 @@ END;
 $fn$;
 
 -- Só o servidor/trigger chama; usuários logados não.
-REVOKE ALL ON FUNCTION public.seed_message_settings(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.seed_message_settings(UUID) FROM PUBLIC, anon, authenticated;
