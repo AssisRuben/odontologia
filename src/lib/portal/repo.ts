@@ -1,0 +1,109 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Situacao } from '@/lib/plataforma/situacao'
+import { normalizePortalConfig, type PortalConfig } from './config'
+
+export type LinkPortal = {
+  id: string
+  clinic_id: string
+  patient_id: string
+  token: string
+  session_version: number
+  revoked_at: string | null
+  blocked_at: string | null
+  locked_until: string | null
+  birthdate: string | null
+  patient_first_name: string
+  clinic: {
+    name: string
+    status: Situacao
+    trial_ends_at: string | null
+    portal_config: PortalConfig
+    modulo_liberado: boolean
+    timezone: string
+    whatsapp: string | null
+  }
+}
+
+export type EventoPortal = {
+  clinic_id: string
+  patient_id: string
+  link_id: string
+  kind: 'acesso_ok' | 'acesso_erro' | 'travado' | 'confirmou' | 'remarcou' | 'desmarcou' | 'marcou' | 'abriu_pagamento'
+  appointment_id?: string | null
+}
+
+export interface PortalDeps {
+  buscarLink(token: string): Promise<LinkPortal | null>
+  registrarErro(linkId: string, agora: Date): Promise<'ok' | 'espera' | 'bloqueado'>
+  registrarAcerto(linkId: string, agora: Date): Promise<void>
+  registrarEvento(e: EventoPortal): Promise<void>
+}
+
+function check(error: { message: string } | null): void {
+  if (error) throw new Error(error.message)
+}
+
+type Um<T> = T | T[] | null
+function um<T>(v: Um<T>): T | null {
+  return Array.isArray(v) ? (v[0] ?? null) : v
+}
+
+type LinhaLink = {
+  id: string; clinic_id: string; patient_id: string; token: string; session_version: number
+  revoked_at: string | null; blocked_at: string | null; locked_until: string | null
+  patients: Um<{ name: string; birthdate: string | null }>
+  clinics: Um<{ name: string; status: Situacao; trial_ends_at: string | null; portal_config: unknown; phone: string | null; messaging_config: unknown }>
+}
+
+export function createPortalDeps(admin: SupabaseClient): PortalDeps {
+  return {
+    async buscarLink(token) {
+      const { data, error } = await admin
+        .from('patient_portal_links')
+        .select(
+          'id, clinic_id, patient_id, token, session_version, revoked_at, blocked_at, locked_until, ' +
+            'patients(name, birthdate), clinics(name, status, trial_ends_at, portal_config, phone, messaging_config)',
+        )
+        .eq('token', token)
+        .maybeSingle()
+      check(error)
+      if (!data) return null
+      const row = data as unknown as LinhaLink
+      const pac = um(row.patients)
+      const cli = um(row.clinics)
+      if (!pac || !cli) return null
+      const plano = await admin.rpc('modulo_no_plano', { p_clinic: row.clinic_id, p_modulo: 'portal_paciente' })
+      check(plano.error)
+      const msg = cli.messaging_config as { timezone?: unknown } | null
+      return {
+        id: row.id, clinic_id: row.clinic_id, patient_id: row.patient_id, token: row.token,
+        session_version: row.session_version, revoked_at: row.revoked_at, blocked_at: row.blocked_at,
+        locked_until: row.locked_until, birthdate: pac.birthdate,
+        patient_first_name: pac.name.trim().split(/\s+/)[0] ?? '',
+        clinic: {
+          name: cli.name, status: cli.status, trial_ends_at: cli.trial_ends_at,
+          portal_config: normalizePortalConfig(cli.portal_config),
+          modulo_liberado: plano.data === true,
+          timezone: typeof msg?.timezone === 'string' ? msg.timezone : 'America/Sao_Paulo',
+          whatsapp: cli.phone,
+        },
+      }
+    },
+    async registrarErro(linkId, agora) {
+      const { data, error } = await admin.rpc('portal_registrar_erro', { p_link: linkId, p_now: agora.toISOString() })
+      check(error)
+      return data as 'ok' | 'espera' | 'bloqueado'
+    },
+    async registrarAcerto(linkId, agora) {
+      const { error } = await admin.rpc('portal_registrar_acerto', { p_link: linkId, p_now: agora.toISOString() })
+      check(error)
+    },
+    async registrarEvento(e) {
+      const { error } = await admin.from('portal_events').insert({
+        clinic_id: e.clinic_id, patient_id: e.patient_id, link_id: e.link_id,
+        kind: e.kind, appointment_id: e.appointment_id ?? null,
+      })
+      check(error)
+    },
+  }
+}
