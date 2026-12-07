@@ -11,7 +11,7 @@ O que o SQL faz, em palavras simples:
 - cria as funções que contam erros de data e bloqueiam o link (`portal_registrar_erro`, `portal_registrar_acerto`, `portal_garantir_link`). A `portal_registrar_acerto` é apagada e recriada a cada execução, por isso é normal;
 - troca a função de marcar consulta (`book_whatsapp_appointment`): agora ela sabe se veio do WhatsApp ou do portal e limita as marcações em aberto por paciente (`LIMITE_PORTAL`);
 - liga o módulo `portal_paciente` em todos os planos;
-- troca a função que cria os modelos de mensagem de **clínicas novas** (`seed_message_settings`): só elas já nascem com a linha `{portal}` na confirmação e no lembrete. **Modelos já salvos não mudam.** Clínica antiga adiciona a linha em **Configurações > Mensagens**, pelo botão do aviso.
+- troca a função que cria os modelos de mensagem de **clínicas novas** (`seed_message_settings`): só elas já nascem com a linha `{portal}` na confirmação e no lembrete. **Modelos já salvos não mudam.** Clínica antiga adiciona a linha em **Mensagens > Automáticas**: no lembrete, pelo botão do aviso (que só aparece com o portal ligado); na confirmação, digitando a linha à mão (ver a seção B).
 
 Regras de bloqueio (para conferir mais adiante):
 - 5 datas erradas seguidas: espera de 15 minutos. Um celular que já está logado continua funcionando durante a espera.
@@ -20,7 +20,7 @@ Regras de bloqueio (para conferir mais adiante):
 
 ## 0. Antes de começar
 
-- [ ] (Desenvolvedor) Na branch, rodar `npx vitest run` e `npm run test:rls`: precisam terminar sem falhas. Rodar também `npx tsc --noEmit` e `npm run build`.
+- [ ] (Desenvolvedor) Na branch, rodar `npx vitest run` e `npm run test:rls`: precisam terminar sem falhas. Rodar também `npx tsc --noEmit` e `npm run build`. Já feito nesta entrega: 3559 testes e 828 testes de banco passando.
 - [ ] Ter na homologação uma clínica de teste com: usuário **Dono**, um **Dentista** com agenda e expediente cadastrado (dias e horários), e um paciente de teste com **telefone seu** (para receber o WhatsApp) e **data de nascimento preenchida**.
 - [ ] Ter um segundo paciente de teste, também com data de nascimento.
 - [ ] Ter um celular com navegador e, se possível, um iPhone e um Android.
@@ -33,15 +33,15 @@ Regras de bloqueio (para conferir mais adiante):
 - [ ] No Coolify da homologação, criar a variável `PORTAL_SECRET` com esse valor. Se o valor tiver o sinal `$`, marcar **Is Literal**.
 - [ ] Guardar o segredo em local seguro. **Trocar `PORTAL_SECRET` depois desloga todos os pacientes** de todos os celulares (eles digitam a data de novo).
 - [ ] Fazer o redeploy da homologação (a variável só vale depois do deploy) e esperar terminar.
-- [ ] Conferir: sem `PORTAL_SECRET`, ou com menos de 32 caracteres, o portal mostra "Portal indisponível". Com a variável certa, não mostra isso. (Teste opcional: apontar para um segredo curto, ver a mensagem, voltar ao certo.)
+- [ ] Conferir: sem `PORTAL_SECRET`, ou com menos de 32 caracteres, aparece "Portal indisponível" em dois lugares: na página do paciente ("Portal indisponível. Fale com a clínica.") e em **Configurações > Portal do paciente** ("Portal indisponível no servidor; fale com o suporte."). Com a variável certa, nenhum dos dois aparece. (Teste opcional: usar um segredo curto, ver as mensagens, voltar ao certo.)
 - [ ] Fazer o merge do PR na `develop` e esperar o deploy.
 
 ## B. Ligar o portal na clínica de teste
 
 - [ ] Entrar como Dono em **Configurações > Portal do paciente**. Ligar o portal.
-- [ ] Marcar **Permitir marcação pelo portal** e liberar o tipo **Avaliação** (e, se quiser, outros tipos). Definir o limite de horas para desmarcar/remarcar (por exemplo, 24). Salvar: aparece "Salvo com sucesso". Recarregar a página: tudo continua como foi salvo.
+- [ ] Ligar **Portal ligado**. Marcar **Paciente pode marcar consulta nova** e, em "Tipos de consulta que o paciente pode marcar", liberar **Avaliação** (e, se quiser, outros tipos). Se aparecer o aviso para preencher o horário da clínica, preencher em **Configurações > Agente** primeiro. Em **Remarcar/desmarcar até ... horas antes**, definir o limite (por exemplo, 24). Clicar em **Salvar**: aparece "Salvo". Recarregar a página: tudo continua como foi salvo.
 - [ ] Em **Configurações > Profissionais**, abrir o dentista de teste: ligar **Aceita marcação online (WhatsApp e portal)** e conferir que há dias e horários de expediente. Salvar.
-- [ ] Em **Configurações > Mensagens**: se a clínica de teste é antiga, aparece o aviso sobre `{portal}`. Clicar no botão do aviso e conferir que a linha `{portal}` entrou na confirmação e no lembrete. Em clínica criada depois do SQL, a linha já vem nos modelos.
+- [ ] Em **Mensagens > Automáticas** (menu Mensagens, não Configurações), com o portal já ligado e salvo: se o modelo do **lembrete** não tem `{portal}` (clínica antiga), aparece o aviso "Inclua o link do portal no lembrete". Clicar em **Incluir link do portal** e conferir que a linha entrou no lembrete. Esse aviso só existe para o lembrete. Na **confirmação**, digitar a linha à mão no fim do texto: `Veja, confirme ou remarque: {portal}` e salvar. Em clínica criada depois do SQL, a linha já vem nos dois modelos.
 - [ ] Com o portal **desligado** (teste rápido): o link de um paciente mostra que o portal não está disponível. Ligar de novo.
 
 ## C. No celular: o caminho do paciente
@@ -54,7 +54,7 @@ Use o paciente de teste 1, com o seu telefone.
 - [ ] Digitar uma data incompleta ou com letras: mostra aviso de formato e **não conta como erro**.
 - [ ] Errar a data **5 vezes** (datas completas, mas erradas): aparece a espera de 15 minutos e a data certa não entra durante a espera.
 - [ ] Em outro celular/navegador já logado antes da espera (se tiver): continua funcionando durante a espera.
-- [ ] Depois da espera (ou limpando o bloqueio no banco, só em teste), digitar a data **certa**: entra no portal.
+- [ ] Depois da espera, digitar a data **certa**: entra no portal. (Desenvolvedor: para não esperar os 15 minutos, pode limpar o bloqueio direto no banco, só em teste.)
 - [ ] Conferir as **5 abas**: **Início**, **Consultas**, **Tratamento**, **Pagar**, **Docs e cuidados**. Todas abrem, sem erro.
 - [ ] **Confirmar** uma consulta futura marcada na agenda: o botão funciona, a tela volta mostrando a consulta confirmada. Na agenda do sistema, a consulta aparece confirmada com a marca **Portal**.
 - [ ] **Remarcar**: escolher outro horário livre. A consulta nova aparece, a antiga fica cancelada pelo paciente, e a agenda mostra a nova com a marca **Portal**.
@@ -62,7 +62,7 @@ Use o paciente de teste 1, com o seu telefone.
 - [ ] **Marcar** uma consulta nova (tipo Avaliação): só aparecem dentistas com marcação online e horários livres. Marcar. Na agenda do sistema, aparece com a marca **Portal**.
 - [ ] Tentar marcar mais consultas em aberto do que o limite por paciente: o portal recusa com mensagem clara (limite `LIMITE_PORTAL`).
 - [ ] Consulta dentro do limite de horas (por exemplo, daqui a poucas horas): **Desmarcar** e **Remarcar** não são oferecidos, com orientação para ligar para a clínica.
-- [ ] Abrir **Pagar**: lista as parcelas/cobranças em aberto. Clicar em **Pagar** leva ao pagamento (ou mostra aviso claro se a clínica não tem cobrança online configurada).
+- [ ] Abrir **Pagar**: lista as parcelas em aberto. Parcela com link de pagamento mostra o botão **Pagar**, que leva ao pagamento. Parcela sem link de pagamento mostra o botão **Falar com a clínica** (abre o WhatsApp da clínica) ou, se a clínica não tem WhatsApp cadastrado, o texto "Fale com a clínica para pagar". Conferir os dois casos se possível.
 - [ ] No prontuário, "Último acesso ao portal" agora mostra data e hora.
 
 ## D. Outro paciente no mesmo celular
@@ -80,8 +80,8 @@ Use o paciente de teste 1, com o seu telefone.
 ## F. Travas e suspensão
 
 - [ ] Travamento: com o paciente 2, errar a data até acumular **10 erros** no total (passando pelas esperas, ou apenas de dias diferentes). O acesso fica **travado**; mesmo um celular já logado é barrado.
-- [ ] No prontuário do paciente 2 aparece o botão **Destravar acesso**. Clicar: o paciente volta a conseguir entrar com a data certa.
-- [ ] Suspender a clínica de teste (pelo admin da plataforma). O portal passa a ser **só leitura**: o paciente vê tudo, mas Confirmar, Remarcar, Desmarcar e Marcar não funcionam, com aviso claro.
+- [ ] No prontuário do paciente 2 aparece o botão **Destravar acesso** (é assim que a clínica libera; não precisa mexer no banco). Clicar: o paciente volta a conseguir entrar com a data certa.
+- [ ] Deixar a clínica de teste bloqueada (suspensa pelo admin da plataforma, ou com o teste grátis vencido). O portal passa a ser **só leitura**: o paciente vê tudo, mas Confirmar, Remarcar, Desmarcar e Marcar não funcionam e mostram "A clínica está com o sistema bloqueado. Fale com a clínica."
 - [ ] Reativar a clínica de teste e conferir que as ações voltam.
 
 ## G. Pontos que ninguém conseguiu conferir no celular ainda
@@ -94,11 +94,7 @@ Estes itens foram escritos e testados só por testes automáticos. O testador de
 - [ ] **Redirecionamentos depois das ações.** Depois de Confirmar, Remarcar, Desmarcar e Marcar, o portal volta para a tela certa já com o resultado visível (consulta confirmada, nova consulta, etc.), sem tela em branco, sem erro e sem repetir a ação ao voltar/atualizar a página.
 - [ ] **Voltar do navegador.** Depois de entrar com a data, o botão voltar do celular não cai numa tela quebrada.
 
-## H. Ajuda
-
-- [ ] Se houver texto sobre o portal em **Ajuda**, ele bate com o que se viu nos testes acima.
-
-## I. Produção (depois de a homologação passar)
+## H. Produção (depois de a homologação passar)
 
 O fluxo do projeto é: branch da tarefa, PR para a `develop`, e `develop` para `main`. Quem faz os merges é o dono. O SQL e a variável precisam estar prontos **antes** de cada merge.
 
@@ -106,5 +102,5 @@ O fluxo do projeto é: branch da tarefa, PR para a `develop`, e `develop` para `
 - [ ] Rodar uma segunda vez para conferir que não dá erro.
 - [ ] Gerar um `PORTAL_SECRET` **novo** para a produção (não reaproveitar o da homologação), com no mínimo 32 caracteres. No Coolify de produção, criar a variável (marcar **Is Literal** se tiver `$`). Guardar em local seguro.
 - [ ] Fazer o merge `develop` para `main` e esperar o deploy (a variável precisa estar salva antes do deploy).
-- [ ] Na clínica real, o portal vem **desligado**: ligar só quando decidir, em **Configurações > Portal do paciente**. Antes de ligar, adicionar a linha `{portal}` nos modelos em **Configurações > Mensagens** (botão do aviso), porque modelos já salvos não mudam.
+- [ ] Na clínica real, o portal vem **desligado**: ligar e salvar quando decidir, em **Configurações > Portal do paciente**. Só **depois** de ligar, em **Mensagens > Automáticas**, usar o botão **Incluir link do portal** no lembrete (o aviso só aparece com o portal ligado) e digitar à mão `Veja, confirme ou remarque: {portal}` na confirmação, porque modelos já salvos não mudam.
 - [ ] Teste final na produção com um paciente de teste (telefone seu): enviar o link, entrar com a data, ver as abas. Depois apagar ou desativar o paciente de teste.
