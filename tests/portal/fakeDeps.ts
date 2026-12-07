@@ -18,12 +18,12 @@ export function linkFalso(over: Partial<LinkPortal> = {}, clinic: Partial<LinkPo
   }
 }
 
-export function depsFalsas(link: LinkPortal | null, erro: 'ok' | 'espera' | 'bloqueado' = 'ok') {
+export function depsFalsas(link: LinkPortal | null, erro: 'ok' | 'espera' | 'bloqueado' = 'ok', acerto: 'ok' | 'espera' | 'bloqueado' = 'ok') {
   const eventos: EventoPortal[] = []
   const deps = {
     buscarLink: vi.fn(async () => link),
     registrarErro: vi.fn(async () => erro),
-    registrarAcerto: vi.fn(async () => {}),
+    registrarAcerto: vi.fn(async () => acerto),
     registrarEvento: vi.fn(async (e: EventoPortal) => { eventos.push(e) }),
   } satisfies PortalDeps
   return { deps: deps as PortalDeps & typeof deps, eventos }

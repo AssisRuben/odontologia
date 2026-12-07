@@ -102,7 +102,9 @@ export async function entrar(
     return { status: 403, error: r === 'bloqueado' ? TEXTO_BLOQUEADO : TEXTO_ESPERA }
   }
 
-  await deps.registrarAcerto(link.id, agora)
+  // O banco decide de forma atômica: se o link travou no meio do caminho, não há sessão.
+  const a = await deps.registrarAcerto(link.id, agora)
+  if (a !== 'ok') return { status: 403, error: a === 'bloqueado' ? TEXTO_BLOQUEADO : TEXTO_ESPERA }
   await deps.registrarEvento({ ...base, kind: 'acesso_ok' })
   const e = agora.getTime() + SESSAO_DIAS * 86_400_000
   return { status: 200, cookie: assinarSessao({ l: link.id, v: link.session_version, e }, segredo) }

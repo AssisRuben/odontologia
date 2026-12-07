@@ -35,7 +35,7 @@ export type EventoPortal = {
 export interface PortalDeps {
   buscarLink(token: string): Promise<LinkPortal | null>
   registrarErro(linkId: string, agora: Date): Promise<'ok' | 'espera' | 'bloqueado'>
-  registrarAcerto(linkId: string, agora: Date): Promise<void>
+  registrarAcerto(linkId: string, agora: Date): Promise<'ok' | 'espera' | 'bloqueado'>
   registrarEvento(e: EventoPortal): Promise<void>
 }
 
@@ -95,8 +95,9 @@ export function createPortalDeps(admin: SupabaseClient): PortalDeps {
       return data as 'ok' | 'espera' | 'bloqueado'
     },
     async registrarAcerto(linkId, agora) {
-      const { error } = await admin.rpc('portal_registrar_acerto', { p_link: linkId, p_now: agora.toISOString() })
+      const { data, error } = await admin.rpc('portal_registrar_acerto', { p_link: linkId, p_now: agora.toISOString() })
       check(error)
+      return data as 'ok' | 'espera' | 'bloqueado'
     },
     async registrarEvento(e) {
       const { error } = await admin.from('portal_events').insert({

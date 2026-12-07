@@ -61,4 +61,11 @@ describe('entrar', () => {
     expect(s).toMatchObject({ l: 'link-1', v: 1 })
     expect(s!.e).toBe(agora.getTime() + 30 * 86_400_000)
   })
+  it('acerto que o banco recusa (travou no meio) dá 403, sem cookie e sem acesso_ok', async () => {
+    for (const [estado, texto] of [['espera', TEXTO_ESPERA], ['bloqueado', TEXTO_BLOQUEADO]] as const) {
+      const { deps, eventos } = depsFalsas(linkFalso(), 'ok', estado)
+      expect(await entrar(TOKEN, '15/02/1990', agora, deps, SEGREDO)).toEqual({ status: 403, error: texto })
+      expect(eventos).toEqual([])
+    }
+  })
 })

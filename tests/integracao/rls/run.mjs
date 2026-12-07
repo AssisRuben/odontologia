@@ -1415,10 +1415,22 @@ await cenario('Portal do paciente (banco novo + arquivo 2x)', async () => {
   confere('mais 5 erros: 10º acumulado devolve bloqueado', JSON.stringify(mais) === '["ok","ok","ok","ok","bloqueado"]', mais)
   const e10 = await um(db, 'SELECT total_failed, blocked_at IS NOT NULL AS bloqueado FROM patient_portal_links WHERE id = $1', [link])
   confere('bloqueado: blocked_at preenchido e total 10', e10.bloqueado === true && e10.total_failed === 10, e10)
-  await valor(db, 'SELECT public.portal_registrar_acerto($1, $2::timestamptz)', [link, agora])
+  const acerto = () => valor(db, 'SELECT public.portal_registrar_acerto($1, $2::timestamptz)', [link, agora])
+  const antesBloq = await um(db, 'SELECT failed_attempts, total_failed, locked_until, blocked_at FROM patient_portal_links WHERE id = $1', [link])
+  confere('acerto em link bloqueado devolve bloqueado', (await acerto()) === 'bloqueado')
+  const depoisBloq = await um(db, 'SELECT failed_attempts, total_failed, locked_until, blocked_at FROM patient_portal_links WHERE id = $1', [link])
+  confere('acerto em link bloqueado não muda nada', JSON.stringify(antesBloq) === JSON.stringify(depoisBloq), depoisBloq)
+  await db.query("UPDATE patient_portal_links SET blocked_at = NULL, total_failed = 5, locked_until = $2::timestamptz + interval '15 minutes' WHERE id = $1", [link, agora])
+  const antesEsp = await um(db, 'SELECT failed_attempts, total_failed, locked_until FROM patient_portal_links WHERE id = $1', [link])
+  confere('acerto em link em espera devolve espera', (await acerto()) === 'espera')
+  const depoisEsp = await um(db, 'SELECT failed_attempts, total_failed, locked_until FROM patient_portal_links WHERE id = $1', [link])
+  confere('acerto em link em espera mantém locked_until e contadores', JSON.stringify(antesEsp) === JSON.stringify(depoisEsp), depoisEsp)
+  await db.query('UPDATE patient_portal_links SET locked_until = NULL, failed_attempts = 3 WHERE id = $1', [link])
+  confere('acerto em link livre devolve ok', (await acerto()) === 'ok')
   const ac = await um(db, 'SELECT failed_attempts, total_failed, locked_until, last_access_at = $2::timestamptz AS carimbo FROM patient_portal_links WHERE id = $1', [link, agora])
   confere('acerto zera tentativas, total e espera e carimba o último acesso',
     ac.failed_attempts === 0 && ac.total_failed === 0 && ac.locked_until === null && ac.carimbo === true, ac)
+  await esperaErro('acerto em link que não existe: LINK_INVALIDO', db.query('SELECT public.portal_registrar_acerto($1, now())', [randomUUID()]), 'LINK_INVALIDO')
   await esperaErro('erro em link que não existe: LINK_INVALIDO', db.query('SELECT public.portal_registrar_erro($1, now())', [randomUUID()]), 'LINK_INVALIDO')
 
   // ── book_whatsapp_appointment com p_source ──

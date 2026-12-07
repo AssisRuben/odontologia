@@ -61,7 +61,7 @@ ALTER TABLE clinics ADD COLUMN IF NOT EXISTS portal_config JSONB NOT NULL DEFAUL
 --   'ok'        → ainda pode tentar
 --   'espera'    → 5 erros seguidos: espera de 15 minutos
 --   'bloqueado' → 10 erros acumulados: link bloqueado até a clínica liberar
--- portal_registrar_acerto zera os contadores e carimba o último acesso.
+-- portal_registrar_acerto: ver abaixo.
 
 CREATE OR REPLACE FUNCTION public.portal_registrar_erro(p_link UUID, p_now TIMESTAMPTZ)
 RETURNS TEXT
@@ -92,14 +92,34 @@ BEGIN
 END;
 $fn$;
 
-CREATE OR REPLACE FUNCTION public.portal_registrar_acerto(p_link UUID, p_now TIMESTAMPTZ)
-RETURNS VOID
-LANGUAGE sql
+-- portal_registrar_acerto é atômico: com o link bloqueado ou em espera não muda nada e
+-- devolve 'bloqueado' ou 'espera' (acertos concorrentes não furam a trava). Senão zera os
+-- contadores, carimba o último acesso e devolve 'ok'. Link inexistente: LINK_INVALIDO.
+DROP FUNCTION IF EXISTS public.portal_registrar_acerto(UUID, TIMESTAMPTZ);
+CREATE FUNCTION public.portal_registrar_acerto(p_link UUID, p_now TIMESTAMPTZ)
+RETURNS TEXT
+LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = public
 AS $fn$
-  UPDATE patient_portal_links
+DECLARE
+  v_ok UUID;
+  v_blocked TIMESTAMPTZ;
+  v_locked TIMESTAMPTZ;
+BEGIN
+  UPDATE patient_portal_links l
   SET failed_attempts = 0, total_failed = 0, locked_until = NULL, last_access_at = p_now
-  WHERE id = p_link;
+  WHERE l.id = p_link
+    AND l.blocked_at IS NULL
+    AND (l.locked_until IS NULL OR l.locked_until <= p_now)
+  RETURNING l.id INTO v_ok;
+  IF FOUND THEN RETURN 'ok'; END IF;
+
+  SELECT l.blocked_at, l.locked_until INTO v_blocked, v_locked
+  FROM patient_portal_links l WHERE l.id = p_link;
+  IF NOT FOUND THEN RAISE EXCEPTION 'LINK_INVALIDO'; END IF;
+  IF v_blocked IS NOT NULL THEN RETURN 'bloqueado'; END IF;
+  RETURN 'espera';
+END;
 $fn$;
 
 -- ── Link ativo do paciente (service role) ───────────────────
