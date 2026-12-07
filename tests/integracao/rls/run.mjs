@@ -1458,6 +1458,18 @@ await cenario('Portal do paciente (banco novo + arquivo 2x)', async () => {
     `SELECT public.book_whatsapp_appointment($1, $2, $3, ${hora(50)}, ${hora(51)}, 'Consulta', $4, 'portal')`, [clA, pacA, prof, semOrigem])
   confere('remarcar consulta sem origem: a nova também fica sem origem',
     (await fonte(remarcada2)) === null && (await valor(db, 'SELECT status FROM appointments WHERE id = $1', [semOrigem])) === 'cancelled')
+  // Uma só futura marcada pelo portal por paciente (porPortal, acima, já é uma). Conferido no banco, sob trava por paciente.
+  await esperaErro('segunda marcação nova pelo portal com uma futura do portal: LIMITE_PORTAL',
+    marcar(60, ", NULL, 'portal'"), 'LIMITE_PORTAL')
+  const outraWa = await marcar(62, ", NULL, 'whatsapp'")
+  confere('marcação pelo WhatsApp não é afetada pelo limite do portal', (await fonte(outraWa)) === 'whatsapp')
+  const remPortal = await valor(db,
+    `SELECT public.book_whatsapp_appointment($1, $2, $3, ${hora(64)}, ${hora(65)}, 'Consulta', $4, 'portal')`, [clA, pacA, prof, porPortal])
+  confere('remarcar a consulta do portal não esbarra no limite e continua com origem portal',
+    (await fonte(remPortal)) === 'portal' && (await valor(db, 'SELECT status FROM appointments WHERE id = $1', [porPortal])) === 'cancelled')
+  await db.query(`UPDATE appointments SET start_time = now() - interval '3 hours', end_time = now() - interval '2 hours' WHERE id = $1`, [remPortal])
+  const depoisPassada = await marcar(66, ", NULL, 'portal'")
+  confere('consulta do portal já passada não conta no limite', (await fonte(depoisPassada)) === 'portal')
   confere('só existe a versão de 8 parâmetros da função',
     (await valor(db, `SELECT count(*)::int FROM pg_proc WHERE proname = 'book_whatsapp_appointment'`)) === 1)
 

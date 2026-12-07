@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { fakeAdmin } from '../fakeSupabase'
 import {
   HORAS_LIVRES, podeAlterar, horariosRemarcar, horariosMarcar, diasDisponiveis, executarAcao, consultarHorarios, lerAcao,
-  ERRO_BLOQUEADA, ERRO_MUDOU, ERRO_PRAZO, ERRO_OCUPADO, ERRO_LIMITE, ERRO_TIPO, AVISO_SEM_EXPEDIENTE,
+  ERRO_BLOQUEADA, ERRO_MUDOU, ERRO_PRAZO, ERRO_OCUPADO, ERRO_LIMITE, ERRO_TIPO, AVISO_SEM_EXPEDIENTE, ERRO_NAO_MARCOU,
   type PortalAgendaDeps,
 } from '@/lib/portal/agenda'
 import { createPortalAgendaDeps, type ConsultaPortal, type EventoPortal } from '@/lib/portal/repo'
@@ -243,6 +243,15 @@ describe('executarAcao', () => {
     expect(eventos).toEqual([])
   })
 
+  it('gravar devolvendo LIMITE_PORTAL (corrida com outra marcação) → 409 ERRO_LIMITE; CONSULTA_INVALIDA → mensagem genérica', async () => {
+    const acao = { tipo: 'marcar' as const, tipoId: 'avaliacao', profissionalId: P1, inicio: '2026-12-11T11:00:00.000Z' }
+    const limite = deps({ gravar: vi.fn(async () => ({ ok: false as const, erro: 'LIMITE_PORTAL' as const })) })
+    expect(await executarAcao(acao, sessao(), AGORA, limite.d)).toEqual({ status: 409, body: { error: ERRO_LIMITE } })
+    expect(limite.eventos).toEqual([])
+    const invalida = deps({ gravar: vi.fn(async () => ({ ok: false as const, erro: 'CONSULTA_INVALIDA' as const })) })
+    expect(await executarAcao(acao, sessao(), AGORA, invalida.d)).toEqual({ status: 409, body: { error: ERRO_NAO_MARCOU } })
+  })
+
   it('marcar ok → gravar com source portal e evento marcou', async () => {
     const { d, eventos } = deps()
     const r = await executarAcao({ tipo: 'marcar', tipoId: 'avaliacao', profissionalId: P1, inicio: '2026-12-11T11:00:00Z' }, sessao(), AGORA, d)
@@ -275,6 +284,15 @@ describe('executarAcao', () => {
       procedure: 'Manutenção', replaceId: C1,
     })
     expect(eventos).toEqual([{ clinic_id: 'cli-1', patient_id: 'pac-1', link_id: 'link-1', kind: 'remarcou', appointment_id: 'novo-1' }])
+  })
+
+  it('remarcar: gravar CONSULTA_INVALIDA → 409 ERRO_MUDOU; HORARIO_OCUPADO → 409 ERRO_OCUPADO; sem evento', async () => {
+    const acao = { tipo: 'remarcar' as const, consultaId: C1, inicio: '2026-12-11T11:00:00.000Z' }
+    const invalida = deps({ gravar: vi.fn(async () => ({ ok: false as const, erro: 'CONSULTA_INVALIDA' as const })) })
+    expect(await executarAcao(acao, sessao(), AGORA, invalida.d)).toEqual({ status: 409, body: { error: ERRO_MUDOU } })
+    const ocupado = deps({ gravar: vi.fn(async () => ({ ok: false as const, erro: 'HORARIO_OCUPADO' as const })) })
+    expect(await executarAcao(acao, sessao(), AGORA, ocupado.d)).toEqual({ status: 409, body: { error: ERRO_OCUPADO } })
+    expect([...invalida.eventos, ...ocupado.eventos]).toEqual([])
   })
 
   it('remarcar em cima da hora → 409 prazo, sem gravar', async () => {
@@ -349,6 +367,12 @@ describe('consultarHorarios', () => {
 })
 
 describe('repo', () => {
+  it('gravar mapeia LIMITE_PORTAL (P0001)', async () => {
+    const g = createAgendaDeps({ rpc: async () => ({ data: null, error: { code: 'P0001', message: 'LIMITE_PORTAL' } }) } as never)
+    const args = { clinicId: 'k1', patientId: 'pa', professionalId: 'p1', start: 's', end: 'e', procedure: 'X', replaceId: null, source: 'portal' as const }
+    expect(await g.gravar(args)).toEqual({ ok: false, erro: 'LIMITE_PORTAL' })
+  })
+
   it('gravar envia p_source (padrão whatsapp)', async () => {
     const rpc = vi.fn(async () => ({ data: 'ap9', error: null }))
     const g = createAgendaDeps({ rpc } as never)

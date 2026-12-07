@@ -6324,7 +6324,8 @@ GRANT EXECUTE ON FUNCTION public.portal_garantir_link(UUID, UUID, TEXT) TO servi
 
 -- ── Marcar (ou remarcar) pelo WhatsApp ou pelo portal ───────
 -- Mesma função de 2026-11-26-cancelado-por.sql, com p_source ('whatsapp' ou 'portal').
--- Remarcando, a consulta nova herda a origem da antiga. A versão de 7 parâmetros sai
+-- Remarcando, a consulta nova herda a origem da antiga. Marcação nova pelo portal com outra
+-- futura do portal já marcada: LIMITE_PORTAL. A versão de 7 parâmetros sai
 -- (senão as duas ficariam no banco e a chamada sem p_source ficaria ambígua).
 
 DROP FUNCTION IF EXISTS public.book_whatsapp_appointment(UUID, UUID, UUID, TIMESTAMPTZ, TIMESTAMPTZ, TEXT, UUID);
@@ -6342,6 +6343,11 @@ DECLARE
   v_id UUID;
   v_source TEXT := p_source;
 BEGIN
+  -- Marcação nova pelo portal: trava por paciente antes da trava por profissional (sempre nessa
+  -- ordem, para não haver espera cruzada) e garante uma só consulta futura marcada pelo portal.
+  IF p_source = 'portal' AND p_replace_id IS NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtext(p_patient_id::text));
+  END IF;
   PERFORM pg_advisory_xact_lock(hashtext(p_professional_id::text));
 
   IF p_source IS NULL OR p_source NOT IN ('whatsapp','portal')
@@ -6354,6 +6360,14 @@ BEGIN
             AND status IN ('scheduled','confirmed')))
   THEN
     RAISE EXCEPTION 'CONSULTA_INVALIDA';
+  END IF;
+
+  IF p_source = 'portal' AND p_replace_id IS NULL AND EXISTS (
+    SELECT 1 FROM appointments
+    WHERE clinic_id = p_clinic_id AND patient_id = p_patient_id AND source = 'portal'
+      AND status IN ('scheduled','confirmed') AND start_time > now()
+  ) THEN
+    RAISE EXCEPTION 'LIMITE_PORTAL';
   END IF;
 
   IF EXISTS (

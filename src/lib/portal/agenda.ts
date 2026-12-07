@@ -16,6 +16,7 @@ export const ERRO_LIMITE = 'Você já tem uma consulta marcada pelo portal. Para
 export const ERRO_TIPO = 'Este tipo de consulta não pode ser marcado pelo portal.'
 export const ERRO_BLOQUEADA = 'A clínica está com o sistema bloqueado. Fale com a clínica.'
 export const ERRO_PEDIDO = 'Pedido inválido.'
+export const ERRO_NAO_MARCOU = 'Não foi possível marcar. Atualize a página.'
 export const AVISO_SEM_EXPEDIENTE = 'Para remarcar, fale com a clínica.'
 
 const HOUR_MS = 3_600_000
@@ -40,7 +41,7 @@ export function podeAlterar(c: ConsultaPortal, agora: Date, horasMinimas: number
 
 const doDia = (cs: Candidato[], dia: string, tz: string) => cs.filter((c) => todayYmd(new Date(c.start), tz) === dia)
 
-export function horariosRemarcar(args: {
+type ArgsRemarcar = {
   consulta: ConsultaPortal
   profissional: ProfissionalAgenda | undefined
   ocupados: Ocupado[]
@@ -48,8 +49,15 @@ export function horariosRemarcar(args: {
   regras: RegrasAgendamento
   agora: Date
   tz: string
-  dia: string
-}): Candidato[] | 'sem_expediente' {
+}
+
+export function horariosRemarcar(args: ArgsRemarcar & { dia: string }): Candidato[] | 'sem_expediente' {
+  const r = janelaRemarcar(args)
+  return r === 'sem_expediente' ? r : doDia(r, args.dia, args.tz)
+}
+
+/** Candidatos da remarcação em toda a janela (`dias_a_frente`). */
+function janelaRemarcar(args: ArgsRemarcar): Candidato[] | 'sem_expediente' {
   const { consulta, profissional } = args
   if (!profissional || Object.keys(profissional.workingHours).length === 0) return 'sem_expediente'
   const ini = new Date(consulta.start_time).getTime()
@@ -63,7 +71,7 @@ export function horariosRemarcar(args: {
     }
     return true
   })
-  const candidatos = calcularHorarios({
+  return calcularHorarios({
     profissionais: [{ id: profissional.id, nome: profissional.nome, workingHours: profissional.workingHours }],
     ocupados,
     clinicHours: vazio(args.clinicHours) ? HORAS_LIVRES : args.clinicHours!,
@@ -72,10 +80,9 @@ export function horariosRemarcar(args: {
     now: args.agora,
     timezone: args.tz,
   })
-  return doDia(candidatos, args.dia, args.tz)
 }
 
-export function horariosMarcar(args: {
+type ArgsMarcar = {
   tipo: TipoConsulta
   profissionais: (ProfissionalAgenda & { whatsappBooking: boolean })[]
   profissionalId: string | null
@@ -84,8 +91,15 @@ export function horariosMarcar(args: {
   regras: RegrasAgendamento
   agora: Date
   tz: string
-  dia: string
-}): Candidato[] | 'sem_horario_clinica' {
+}
+
+export function horariosMarcar(args: ArgsMarcar & { dia: string }): Candidato[] | 'sem_horario_clinica' {
+  const r = janelaMarcar(args)
+  return r === 'sem_horario_clinica' ? r : doDia(r, args.dia, args.tz)
+}
+
+/** Candidatos da marcação em toda a janela (`dias_a_frente`). */
+function janelaMarcar(args: ArgsMarcar): Candidato[] | 'sem_horario_clinica' {
   if (vazio(args.clinicHours)) return 'sem_horario_clinica'
   const { tipo } = args
   const elegiveis = args.profissionais
@@ -93,7 +107,7 @@ export function horariosMarcar(args: {
     .filter((p) => args.profissionalId === null || p.id === args.profissionalId)
     .map((p) => ({ id: p.id, nome: p.nome, workingHours: p.workingHours }))
   if (elegiveis.length === 0) return []
-  const candidatos = calcularHorarios({
+  return calcularHorarios({
     profissionais: elegiveis,
     ocupados: args.ocupados,
     clinicHours: args.clinicHours!,
@@ -102,7 +116,6 @@ export function horariosMarcar(args: {
     now: args.agora,
     timezone: args.tz,
   })
-  return doDia(candidatos, args.dia, args.tz)
 }
 
 /** Datas (aaaa-mm-dd) de hoje até `dias_a_frente`, no fuso da clínica. */
@@ -218,7 +231,11 @@ export async function executarAcao(acao: AcaoPortal, sessao: SessaoPortal, agora
       clinicId, patientId, professionalId: escolhido.professional_id, start: escolhido.start, end: escolhido.end,
       procedure: tipo.nome, replaceId: null, source: 'portal',
     })
-    if (!r.ok) return erro(409, ERRO_OCUPADO)
+    if (!r.ok) {
+      // LIMITE_PORTAL: outra marcação do mesmo paciente gravou antes (o banco confere de forma atômica).
+      if (r.erro === 'LIMITE_PORTAL') return erro(409, ERRO_LIMITE)
+      return erro(409, r.erro === 'HORARIO_OCUPADO' ? ERRO_OCUPADO : ERRO_NAO_MARCOU)
+    }
     await registrar(deps, sessao, 'marcou', r.id)
     return { status: 200, body: { ok: true, id: r.id } }
   }
@@ -270,13 +287,12 @@ export async function consultarHorarios(pedido: PedidoHorarios, sessao: SessaoPo
     if (!podeAlterar(c, agora, horasMinimas)) return prazo(horasMinimas)
     const cfg = await deps.configAgenda(sessao.clinicId)
     const { profissionais, ocupados } = await deps.carregar(sessao.clinicId, agora, fimJanela(agora, cfg.regras))
-    const r = escolherDia(pedido.dia, diasDisponiveis(cfg.regras, agora, tz), (dia) =>
-      horariosRemarcar({
-        consulta: c, profissional: profissionais.find((p) => p.id === c.professional_id), ocupados,
-        clinicHours: cfg.hours, regras: cfg.regras, agora, tz, dia,
-      }),
-    )
-    if (r.horarios === 'sem_expediente') return { status: 200, body: { dias: r.dias, dia: r.dia, horarios: [], aviso: AVISO_SEM_EXPEDIENTE } }
+    const todos = janelaRemarcar({
+      consulta: c, profissional: profissionais.find((p) => p.id === c.professional_id), ocupados,
+      clinicHours: cfg.hours, regras: cfg.regras, agora, tz,
+    })
+    const r = escolherDia(pedido.dia, diasDisponiveis(cfg.regras, agora, tz), todos === 'sem_expediente' ? [] : todos, tz)
+    if (todos === 'sem_expediente') return { status: 200, body: { dias: r.dias, dia: r.dia, horarios: [], aviso: AVISO_SEM_EXPEDIENTE } }
     return { status: 200, body: { dias: r.dias, dia: r.dia, horarios: r.horarios.map(paraHorario) } }
   }
 
@@ -284,23 +300,26 @@ export async function consultarHorarios(pedido: PedidoHorarios, sessao: SessaoPo
   const tipo = tipoLiberado(sessao, cfg.tipos, pedido.tipoId)
   if (!tipo) return erro(422, ERRO_TIPO)
   const { profissionais, ocupados } = await deps.carregar(sessao.clinicId, agora, fimJanela(agora, cfg.regras))
-  const r = escolherDia(pedido.dia, diasDisponiveis(cfg.regras, agora, tz), (dia) =>
-    horariosMarcar({
-      tipo, profissionais, profissionalId: pedido.profissionalId, ocupados, clinicHours: cfg.hours, regras: cfg.regras, agora, tz, dia,
-    }),
-  )
-  if (r.horarios === 'sem_horario_clinica') return erro(422, ERRO_TIPO)
+  const todos = janelaMarcar({
+    tipo, profissionais, profissionalId: pedido.profissionalId, ocupados, clinicHours: cfg.hours, regras: cfg.regras, agora, tz,
+  })
+  if (todos === 'sem_horario_clinica') return erro(422, ERRO_TIPO)
+  const r = escolherDia(pedido.dia, diasDisponiveis(cfg.regras, agora, tz), todos, tz)
   return { status: 200, body: { dias: r.dias, dia: r.dia, horarios: r.horarios.map(paraHorario) } }
 }
 
 /** Dia pedido (se estiver na janela) ou, sem pedido, o primeiro dia com horário livre. */
-function escolherDia<T>(pedido: string | null, dias: string[], horariosDe: (dia: string) => Candidato[] | T) {
-  if (pedido && dias.includes(pedido)) return { dias, dia: pedido, horarios: horariosDe(pedido) }
-  for (const dia of dias) {
-    const horarios = horariosDe(dia)
-    if (!Array.isArray(horarios) || horarios.length > 0) return { dias, dia, horarios }
+function escolherDia(pedido: string | null, dias: string[], todos: Candidato[], tz: string) {
+  // Os candidatos já vêm calculados para a janela inteira: só agrupa por dia no fuso da clínica.
+  const porDia = new Map<string, Candidato[]>()
+  for (const c of todos) {
+    const ymd = todayYmd(new Date(c.start), tz)
+    const lista = porDia.get(ymd)
+    if (lista) lista.push(c)
+    else porDia.set(ymd, [c])
   }
-  return { dias, dia: dias[0], horarios: horariosDe(dias[0]) }
+  const dia = pedido && dias.includes(pedido) ? pedido : (dias.find((d) => porDia.has(d)) ?? dias[0])
+  return { dias, dia, horarios: porDia.get(dia) ?? [] }
 }
 
 /** Tipos que o paciente pode marcar e os dentistas de cada um (para a tela de marcar). */

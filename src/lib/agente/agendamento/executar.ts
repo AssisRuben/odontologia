@@ -26,7 +26,8 @@ export type GravarArgs = {
   /** Origem da consulta nova (padrão 'whatsapp'); na remarcação o banco mantém a origem da original. */
   source?: 'whatsapp' | 'portal'
 }
-export type GravarResultado = { ok: true; id: string } | { ok: false; erro: 'HORARIO_OCUPADO' | 'CONSULTA_INVALIDA' }
+/** LIMITE_PORTAL só acontece em marcação nova com source 'portal'. */
+export type GravarResultado = { ok: true; id: string } | { ok: false; erro: 'HORARIO_OCUPADO' | 'CONSULTA_INVALIDA' | 'LIMITE_PORTAL' }
 
 export interface AgendaDeps {
   carregar(clinicId: string, from: Date, to: Date): Promise<{ profissionais: (ProfissionalAgenda & { whatsappBooking: boolean })[]; ocupados: Ocupado[] }>
