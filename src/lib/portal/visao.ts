@@ -37,6 +37,15 @@ export function situacaoDe(p: ParcelaPortal, hoje: string): ParcelaLista['situac
 const porVencimento = (a: ParcelaPortal, b: ParcelaPortal) =>
   (a.due_date ?? '9999-12-31').localeCompare(b.due_date ?? '9999-12-31')
 
+/**
+ * Regra única do "Marcar consulta" (Início e Consultas): marcação ligada, sessão que
+ * pode alterar (não somente leitura) e ao menos um tipo liberado que ainda está ativo
+ * no agente.
+ */
+export function podeMarcarPortal(config: PortalConfig, somenteLeitura: boolean, idsTiposAtivos: Set<string>): boolean {
+  return !somenteLeitura && config.booking_enabled && config.tipos_liberados.some((t) => idsTiposAtivos.has(t))
+}
+
 export function montarInicio(args: {
   consultas: ConsultaPortal[]
   parcelas: ParcelaPortal[]
@@ -45,6 +54,8 @@ export function montarInicio(args: {
   agora: Date
   config: PortalConfig
   tz: string
+  somenteLeitura: boolean
+  idsTiposAtivos: Set<string>
 }): InicioView {
   const { agora, config } = args
   const hoje = hojeNoFuso(agora, args.tz)
@@ -67,7 +78,7 @@ export function montarInicio(args: {
     parcelaDestaque,
     tratamento: { feitos: validos.filter((t) => t.status === 'completed').length, total: validos.length },
     emAberto: abertas.length,
-    podeMarcar: config.booking_enabled && config.tipos_liberados.length > 0,
+    podeMarcar: podeMarcarPortal(config, args.somenteLeitura, args.idsTiposAtivos),
     orcamentoToken: args.orcamento?.token ?? null,
   }
 }

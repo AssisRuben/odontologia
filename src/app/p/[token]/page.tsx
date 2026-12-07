@@ -13,6 +13,7 @@ import AtalhosInicio from '@/components/portal/AtalhosInicio'
 import AcoesConsulta from '@/components/portal/AcoesConsulta'
 import { podeAlterar } from '@/lib/portal/agenda'
 import { hojeNoFuso, montarInicio } from '@/lib/portal/visao'
+import { idsTiposAtivosParaMarcar } from '@/lib/portal/pagina'
 
 export const dynamic = 'force-dynamic'
 
@@ -60,13 +61,15 @@ export default async function Page({ params, searchParams }: PageProps<'/p/[toke
   try {
     const desde = new Date(agora)
     desde.setFullYear(desde.getFullYear() - 1)
-    const [consultas, parcelas, tratamentos, orcamento] = await Promise.all([
+    const [consultas, parcelas, tratamentos, orcamento, idsTiposAtivos] = await Promise.all([
       deps.consultas(sessao.clinicId, sessao.patientId, desde),
       deps.parcelas(sessao.clinicId, sessao.patientId),
       deps.tratamentos(sessao.clinicId, sessao.patientId),
       deps.orcamentoPendente(sessao.clinicId, sessao.patientId),
+      idsTiposAtivosParaMarcar(sessao),
     ])
-    view = montarInicio({ consultas, parcelas, tratamentos, orcamento, agora, config: sessao.clinica.portal_config, tz })
+    view = montarInicio({ consultas, parcelas, tratamentos, orcamento, agora, config: sessao.clinica.portal_config, tz,
+      somenteLeitura: sessao.somenteLeitura, idsTiposAtivos })
   } catch (e) {
     console.error('[portal/page] falha ao ler dados:', (e as Error).message)
     return <Card texto="Não foi possível abrir o portal. Tente novamente em instantes." />

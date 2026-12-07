@@ -2,7 +2,8 @@ import ShellPortal from '@/components/portal/ShellPortal'
 import ListaConsultas from '@/components/portal/ListaConsultas'
 import AcoesConsulta from '@/components/portal/AcoesConsulta'
 import { podeAlterar } from '@/lib/portal/agenda'
-import { exigirSessao } from '@/lib/portal/pagina'
+import { exigirSessao, idsTiposAtivosParaMarcar } from '@/lib/portal/pagina'
+import { podeMarcarPortal } from '@/lib/portal/visao'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +19,7 @@ export default async function Page({ params }: PageProps<'/p/[token]/consultas'>
   const passadas = todas.filter((c) => new Date(c.start_time) <= agora || !ativa(c.status)).sort((a, b) => b.start_time.localeCompare(a.start_time))
   const tz = sessao.clinica.timezone
   const cfg = sessao.clinica.portal_config
-  const podeMarcar = !sessao.somenteLeitura && cfg.booking_enabled && cfg.tipos_liberados.length > 0
+  const podeMarcar = podeMarcarPortal(cfg, sessao.somenteLeitura, await idsTiposAtivosParaMarcar(sessao))
   return (
     <ShellPortal token={token} sessao={sessao}>
       <ListaConsultas

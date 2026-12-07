@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { montarInicio, separarTratamento, listarParcelas } from '@/lib/portal/visao'
+import { montarInicio, separarTratamento, listarParcelas, podeMarcarPortal } from '@/lib/portal/visao'
 import type { ConsultaPortal, ParcelaPortal, TratamentoPortal } from '@/lib/portal/repo'
 import { PORTAL_CONFIG_PADRAO } from '@/lib/portal/config'
 
@@ -16,7 +16,7 @@ function parcela(id: string, due: string | null, status: string, over: Partial<P
 function trat(id: string, status: TratamentoPortal['status'], executado_em: string | null = null): TratamentoPortal {
   return { id, procedure: `Proc ${id}`, status, executado_em }
 }
-const base = { consultas: [], parcelas: [], tratamentos: [], orcamento: null, agora: AGORA, config, tz: TZ }
+const base = { consultas: [], parcelas: [], tratamentos: [], orcamento: null, agora: AGORA, config, tz: TZ, somenteLeitura: false, idsTiposAtivos: new Set(['t']) }
 
 describe('montarInicio', () => {
   it('proxima ignora canceladas e passadas', () => {
@@ -59,6 +59,21 @@ describe('montarInicio', () => {
     expect(montarInicio({ ...base, config: { ...config, booking_enabled: true, tipos_liberados: [] } }).podeMarcar).toBe(false)
     expect(montarInicio({ ...base, config: { ...config, booking_enabled: false, tipos_liberados: ['t'] } }).podeMarcar).toBe(false)
     expect(montarInicio({ ...base, config: { ...config, booking_enabled: true, tipos_liberados: ['t'] } }).podeMarcar).toBe(true)
+  })
+  it('podeMarcar é false em sessão somente leitura', () => {
+    const cfg = { ...config, booking_enabled: true, tipos_liberados: ['t'] }
+    expect(montarInicio({ ...base, config: cfg, somenteLeitura: true }).podeMarcar).toBe(false)
+  })
+  it('podeMarcar ignora tipos liberados que não estão mais ativos', () => {
+    const cfg = { ...config, booking_enabled: true, tipos_liberados: ['velho'] }
+    expect(montarInicio({ ...base, config: cfg }).podeMarcar).toBe(false)
+    expect(montarInicio({ ...base, config: { ...cfg, tipos_liberados: ['velho', 't'] } }).podeMarcar).toBe(true)
+  })
+  it('podeMarcarPortal é a mesma regra usada em Consultas', () => {
+    const cfg = { ...config, booking_enabled: true, tipos_liberados: ['t'] }
+    expect(podeMarcarPortal(cfg, false, new Set(['t']))).toBe(true)
+    expect(podeMarcarPortal(cfg, true, new Set(['t']))).toBe(false)
+    expect(podeMarcarPortal(cfg, false, new Set())).toBe(false)
   })
   it('orcamentoToken vem do orcamento', () => {
     expect(montarInicio({ ...base, orcamento: { token: 'tok' } }).orcamentoToken).toBe('tok')
