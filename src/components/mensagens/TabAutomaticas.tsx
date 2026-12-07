@@ -17,12 +17,13 @@ interface CardProps {
   setting: MessageSetting
   clinicName: string
   tz: string
+  portalLigado: boolean
   onSaved: (s: MessageSetting) => void
   onToggle: (type: MessageType, enabled: boolean) => Promise<string | null>
   saveSetting: (type: MessageType, patch: { template: string; config: MessageSetting['config'] }) => Promise<string | null>
 }
 
-function SettingCard({ setting, clinicName, tz, onSaved, onToggle, saveSetting }: CardProps) {
+function SettingCard({ setting, clinicName, tz, portalLigado, onSaved, onToggle, saveSetting }: CardProps) {
   const { type } = setting
   const meta = SETTING_META[type]
   const [template, setTemplate] = useState(setting.template)
@@ -50,6 +51,13 @@ function SettingCard({ setting, clinicName, tz, onSaved, onToggle, saveSetting }
       el?.focus()
       el?.setSelectionRange(r.cursor, r.cursor)
     })
+  }
+
+  const sugerirPortal = portalLigado && type === 'reminder' && !template.includes('{portal}')
+
+  function incluirPortal() {
+    const linha = DEFAULT_TEMPLATES.reminder.split('\n\n').pop() ?? ''
+    setTemplate((t) => `${t.trimEnd()}\n\n${linha}`)
   }
 
   async function handleToggle() {
@@ -176,6 +184,7 @@ function SettingCard({ setting, clinicName, tz, onSaved, onToggle, saveSetting }
           <div className="flex flex-wrap gap-1.5 mt-2">
             {variablesFor(type, TEMPLATE_VARIABLES).map((v) => (
               <button key={v} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertVariable(v)}
+                title={v === 'portal' ? 'link do portal do paciente' : undefined}
                 className="px-2 py-0.5 text-xs rounded-full bg-petroleo-50 text-petroleo hover:bg-petroleo-100">
                 {`{${v}}`}
               </button>
@@ -189,6 +198,16 @@ function SettingCard({ setting, clinicName, tz, onSaved, onToggle, saveSetting }
           </div>
         </div>
       </div>
+
+      {sugerirPortal && (
+        <div className="mt-3 text-sm bg-petroleo-50 border border-linha text-petroleo rounded-lg px-3 py-2 flex items-center justify-between gap-3 flex-wrap">
+          <span>Inclua o link do portal no lembrete</span>
+          <button type="button" onClick={incluirPortal}
+            className="px-3 py-1 rounded-lg text-xs font-medium bg-petroleo text-white hover:bg-petroleo-escuro">
+            Incluir link do portal
+          </button>
+        </div>
+      )}
 
       {unknown.length > 0 && (
         <div className="mt-3 text-sm bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg px-3 py-2">
@@ -222,6 +241,7 @@ export default function TabAutomaticas() {
   const [tz, setTz] = useState(DEFAULT_TZ)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [notConnected, setNotConnected] = useState(false)
+  const [portalLigado, setPortalLigado] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -231,6 +251,17 @@ export default function TabAutomaticas() {
         if (active && data) setNotConnected(data.status !== 'connected')
       })
       .catch(() => {}) // falha de rede: sem aviso
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    fetch('/api/portal/config', { cache: 'no-store' })
+      .then((res) => (res.ok ? (res.json() as Promise<{ config?: { enabled?: boolean }; moduloLiberado?: boolean }>) : null))
+      .then((data) => {
+        if (active && data) setPortalLigado(data.config?.enabled === true && data.moduloLiberado === true)
+      })
+      .catch(() => {}) // sem permissão ou falha de rede: sem sugestão
     return () => { active = false }
   }, [])
 
@@ -301,6 +332,7 @@ export default function TabAutomaticas() {
           setting={s}
           clinicName={clinicName}
           tz={tz}
+          portalLigado={portalLigado}
           saveSetting={persist}
           onToggle={handleToggle}
           onSaved={(next) => setSettings((prev) => prev?.map((x) => (x.type === next.type ? { ...x, template: next.template, config: next.config } : x)) ?? prev)}

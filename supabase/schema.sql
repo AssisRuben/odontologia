@@ -1778,8 +1778,12 @@ BEGIN
   INSERT INTO message_settings (clinic_id, type, enabled, template, config) VALUES
   (p_clinic, 'confirmation', FALSE, 'Olá, {paciente}! Sua consulta na {clinica} está marcada para {data} às {hora} com {profissional}.
 
-Responda *1* para confirmar ou *2* para desmarcar.', '{"offset_hours":24}'),
-  (p_clinic, 'reminder', FALSE, 'Olá, {paciente}! Lembrete: sua consulta na {clinica} é hoje às {hora}. Até logo!', '{"offset_hours":2}'),
+Responda *1* para confirmar ou *2* para desmarcar.
+
+Veja, confirme ou remarque: {portal}', '{"offset_hours":24}'),
+  (p_clinic, 'reminder', FALSE, 'Olá, {paciente}! Lembrete: sua consulta na {clinica} é hoje às {hora}. Até logo!
+
+Veja, confirme ou remarque: {portal}', '{"offset_hours":2}'),
   (p_clinic, 'recall', FALSE, 'Olá, {paciente}! Já faz um tempo desde sua última visita à {clinica}. Que tal agendar sua revisão? É só responder esta mensagem.', '{"offset_months":6}'),
   (p_clinic, 'birthday', FALSE, 'Feliz aniversário, {paciente}! 🎉 A equipe da {clinica} deseja um dia muito especial para você.', '{}'),
   (p_clinic, 'charge', FALSE, 'Olá, {paciente}. Identificamos um pagamento de {valor} com vencimento em {vencimento} ainda em aberto na {clinica}. Se já pagou, desconsidere esta mensagem.

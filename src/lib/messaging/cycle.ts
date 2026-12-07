@@ -3,7 +3,9 @@ import type { WhatsAppProvider } from '@/lib/whatsapp/provider'
 import { normalizeMessagingConfig } from './config'
 import { fetchAll, loadPlanInput } from './cycleData'
 import { createSupabaseQueueRepo } from './repo'
-import { planMessages, staleReason } from './schedule'
+import { planMessages, staleReason, type PlanInput } from './schedule'
+import { garantirLinkPortal } from '@/lib/portal/links'
+import { normalizePortalConfig } from '@/lib/portal/config'
 import { clinicaBloqueada, modulosDoPlanoEmbutido, type Situacao } from '@/lib/plataforma/situacao'
 import { processQueue, type ProcessResult } from './sender'
 import type { MessageKind, MessageSetting, MessagingConfig } from './types'
@@ -62,6 +64,39 @@ async function activeLinkIds(admin: SupabaseClient, clinicId: string, budgetIds:
     for (const r of (data ?? []) as { id: string; budget_id: string }[]) map.set(r.budget_id, r.id)
   }
   return map
+}
+
+const PORTAL_LINKS_POR_CICLO = 200
+
+/**
+ * Preenche input.portalLinks quando o portal está ligado, no plano e algum modelo ativo usa {portal}.
+ * Nunca derruba o ciclo: falha em um paciente só tira a linha da mensagem dele (logando só a mensagem de erro).
+ */
+async function carregarLinksPortal(
+  admin: SupabaseClient,
+  clinicId: string,
+  portalConfig: unknown,
+  input: PlanInput,
+): Promise<void> {
+  try {
+    if (!normalizePortalConfig(portalConfig).enabled) return
+    if (!input.settings.some((s) => s.enabled && s.template.includes('{portal}'))) return
+    const plano = await admin.rpc('modulo_no_plano', { p_clinic: clinicId, p_modulo: 'portal_paciente' })
+    if (plano.error || plano.data !== true) return
+    const ids = new Set<string>()
+    for (const a of input.upcoming) ids.add(a.patient_id)
+    for (const p of input.payments) ids.add(p.patient_id)
+    const alvos = [...ids].filter((id) => input.patients.get(id)?.birthdate).slice(0, PORTAL_LINKS_POR_CICLO)
+    for (const id of alvos) {
+      try {
+        input.portalLinks.set(id, (await garantirLinkPortal(admin, clinicId, id)).url)
+      } catch (err) {
+        console.error('[cron] portal link', clinicId, errorMessage(err))
+      }
+    }
+  } catch (err) {
+    console.error('[cron] portal links', clinicId, errorMessage(err))
+  }
 }
 
 /** Cancela itens 'queued' que deixaram de fazer sentido. Retorna quantos foram cancelados. */
@@ -148,13 +183,13 @@ interface Prepared {
 async function prepareClinic(admin: SupabaseClient, conn: Conn, now: Date): Promise<Prepared> {
   const clinicId = conn.clinic_id
   const [clinicRes, settingsRes] = await Promise.all([
-    admin.from('clinics').select('name, messaging_config, status, trial_ends_at, plans(modules)').eq('id', clinicId).single(),
+    admin.from('clinics').select('name, messaging_config, portal_config, status, trial_ends_at, plans(modules)').eq('id', clinicId).single(),
     admin.from('message_settings').select('type, enabled, template, config').eq('clinic_id', clinicId),
   ])
   check(clinicRes.error)
   check(settingsRes.error)
   const clinic = clinicRes.data as {
-    name: string; messaging_config: unknown; status: Situacao; trial_ends_at: string | null; plans: unknown
+    name: string; messaging_config: unknown; portal_config: unknown; status: Situacao; trial_ends_at: string | null; plans: unknown
   }
   const cfg = normalizeMessagingConfig(clinic.messaging_config)
   if (clinicaBloqueada({ status: clinic.status, trialEndsAt: clinic.trial_ends_at }, now)) {
@@ -172,6 +207,7 @@ async function prepareClinic(admin: SupabaseClient, conn: Conn, now: Date): Prom
     settings,
     now,
   })
+  await carregarLinksPortal(admin, clinicId, clinic.portal_config, input)
   const items = planMessages(input)
   if (items.length) {
     const rows = items.map((i) => ({

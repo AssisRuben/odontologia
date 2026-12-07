@@ -12,7 +12,9 @@ describe.each(['2026-11-04-cobranca-asaas.sql', '2026-11-05-funil-orcamentos.sql
   const entries = Object.entries(DEFAULT_TEMPLATES).filter(([t]) =>
     file === '2026-11-04-cobranca-asaas.sql' ? !budgetOnly(t) : file === '2026-11-05-funil-orcamentos.sql' ? budgetOnly(t) : true,
   )
-  it.each(entries)('contém o modelo padrão de %s', (_type, template) => {
+  // Migração histórica: os modelos de confirmação/lembrete ganharam {portal} depois (só no schema.sql).
+  const cur = file === '2026-11-04-cobranca-asaas.sql' ? entries.filter(([t]) => t !== 'confirmation' && t !== 'reminder') : entries
+  it.each(cur)('contém o modelo padrão de %s', (_type, template) => {
     expect(sql).toContain(template.replace(/'/g, "''"))
   })
 })

@@ -156,5 +156,6 @@ export async function loadPlanInput(
     patientsWithFuture: new Set(future.map((f) => f.patient_id)),
     payments,
     budgets,
+    portalLinks: new Map(), // preenchido pelo ciclo (links do portal)
   }
 }
