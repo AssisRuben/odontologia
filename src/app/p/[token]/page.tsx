@@ -10,6 +10,8 @@ import ShellPortal from '@/components/portal/ShellPortal'
 import CartaoProximaConsulta from '@/components/portal/CartaoProximaConsulta'
 import CartaoParcela from '@/components/portal/CartaoParcela'
 import AtalhosInicio from '@/components/portal/AtalhosInicio'
+import AcoesConsulta from '@/components/portal/AcoesConsulta'
+import { podeAlterar } from '@/lib/portal/agenda'
 import { hojeNoFuso, montarInicio } from '@/lib/portal/visao'
 
 export const dynamic = 'force-dynamic'
@@ -17,6 +19,12 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
   title: 'Portal do paciente',
   robots: { index: false, follow: false },
+}
+
+const AVISOS: Record<string, string> = {
+  marcada: 'Consulta marcada',
+  remarcada: 'Consulta remarcada',
+  desmarcada: 'Consulta desmarcada',
 }
 
 function Card({ texto }: { texto: string }) {
@@ -29,8 +37,10 @@ function Card({ texto }: { texto: string }) {
   )
 }
 
-export default async function Page({ params }: PageProps<'/p/[token]'>) {
+export default async function Page({ params, searchParams }: PageProps<'/p/[token]'>) {
   const { token } = await params
+  const { ok } = await searchParams
+  const aviso = typeof ok === 'string' ? (AVISOS[ok] ?? null) : null
   const jar = await cookies()
   const deps = createPortalDeps(createAdminClient())
   const agora = new Date()
@@ -64,12 +74,30 @@ export default async function Page({ params }: PageProps<'/p/[token]'>) {
 
   return (
     <ShellPortal token={token} sessao={sessao}>
+      {aviso && (
+        <p role="status" className="rounded-xl border border-petroleo-100 bg-petroleo-50 p-3 text-[13px] font-semibold text-petroleo">
+          ✓ {aviso}
+        </p>
+      )}
       {view.orcamentoToken && (
         <a href={`/orcamento/${view.orcamentoToken}`} className="rounded-xl border border-petroleo-100 bg-petroleo-50 p-3 text-[13px] font-semibold text-petroleo">
           Você tem um orçamento para aprovar
         </a>
       )}
-      <CartaoProximaConsulta consulta={view.proxima} tz={tz} />
+      <CartaoProximaConsulta
+        consulta={view.proxima}
+        tz={tz}
+        acoes={view.proxima && (
+          <AcoesConsulta
+            token={token}
+            consulta={{ id: view.proxima.id, status: view.proxima.status, start_time: view.proxima.start_time }}
+            tz={tz}
+            podeAlterar={podeAlterar(view.proxima, agora, sessao.clinica.portal_config.horas_minimas_alterar)}
+            bloqueada={sessao.somenteLeitura}
+            whatsapp={sessao.clinica.whatsapp}
+          />
+        )}
+      />
       {view.parcelaDestaque && <CartaoParcela token={token} parcela={view.parcelaDestaque} hoje={hojeNoFuso(agora, tz)} />}
       <AtalhosInicio token={token} view={view} />
     </ShellPortal>

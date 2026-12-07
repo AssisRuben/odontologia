@@ -26,3 +26,17 @@ export function dataHora(iso: string, tz: string): string {
 export function soDigitos(s: string | null): string {
   return (s ?? '').replace(/\D/g, '')
 }
+
+/** Instante -> { semana: 'Ter', data: '8/12', hora: '10:00' } no fuso da clínica. */
+export function partesDataHora(iso: string, tz: string): { semana: string; data: string; hora: string } {
+  const partes = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: tz, weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(iso))
+  const p = (t: Intl.DateTimeFormatPartTypes) => partes.find((x) => x.type === t)?.value ?? ''
+  const semana = p('weekday').replace('.', '')
+  return {
+    semana: semana.charAt(0).toUpperCase() + semana.slice(1),
+    data: `${Number(p('day'))}/${Number(p('month'))}`,
+    hora: `${p('hour')}:${p('minute')}`,
+  }
+}

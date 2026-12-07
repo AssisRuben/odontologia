@@ -1,5 +1,7 @@
 import ShellPortal from '@/components/portal/ShellPortal'
 import ListaConsultas from '@/components/portal/ListaConsultas'
+import AcoesConsulta from '@/components/portal/AcoesConsulta'
+import { podeAlterar } from '@/lib/portal/agenda'
 import { exigirSessao } from '@/lib/portal/pagina'
 
 export const dynamic = 'force-dynamic'
@@ -14,9 +16,27 @@ export default async function Page({ params }: PageProps<'/p/[token]/consultas'>
   const ativa = (s: string) => s !== 'cancelled' && s !== 'no_show'
   const futuras = todas.filter((c) => new Date(c.start_time) > agora && ativa(c.status)).sort((a, b) => a.start_time.localeCompare(b.start_time))
   const passadas = todas.filter((c) => new Date(c.start_time) <= agora || !ativa(c.status)).sort((a, b) => b.start_time.localeCompare(a.start_time))
+  const tz = sessao.clinica.timezone
+  const cfg = sessao.clinica.portal_config
+  const podeMarcar = !sessao.somenteLeitura && cfg.booking_enabled && cfg.tipos_liberados.length > 0
   return (
     <ShellPortal token={token} sessao={sessao}>
-      <ListaConsultas futuras={futuras} passadas={passadas} tz={sessao.clinica.timezone} />
+      <ListaConsultas
+        futuras={futuras}
+        passadas={passadas}
+        tz={tz}
+        marcar={podeMarcar ? `/p/${token}/marcar` : null}
+        acoes={(c) => (
+          <AcoesConsulta
+            token={token}
+            consulta={{ id: c.id, status: c.status, start_time: c.start_time }}
+            tz={tz}
+            podeAlterar={podeAlterar(c, agora, cfg.horas_minimas_alterar)}
+            bloqueada={sessao.somenteLeitura}
+            whatsapp={sessao.clinica.whatsapp}
+          />
+        )}
+      />
     </ShellPortal>
   )
 }

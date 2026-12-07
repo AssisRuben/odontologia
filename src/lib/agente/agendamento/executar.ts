@@ -21,8 +21,10 @@ export type GravarArgs = {
   professionalId: string
   start: string
   end: string
-  procedure: string
+  procedure: string | null
   replaceId: string | null
+  /** Origem da consulta nova (padrão 'whatsapp'); na remarcação o banco mantém a origem da original. */
+  source?: 'whatsapp' | 'portal'
 }
 export type GravarResultado = { ok: true; id: string } | { ok: false; erro: 'HORARIO_OCUPADO' | 'CONSULTA_INVALIDA' }
 

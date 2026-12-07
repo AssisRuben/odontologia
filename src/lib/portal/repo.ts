@@ -1,6 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Situacao } from '@/lib/plataforma/situacao'
 import { nomeExibicao } from '@/lib/agenda/nome'
+import { normalizeAgentConfig, type AgentConfig } from '@/lib/agente/config'
+import { createAgendaDeps } from '@/lib/agente/agendamento/repo'
+import type { AgendaDeps } from '@/lib/agente/agendamento/executar'
+import type { RegrasAgendamento, TipoConsulta } from '@/lib/agente/agendamento/config'
 import { normalizePortalConfig, type PortalConfig } from './config'
 
 export type LinkPortal = {
@@ -76,6 +80,27 @@ export interface PortalDeps {
   orcamentoPendente(clinicId: string, patientId: string): Promise<{ token: string } | null>
 }
 
+/** O que a agenda do portal lê e grava. Toda leitura/gravação do paciente filtra clínica e paciente. */
+export interface PortalAgendaDeps {
+  /** Consulta do paciente (null se não existe ou é de outro paciente/clínica). */
+  consulta(clinicId: string, patientId: string, id: string): Promise<ConsultaPortal | null>
+  /** Futuras scheduled/confirmed marcadas pelo portal. */
+  contarFuturasPortal(clinicId: string, patientId: string, agora: Date): Promise<number>
+  configAgenda(clinicId: string): Promise<{ hours: AgentConfig['hours']; tipos: TipoConsulta[]; regras: RegrasAgendamento }>
+  carregar: AgendaDeps['carregar']
+  gravar: AgendaDeps['gravar']
+  desmarcar: AgendaDeps['desmarcar']
+  /** scheduled → confirmed; false se nenhuma linha mudou. */
+  confirmar(clinicId: string, patientId: string, id: string): Promise<boolean>
+  registrarEvento(e: EventoPortal): Promise<void>
+}
+
+const CAMPOS_CONSULTA = 'id, start_time, end_time, status, procedure, professional_id, source, professionals(name)'
+type LinhaConsulta = Omit<ConsultaPortal, 'professional_name'> & { professionals: Um<{ name: string }> }
+function paraConsulta({ professionals, ...c }: LinhaConsulta): ConsultaPortal {
+  return { ...c, professional_name: nomeExibicao(um(professionals)?.name ?? '') }
+}
+
 function check(error: { message: string } | null): void {
   if (error) throw new Error(error.message)
 }
@@ -146,17 +171,13 @@ export function createPortalDeps(admin: SupabaseClient): PortalDeps {
     async consultas(clinicId, patientId, desde) {
       const { data, error } = await admin
         .from('appointments')
-        .select('id, start_time, end_time, status, procedure, professional_id, source, professionals(name)')
+        .select(CAMPOS_CONSULTA)
         .eq('clinic_id', clinicId)
         .eq('patient_id', patientId)
         .gte('start_time', desde.toISOString())
         .order('start_time', { ascending: true })
       check(error)
-      type Linha = Omit<ConsultaPortal, 'professional_name'> & { professionals: Um<{ name: string }> }
-      return ((data ?? []) as unknown as Linha[]).map(({ professionals, ...c }) => ({
-        ...c,
-        professional_name: nomeExibicao(um(professionals)?.name ?? ''),
-      }))
+      return ((data ?? []) as unknown as LinhaConsulta[]).map(paraConsulta)
     },
     async tratamentos(clinicId, patientId) {
       const { data, error } = await admin
@@ -204,5 +225,57 @@ export function createPortalDeps(admin: SupabaseClient): PortalDeps {
       const row = ((data ?? []) as { token: string }[])[0]
       return row ? { token: row.token } : null
     },
+  }
+}
+
+export function createPortalAgendaDeps(admin: SupabaseClient): PortalAgendaDeps {
+  const agenda = createAgendaDeps(admin)
+  const portal = createPortalDeps(admin)
+  return {
+    async consulta(clinicId, patientId, id) {
+      const { data, error } = await admin
+        .from('appointments')
+        .select(CAMPOS_CONSULTA)
+        .eq('id', id)
+        .eq('clinic_id', clinicId)
+        .eq('patient_id', patientId)
+        .maybeSingle()
+      check(error)
+      return data ? paraConsulta(data as unknown as LinhaConsulta) : null
+    },
+    async contarFuturasPortal(clinicId, patientId, agora) {
+      const { count, error } = await admin
+        .from('appointments')
+        .select('id', { count: 'exact', head: true })
+        .eq('clinic_id', clinicId)
+        .eq('patient_id', patientId)
+        .eq('source', 'portal')
+        .gt('start_time', agora.toISOString())
+        .in('status', ['scheduled', 'confirmed'])
+      check(error)
+      return count ?? 0
+    },
+    async configAgenda(clinicId) {
+      const { data, error } = await admin.from('clinics').select('agent_config').eq('id', clinicId).single()
+      check(error)
+      const cfg = normalizeAgentConfig((data as { agent_config: unknown } | null)?.agent_config)
+      return { hours: cfg.hours, tipos: cfg.tipos, regras: cfg.agendamento }
+    },
+    carregar: agenda.carregar,
+    gravar: agenda.gravar,
+    desmarcar: agenda.desmarcar,
+    async confirmar(clinicId, patientId, id) {
+      const { data, error } = await admin
+        .from('appointments')
+        .update({ status: 'confirmed' })
+        .eq('id', id)
+        .eq('clinic_id', clinicId)
+        .eq('patient_id', patientId)
+        .eq('status', 'scheduled')
+        .select('id')
+      check(error)
+      return ((data ?? []) as unknown[]).length > 0
+    },
+    registrarEvento: portal.registrarEvento,
   }
 }

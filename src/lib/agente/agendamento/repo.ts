@@ -98,6 +98,7 @@ export function createAgendaDeps(admin: SupabaseClient): AgendaDeps {
         p_end: args.end,
         p_procedure: args.procedure,
         p_replace_id: args.replaceId,
+        p_source: args.source ?? 'whatsapp',
       })
       if (error) {
         const e = error as { code?: string; message: string }
