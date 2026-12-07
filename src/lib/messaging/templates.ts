@@ -27,7 +27,10 @@ const VAR_RE = /\{(\w+)\}/g
 export function renderTemplate(t: string, ctx: TemplateContext): string {
   // trimEnd: um {link} vazio na última linha não deixa linhas em branco no fim.
   // Sem link do portal, a linha inteira que o contém some (com o seu \n).
-  const base = ctx.portal ? t : t.replace(/[^\n]*\{portal\}[^\n]*\n?/g, '')
+  // Só quando alguma linha saiu, as linhas em branco que ficaram juntas viram uma (\n\n);
+  // modelos sem {portal} ficam byte a byte iguais.
+  const semPortal = ctx.portal ? t : t.replace(/[^\n]*\{portal\}[^\n]*\n?/g, '')
+  const base = semPortal === t ? t : semPortal.replace(/\n{3,}/g, '\n\n')
   return base
     .replace(VAR_RE, (match, key: string) =>
       (TEMPLATE_VARIABLES as string[]).includes(key) ? (ctx[key as keyof TemplateContext] ?? '') : match,

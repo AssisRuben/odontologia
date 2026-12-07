@@ -69,6 +69,13 @@ describe('{portal}', () => {
   it('sem valor no meio remove só a linha dele', () => {
     expect(renderTemplate('A\nVeja: {portal}\nB', {})).toBe('A\nB')
   })
+  it('linha do portal entre parágrafos não deixa linhas em branco sobrando', () => {
+    expect(renderTemplate('A\n\nVeja: {portal}\n\nB', {})).toBe('A\n\nB')
+  })
+  it('sem linha do portal removida, linhas em branco do modelo ficam como estão', () => {
+    expect(renderTemplate('A\n\n\nB {paciente}', { paciente: 'Ana' })).toBe('A\n\n\nB Ana')
+    expect(renderTemplate('A\n\n\nVeja: {portal}', { portal: 'u' })).toBe('A\n\n\nVeja: u')
+  })
   it('com valor preenche', () => {
     expect(renderTemplate('Olá\n\nVeja: {portal}', { portal: 'https://x/p/T' })).toBe('Olá\n\nVeja: https://x/p/T')
   })
