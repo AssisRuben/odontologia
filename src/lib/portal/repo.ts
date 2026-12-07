@@ -6,6 +6,7 @@ import { createAgendaDeps } from '@/lib/agente/agendamento/repo'
 import type { AgendaDeps } from '@/lib/agente/agendamento/executar'
 import type { RegrasAgendamento, TipoConsulta } from '@/lib/agente/agendamento/config'
 import { normalizePortalConfig, type PortalConfig } from './config'
+import { normalizeMessagingConfig } from '@/lib/messaging/config'
 
 export type LinkPortal = {
   id: string
@@ -136,7 +137,6 @@ export function createPortalDeps(admin: SupabaseClient): PortalDeps {
       if (!pac || !cli) return null
       const plano = await admin.rpc('modulo_no_plano', { p_clinic: row.clinic_id, p_modulo: 'portal_paciente' })
       check(plano.error)
-      const msg = cli.messaging_config as { timezone?: unknown } | null
       return {
         id: row.id, clinic_id: row.clinic_id, patient_id: row.patient_id, token: row.token,
         session_version: row.session_version, revoked_at: row.revoked_at, blocked_at: row.blocked_at,
@@ -146,7 +146,7 @@ export function createPortalDeps(admin: SupabaseClient): PortalDeps {
           name: cli.name, status: cli.status, trial_ends_at: cli.trial_ends_at,
           portal_config: normalizePortalConfig(cli.portal_config),
           modulo_liberado: plano.data === true,
-          timezone: typeof msg?.timezone === 'string' ? msg.timezone : 'America/Sao_Paulo',
+          timezone: normalizeMessagingConfig(cli.messaging_config).timezone,
           whatsapp: cli.phone,
         },
       }
