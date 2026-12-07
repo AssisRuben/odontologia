@@ -1358,6 +1358,8 @@ await cenario('Portal do paciente (banco novo + arquivo 2x)', async () => {
   const donoB = await novoLoginEtapa3(db, 'por-dono-b@exemplo.test', { name: 'Dono B', clinic_name: 'Clínica B' })
   const clA = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [donoA])
   const clB = await valor(db, 'SELECT clinic_id FROM clinic_users WHERE user_id = $1', [donoB])
+  confere('clínica criada depois do portal nasce com {portal} na confirmação e no lembrete',
+    (await valor(db, `SELECT count(*)::int FROM message_settings WHERE clinic_id = $1 AND type IN ('confirmation','reminder') AND template LIKE '%{portal}%'`, [clA])) === 2)
   const prof = await valor(db, 'SELECT id FROM professionals WHERE clinic_id = $1 LIMIT 1', [clA])
   const pacA = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Paciente A') RETURNING id`, [clA])
   const pacB = await valor(db, `INSERT INTO patients (clinic_id, name) VALUES ($1, 'Paciente B') RETURNING id`, [clB])
@@ -1504,6 +1506,9 @@ await cenario('Portal do paciente no banco da produção (antigo + cargos, plano
   confere('remarcação no banco antigo: nova herda a origem (nula) e a antiga fica cancelada pelo paciente',
     (await valor(db, 'SELECT source FROM appointments WHERE id = $1', [nova])) === null &&
     (await valor(db, 'SELECT cancelled_by FROM appointments WHERE id = $1', [apt])) === 'patient')
+  const clN = (await cadastrar(db, 'por-prod-nova@exemplo.test', { clinica: 'Clínica Nova' })).clinic
+  confere('clínica nova no banco da produção depois do portal nasce com {portal} na confirmação e no lembrete',
+    (await valor(db, `SELECT count(*)::int FROM message_settings WHERE clinic_id = $1 AND type IN ('confirmation','reminder') AND template LIKE '%{portal}%'`, [clN])) === 2)
 }, { precisaAntigo: true })
 
 console.log(`\n${ok} ok, ${falhas} falha(s)${SCHEMA_ANTIGO === null ? ' (cenários do banco antigo pulados)' : ''}`)

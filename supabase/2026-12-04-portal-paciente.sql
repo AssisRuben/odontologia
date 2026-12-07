@@ -243,3 +243,35 @@ GRANT EXECUTE ON FUNCTION public.book_whatsapp_appointment(UUID, UUID, UUID, TIM
 UPDATE plans SET modules = array_append(modules, 'portal_paciente')
 WHERE NOT ('portal_paciente' = ANY(modules));
 ALTER TABLE plans ALTER COLUMN modules SET DEFAULT '{portal_paciente}';
+
+-- ── Modelos padrão com o link do portal (só clínicas criadas daqui em diante; textos salvos não mudam) ──
+
+CREATE OR REPLACE FUNCTION public.seed_message_settings(p_clinic UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public
+AS $fn$
+BEGIN
+  INSERT INTO message_settings (clinic_id, type, enabled, template, config) VALUES
+  (p_clinic, 'confirmation', FALSE, 'Olá, {paciente}! Sua consulta na {clinica} está marcada para {data} às {hora} com {profissional}.
+
+Responda *1* para confirmar ou *2* para desmarcar.
+
+Veja, confirme ou remarque: {portal}', '{"offset_hours":24}'),
+  (p_clinic, 'reminder', FALSE, 'Olá, {paciente}! Lembrete: sua consulta na {clinica} é hoje às {hora}. Até logo!
+
+Veja, confirme ou remarque: {portal}', '{"offset_hours":2}'),
+  (p_clinic, 'recall', FALSE, 'Olá, {paciente}! Já faz um tempo desde sua última visita à {clinica}. Que tal agendar sua revisão? É só responder esta mensagem.', '{"offset_months":6}'),
+  (p_clinic, 'birthday', FALSE, 'Feliz aniversário, {paciente}! 🎉 A equipe da {clinica} deseja um dia muito especial para você.', '{}'),
+  (p_clinic, 'charge', FALSE, 'Olá, {paciente}. Identificamos um pagamento de {valor} com vencimento em {vencimento} ainda em aberto na {clinica}. Se já pagou, desconsidere esta mensagem.
+
+{link}', '{"offset_days":[1,7]}'),
+  (p_clinic, 'payment_due', FALSE, 'Olá, {paciente}! Sua parcela de {valor} na {clinica} vence em {vencimento}. Pague por aqui: {link}', '{"offset_days":[3]}'),
+  (p_clinic, 'budget', TRUE, 'Olá, {paciente}! Segue seu orçamento da {clinica}, no valor de {valor}. Para ver os detalhes e aprovar: {link}', '{}'),
+  (p_clinic, 'budget_reminder', TRUE, 'Olá, {paciente}! Seu orçamento na {clinica} ainda está disponível até {vencimento}. Para ver e aprovar: {link}', '{"offset_days":[3,7]}')
+  ON CONFLICT (clinic_id, type) DO NOTHING;
+END;
+$fn$;
+
+-- Só o servidor/trigger chama; usuários logados não.
+REVOKE ALL ON FUNCTION public.seed_message_settings(UUID) FROM PUBLIC, anon, authenticated;
