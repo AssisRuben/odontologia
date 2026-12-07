@@ -67,6 +67,8 @@ async function activeLinkIds(admin: SupabaseClient, clinicId: string, budgetIds:
 }
 
 const PORTAL_LINKS_POR_CICLO = 200
+/** Ids por .in() (vai na URL do PostgREST; 100 UUIDs mantém a URL curta). */
+const PORTAL_IN_CHUNK = 100
 
 /**
  * Preenche input.portalLinks quando o portal está ligado, no plano e algum modelo ativo usa {portal}.
@@ -88,13 +90,13 @@ export async function carregarLinksPortal(
     const alvos = [...new Set(input.upcoming.map((a) => a.patient_id))].filter((id) => input.patients.get(id)?.birthdate)
     if (!alvos.length) return
 
-    for (let i = 0; i < alvos.length; i += 200) {
+    for (let i = 0; i < alvos.length; i += PORTAL_IN_CHUNK) {
       const { data, error } = await admin
         .from('patient_portal_links')
         .select('patient_id, token')
         .eq('clinic_id', clinicId)
         .is('revoked_at', null)
-        .in('patient_id', alvos.slice(i, i + 200))
+        .in('patient_id', alvos.slice(i, i + PORTAL_IN_CHUNK))
       check(error)
       for (const r of (data ?? []) as { patient_id: string; token: string }[]) {
         input.portalLinks.set(r.patient_id, portalUrl(r.token))
