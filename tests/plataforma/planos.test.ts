@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextResponse } from 'next/server'
 import { fakeAdmin, type Query } from '../fakeSupabase'
-import { validarPlano } from '@/lib/plataforma/planos'
+import { validarPlano, planoVazio } from '@/lib/plataforma/planos'
 
 const estado = vi.hoisted(() => ({ admin: null as unknown }))
 vi.mock('@/lib/plataforma/admin', async (orig) => ({
@@ -24,6 +24,13 @@ describe('validarPlano', () => {
       ok: true,
       input: { nome: 'Básico', precoCentavos: 9900, descricao: '', maxProfissionais: null, diasTeste: 14, modulos: [], publico: false, ativo: true, ordem: 0 },
     })
+  })
+  it('aceita portal_paciente como módulo de plano', () => {
+    const r = validarPlano({ ...base, modulos: ['portal_paciente'] }, {})
+    expect(r.ok && r.input.modulos).toEqual(['portal_paciente'])
+  })
+  it('plano novo vem com portal_paciente marcado', () => {
+    expect(planoVazio().modulos).toContain('portal_paciente')
   })
   it('descarta essenciais e repetidos, rejeita desconhecidos', () => {
     const r = validarPlano({ ...base, modulos: ['agenda', 'estoque', 'estoque', 'financeiro'] }, {})

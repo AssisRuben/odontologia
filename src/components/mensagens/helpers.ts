@@ -7,7 +7,10 @@ export const PAGE_SIZE = 50
 
 /** Variáveis que o editor oferece como atalho para cada tipo. */
 export function variablesFor(type: MessageType, all: readonly string[]): string[] {
-  return all.filter((v) => v !== 'link' || type === 'charge' || type === 'payment_due' || type === 'budget' || type === 'budget_reminder')
+  return all.filter((v) => {
+    if (v === 'portal') return type === 'confirmation' || type === 'reminder'
+    return v !== 'link' || type === 'charge' || type === 'payment_due' || type === 'budget' || type === 'budget_reminder'
+  })
 }
 
 /** Devolve o fuso informado se for válido; senão o padrão. */
@@ -193,6 +196,7 @@ export function buildPreviewContext(clinicName: string, tz: string = DEFAULT_TZ,
     clinicName,
     tz,
     appointment: { id: 'preview', patient_id: 'preview', professional_name: 'Dra. Ana Ferreira', start_time: start.toISOString(), status: 'scheduled' },
+    portal: 'https://exemplo.com.br/p/abc123',
     payment: { id: 'preview', patient_id: 'preview', amount: 150, due_date: addDaysYmd(today, -3), status: 'pending', invoice_url: 'https://pagamento.exemplo/abc123', provider_state: 'active' },
   })
 }

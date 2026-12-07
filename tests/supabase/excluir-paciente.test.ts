@@ -58,6 +58,21 @@ it('banco sem cargos: troca a policy única de pacientes por ler/inserir/alterar
   expect(sql).not.toMatch(/CREATE POLICY "clinic_member_[a-z]+" ON patients FOR (DELETE|ALL)/)
 })
 
-it('a função é idêntica no arquivo novo e no schema.sql', () => {
-  expect(funcao(read('schema.sql'), 'excluir_paciente')).toBe(funcao(read(ARQUIVO), 'excluir_paciente'))
+it('a função do arquivo de 2026-12-03 é a do schema.sql sem a exceção do portal (redefinida depois)', () => {
+  const semPortal = funcao(read('schema.sql'), 'excluir_paciente').replace(
+    /\n {7}-- Link e eventos do portal[^\n]*\n[^\n]*\n[^\n]*portal_events'\)\)/,
+    '',
+  )
+  expect(semPortal).toBe(funcao(read(ARQUIVO), 'excluir_paciente'))
+})
+
+describe.each(['2026-12-04-portal-paciente.sql', 'schema.sql'])('%s: link do portal não impede excluir paciente', (file) => {
+  it('excluir_paciente ignora patient_portal_links e portal_events na checagem', () => {
+    const f = funcao(read(file), 'excluir_paciente')
+    expect(f).toContain("t.relname IN ('patient_portal_links', 'portal_events')")
+  })
+})
+
+it('a versão do arquivo do portal é idêntica à do schema.sql', () => {
+  expect(funcao(read('2026-12-04-portal-paciente.sql'), 'excluir_paciente')).toBe(funcao(read('schema.sql'), 'excluir_paciente'))
 })

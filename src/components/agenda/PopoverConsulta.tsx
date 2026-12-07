@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { topoDentroDaJanela } from '@/lib/ui/posicaoMenu'
 import Link from 'next/link'
-import { X, Calendar, User2, Phone, FileText, Edit2, ExternalLink, ClipboardPlus, CheckCircle2, Check, CheckCheck, MessageCircle, ChevronDown, CircleDollarSign, CircleAlert, DoorOpen, Play, Flag, LogOut } from 'lucide-react'
+import { X, Calendar, User2, Phone, FileText, Edit2, ExternalLink, ClipboardPlus, CheckCircle2, Check, CheckCheck, MessageCircle, ChevronDown, CircleDollarSign, CircleAlert, DoorOpen, Play, Flag, LogOut, Globe } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { formatPhone } from '@/lib/utils'
@@ -241,6 +241,13 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
             <div className="flex items-center gap-2 text-xs text-tinta-3">
               <MessageCircle className="w-3.5 h-3.5 shrink-0" />
               Marcada pelo WhatsApp
+            </div>
+          )}
+
+          {apt.source === 'portal' && (
+            <div className="flex items-center gap-2 text-xs text-tinta-3">
+              <Globe className="w-3.5 h-3.5 shrink-0" />
+              Portal
             </div>
           )}
 
