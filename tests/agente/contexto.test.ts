@@ -21,7 +21,7 @@ const base = (over: Partial<AgentContextInput> = {}): AgentContextInput => ({
 describe('buildAgentContext', () => {
   it('formato básico', () => {
     const t = buildAgentContext(base())
-    expect(t).toContain('Clínica: Sorriso · Endereço: Rua A, 1 · Telefone: 1133334444')
+    expect(t).toContain('Clínica: Sorriso · Endereço: Rua A, 1 · Telefone: (11) 3333-4444')
     expect(t).toContain('Convênios aceitos: Amil, Bradesco')
     expect(t).toContain('Horário: Seg 08:00–18:00; Ter fechado')
     expect(t).toContain('Data e hora agora: sexta-feira, 06/11/2026 14:30')

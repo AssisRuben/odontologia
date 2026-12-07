@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { ChevronLeft, CheckCircle2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { exibirCpfCnpj, exibirTelefone, mascaraCpfCnpj, mascaraTelefone, soDigitos } from '@/lib/mascaras'
 import { useClinicStore } from '@/store/clinicStore'
 import { usePode } from '@/lib/acesso/tela'
 import { parseValidityDays } from '@/lib/orcamentos/aba'
@@ -31,8 +32,8 @@ export default function ClinicaPage() {
       const { data } = await supabase.from('clinics').select('*').eq('id', clinicId).single()
       if (data) {
         setName(data.name || '')
-        setCnpj(data.cnpj || '')
-        setPhone(data.phone || '')
+        setCnpj(exibirCpfCnpj(data.cnpj))
+        setPhone(exibirTelefone(data.phone))
         setAddress(data.address || '')
         setValidity(String(data.budget_validity_days ?? 30))
         setFecharDia(!!data.auto_close_since)
@@ -57,7 +58,7 @@ export default function ClinicaPage() {
     const autoCloseSince = fecharDia ? (fecharDiaDesde ?? new Date().toISOString()) : null
     const { data: updated, error: err } = await supabase
       .from('clinics')
-      .update({ name: name.trim(), cnpj: cnpj || null, phone: phone || null, address: address || null, budget_validity_days: v.days, ...(mudouFecharDia ? { auto_close_since: autoCloseSince } : {}) })
+      .update({ name: name.trim(), cnpj: soDigitos(cnpj) || null, phone: soDigitos(phone) || null, address: address || null, budget_validity_days: v.days, ...(mudouFecharDia ? { auto_close_since: autoCloseSince } : {}) })
       .eq('id', clinicId)
       .select('id')
     setSaving(false)
@@ -96,10 +97,11 @@ export default function ClinicaPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-tinta mb-1">CNPJ</label>
+            <label className="block text-sm font-medium text-tinta mb-1">CPF ou CNPJ</label>
             <input
               value={cnpj}
-              onChange={(e) => setCnpj(e.target.value)}
+              onChange={(e) => setCnpj(mascaraCpfCnpj(e.target.value))}
+              inputMode="numeric"
               className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo"
               placeholder="00.000.000/0001-00"
             />
@@ -109,7 +111,9 @@ export default function ClinicaPage() {
             <label className="block text-sm font-medium text-tinta mb-1">Telefone</label>
             <input
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              onChange={(e) => setPhone(mascaraTelefone(e.target.value))}
+              type="tel"
+              inputMode="tel"
               className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo"
               placeholder="(11) 99999-0000"
             />

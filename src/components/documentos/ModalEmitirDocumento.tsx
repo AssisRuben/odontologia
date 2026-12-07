@@ -15,6 +15,7 @@ import {
 import { emitirDocumento, type DocumentoEmitido } from '@/lib/documentos/repo'
 import { dentistaInicial, hojeSp, itemVazio, pedeDuasVias } from '@/lib/documentos/emissao'
 import JanelaImpressao from './JanelaImpressao'
+import { mascaraCpf } from '@/lib/mascaras'
 
 interface Props {
   tipo: TipoDocumento
@@ -295,7 +296,7 @@ export default function ModalEmitirDocumento({ tipo, paciente, consultas, profes
               </div>
               <div>
                 <label className={label} htmlFor="doc-acomp-cpf">CPF (opcional)</label>
-                <input id="doc-acomp-cpf" value={acompCpf} onChange={(e) => setAcompCpf(e.target.value)} className={input} />
+                <input id="doc-acomp-cpf" inputMode="numeric" placeholder="000.000.000-00" value={acompCpf} onChange={(e) => setAcompCpf(mascaraCpf(e.target.value))} className={input} />
               </div>
             </div>
           )}

@@ -10,6 +10,7 @@ import { acoesCobranca, acoesSituacao, formatarCentavos, formatarData, venciment
 import { ROTULO_FORMA, STATUS_PAGOS, rotuloStatusCobranca } from '@/lib/assinatura/regras'
 import type { CobrancaFicha } from '@/lib/plataforma/clinicasRepo'
 import { hojeSaoPaulo, type Situacao } from '@/lib/plataforma/situacao'
+import { exibirCpfCnpj, exibirTelefone } from '@/lib/mascaras'
 
 type Ficha = {
   clinica: {
@@ -130,8 +131,8 @@ export function FichaClinica({ id }: { id: string }) {
 
       <Bloco titulo="Dados gerais">
         <dl className="grid grid-cols-2 gap-3">
-          <Campo rotulo="CNPJ">{c.cnpj}</Campo>
-          <Campo rotulo="Telefone">{c.telefone}</Campo>
+          <Campo rotulo="CPF ou CNPJ">{exibirCpfCnpj(c.cnpj)}</Campo>
+          <Campo rotulo="Telefone">{exibirTelefone(c.telefone)}</Campo>
           <Campo rotulo="Endereço">{c.endereco}</Campo>
           <Campo rotulo="Criada em">{formatarData(c.criadaEm)}</Campo>
           {c.cancelledAt && <Campo rotulo="Cancelada em">{formatarData(c.cancelledAt)}</Campo>}
