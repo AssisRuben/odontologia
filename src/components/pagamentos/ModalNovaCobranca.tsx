@@ -14,6 +14,7 @@ import { PAYMENT_METHOD_LABELS } from '@/types'
 import type { PaymentMethod } from '@/types'
 import { errorText } from './errorText'
 import { useTaxaMaquininha } from './useTaxaMaquininha'
+import { mascaraCpf } from '@/lib/mascaras'
 
 export interface NovaCobrancaPatient {
   id: string
@@ -299,7 +300,7 @@ export function ModalNovaCobranca({ patient, budget, appointmentId, initialAmoun
             {needCpf && (
               <div>
                 <label htmlFor="nc-cpf" className="block text-sm font-medium text-tinta mb-1">CPF do paciente</label>
-                <input id="nc-cpf" inputMode="numeric" value={cpf} onChange={(e) => setCpf(e.target.value)}
+                <input id="nc-cpf" inputMode="numeric" value={cpf} onChange={(e) => setCpf(mascaraCpf(e.target.value))}
                   placeholder="000.000.000-00" className={inputCls} />
               </div>
             )}

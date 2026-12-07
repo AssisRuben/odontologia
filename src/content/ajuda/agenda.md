@@ -83,7 +83,7 @@ O botão principal da consulta (na agenda e na janela de detalhes) muda conforme
 3. **Finalizar**: a consulta passa a **Na saída**. Se ainda não houver evolução ligada à consulta, o sistema pergunta "Registrar evolução agora?" (você pode pular). Depois, quem pode ver o Financeiro já cai na tela de **Saída do paciente**; para os demais, a consulta vai para a lista **Na saída** do painel do dia, para a recepção.
 4. **Saída do paciente**: confira o que foi feito hoje, receba parcelas em aberto ou cobre os procedimentos particulares (o convênio só mostra a situação da guia e não gera cobrança), veja ou agende o retorno e confira se faltam telefone ou CPF no cadastro. Clique em **Concluir saída** quando terminar; nada é obrigatório. Concluída a saída, a consulta passa a **Concluído**.
 
-Depois de cada passo aparece um aviso com **Desfazer**, que volta a consulta à situação anterior. Para corrigir a situação à mão, use **Mudar situação**.
+Depois de cada passo aparece um aviso com **Desfazer**, que volta a consulta à situação anterior. Para corrigir a situação à mão, clique no selo da situação, no topo do card da consulta, e escolha outra.
 
 No painel do dia, a **Sala de espera** mostra o horário de chegada e há quantos minutos o paciente espera (neutro até 15 minutos, atenção de 15 a 30, alerta acima de 30), com o botão **Iniciar**. **Em atendimento** mostra há quantos minutos e o botão **Finalizar**. **Na saída** lista as consultas de hoje sem saída concluída, com o botão **Fazer saída**. Os minutos andam sozinhos. Para ver o que outro computador fez, volte para a aba da agenda: a lista atualiza.
 

@@ -2,6 +2,7 @@ import { formatHours, type AgentConfig } from './config'
 import { HISTORY_LIMIT } from './conversa'
 import { MAX_APPOINTMENT_ALIASES } from './agendamento/limites'
 import { diaCurto, type Oferta } from './agendamento/ofertas'
+import { exibirTelefone } from '@/lib/mascaras'
 
 export type HistoryItem = {
   role: 'paciente' | 'assistente' | 'equipe' | 'automatica'
@@ -92,7 +93,7 @@ export function buildAgentContext(input: AgentContextInput): string {
     : `contato novo (nome: ${contact.name || 'não informado'})`
   const appts = consultas.slice(0, MAX_APPOINTMENT_ALIASES).map((c) => formatConsulta(c, clinic.timezone))
   const lines = [
-    `Clínica: ${clinic.name} · Endereço: ${clinic.address || 'não informado'} · Telefone: ${clinic.phone || 'não informado'}`,
+    `Clínica: ${clinic.name} · Endereço: ${clinic.address || 'não informado'} · Telefone: ${exibirTelefone(clinic.phone) || 'não informado'}`,
     `Convênios aceitos: ${clinic.insurances.length ? clinic.insurances.join(', ') : 'nenhum cadastrado'}`,
     `Horário: ${formatHours(clinic.config.hours)}`,
     `Data e hora agora: ${formatNow(now, clinic.timezone)}`,

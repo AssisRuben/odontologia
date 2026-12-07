@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { LOST_REASONS } from '@/lib/orcamentos/etapas'
 import type { OpenBudget } from '@/lib/orcamentos/publico'
 import { brDateFromInstant } from '@/lib/orcamentos/datas'
+import { mascaraCpf } from '@/lib/mascaras'
 
 function brl(value: number): string {
   return 'R$ ' + value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -12,14 +13,6 @@ function brl(value: number): string {
 function brDate(iso: string): string {
   const [y, m, d] = iso.slice(0, 10).split('-')
   return `${d}/${m}/${y}`
-}
-
-function maskCpf(v: string): string {
-  const d = v.replace(/\D/g, '').slice(0, 11)
-  return d
-    .replace(/^(\d{3})(\d)/, '$1.$2')
-    .replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3')
-    .replace(/\.(\d{3})(\d)/, '.$1-$2')
 }
 
 type Stage = 'form' | 'decline' | 'approved' | 'declined'
@@ -170,7 +163,7 @@ export default function AprovacaoPaciente({ token, budget }: { token: string; bu
             CPF
             <input
               value={cpf}
-              onChange={(e) => setCpf(maskCpf(e.target.value))}
+              onChange={(e) => setCpf(mascaraCpf(e.target.value))}
               inputMode="numeric"
               placeholder="000.000.000-00"
               className="mt-1 w-full rounded-xl border border-linha px-3 py-3 text-base"

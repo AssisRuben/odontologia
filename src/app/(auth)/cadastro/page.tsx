@@ -7,6 +7,7 @@ import { Campo } from '@/components/cadastro/Campo'
 import { PassoPlano, type PlanoPublico } from '@/components/cadastro/PassoPlano'
 import { passoValido, type DadosCadastro, type Passo } from '@/lib/assinatura/camposCadastro'
 import { FORMAS, ROTULO_FORMA, type FormaPagamento } from '@/lib/assinatura/regras'
+import { mascaraCpfCnpj, mascaraTelefone } from '@/lib/mascaras'
 
 const PASSOS = ['1. Plano', '2. Clínica', '3. Você', '4. Pagamento'] as const
 
@@ -49,10 +50,10 @@ export default function CadastroPage({ searchParams }: { searchParams: Promise<{
     return () => { cancelado = true }
   }, [planoDaUrl])
 
-  const clinica = (campo: keyof DadosCadastro['clinica']) => ({
+  const clinica = (campo: keyof DadosCadastro['clinica'], mascara: (v: string) => string = (v) => v) => ({
     value: dados.clinica[campo],
     onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
-      setDados({ ...dados, clinica: { ...dados.clinica, [campo]: e.target.value } }),
+      setDados({ ...dados, clinica: { ...dados.clinica, [campo]: mascara(e.target.value) } }),
   })
   const voce = (campo: keyof DadosCadastro['voce']) => ({
     value: dados.voce[campo],
@@ -136,8 +137,8 @@ export default function CadastroPage({ searchParams }: { searchParams: Promise<{
                 {passo === 2 && (
                   <>
                     <Campo rotulo="Nome da clínica" type="text" autoComplete="organization" {...clinica('nome')} />
-                    <Campo rotulo="CPF ou CNPJ" type="text" inputMode="numeric" {...clinica('documento')} />
-                    <Campo rotulo="Telefone com DDD" type="tel" autoComplete="tel" {...clinica('telefone')} />
+                    <Campo rotulo="CPF ou CNPJ" type="text" inputMode="numeric" {...clinica('documento', mascaraCpfCnpj)} />
+                    <Campo rotulo="Telefone com DDD" type="tel" autoComplete="tel" {...clinica('telefone', mascaraTelefone)} />
                     <Campo rotulo="Endereço" type="text" autoComplete="street-address" {...clinica('endereco')} />
                   </>
                 )}

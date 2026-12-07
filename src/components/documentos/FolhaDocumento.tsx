@@ -1,6 +1,7 @@
 'use client'
 
 import type { Cabecalho } from '@/lib/documentos/tipos'
+import { exibirTelefone } from '@/lib/mascaras'
 
 interface Props {
   titulo: string
@@ -25,7 +26,7 @@ export default function FolhaDocumento({ titulo, corpo, cabecalho, vias }: Props
   const dentista = cabecalho?.dentista ?? { nome: '', cro: null }
   const local = cabecalho?.local ?? ''
   const ciente = cabecalho?.ciente ?? null
-  const contato = [clinica.endereco?.trim(), clinica.telefone?.trim()].filter(Boolean).join(' · ')
+  const contato = [clinica.endereco?.trim(), exibirTelefone(clinica.telefone)].filter(Boolean).join(' · ')
   const paginas = vias === 2 ? ['1ª via', '2ª via'] : [null]
 
   return (
