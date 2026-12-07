@@ -7,7 +7,7 @@ import { exigirSessao } from '@/lib/portal/pagina'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createPortalAgendaDeps } from '@/lib/portal/repo'
 import { isUuid } from '@/lib/ia/uuid'
-import { ERRO_BLOQUEADA, ERRO_MUDOU, ERRO_PRAZO, podeAlterar } from '@/lib/portal/agenda'
+import { AVISO_SEM_EXPEDIENTE, ERRO_BLOQUEADA, ERRO_MUDOU, ERRO_PRAZO, podeAlterar, semExpediente } from '@/lib/portal/agenda'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,7 +16,8 @@ export default async function Page({ params }: PageProps<'/p/[token]/remarcar/[i
   const { sessao } = await exigirSessao(token)
   const agora = new Date()
   const tz = sessao.clinica.timezone
-  const c = isUuid(id) ? await createPortalAgendaDeps(createAdminClient()).consulta(sessao.clinicId, sessao.patientId, id) : null
+  const agenda = createPortalAgendaDeps(createAdminClient())
+  const c = isUuid(id) ? await agenda.consulta(sessao.clinicId, sessao.patientId, id) : null
   const ativa = !!c && (c.status === 'scheduled' || c.status === 'confirmed') && new Date(c.start_time) > agora
 
   const horasMinimas = sessao.clinica.portal_config.horas_minimas_alterar
@@ -24,6 +25,12 @@ export default async function Page({ params }: PageProps<'/p/[token]/remarcar/[i
   if (sessao.somenteLeitura) aviso = ERRO_BLOQUEADA
   else if (!c || !ativa) aviso = ERRO_MUDOU
   else if (!podeAlterar(c, agora, horasMinimas)) aviso = ERRO_PRAZO.replace('{h}', String(horasMinimas))
+  else {
+    // Dentista sem expediente: nada de dias para escolher, só "Falar com a clínica".
+    // Janela vazia: só a lista de dentistas importa aqui.
+    const { profissionais } = await agenda.carregar(sessao.clinicId, agora, agora)
+    if (semExpediente(profissionais.find((p) => p.id === c.professional_id))) aviso = AVISO_SEM_EXPEDIENTE
+  }
   const linkWhats = waMe(sessao.clinica.whatsapp)
 
   return (
@@ -49,7 +56,7 @@ export default async function Page({ params }: PageProps<'/p/[token]/remarcar/[i
           )}
         </div>
       ) : (
-        <EscolherHorario modo="remarcar" token={token} tz={tz} consultaId={c.id} />
+        <EscolherHorario modo="remarcar" token={token} tz={tz} consultaId={c.id} linkWhats={linkWhats} />
       )}
     </ShellPortal>
   )

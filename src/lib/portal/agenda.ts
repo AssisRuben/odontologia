@@ -56,10 +56,15 @@ export function horariosRemarcar(args: ArgsRemarcar & { dia: string }): Candidat
   return r === 'sem_expediente' ? r : doDia(r, args.dia, args.tz)
 }
 
+/** Dentista ausente ou sem expediente cadastrado: o paciente não remarca pelo portal. */
+export function semExpediente(profissional: ProfissionalAgenda | undefined): boolean {
+  return !profissional || Object.keys(profissional.workingHours).length === 0
+}
+
 /** Candidatos da remarcação em toda a janela (`dias_a_frente`). */
 function janelaRemarcar(args: ArgsRemarcar): Candidato[] | 'sem_expediente' {
   const { consulta, profissional } = args
-  if (!profissional || Object.keys(profissional.workingHours).length === 0) return 'sem_expediente'
+  if (!profissional || semExpediente(profissional)) return 'sem_expediente'
   const ini = new Date(consulta.start_time).getTime()
   const fim = new Date(consulta.end_time).getTime()
   // A própria consulta não ocupa o horário (remove só uma ocorrência).
@@ -291,8 +296,11 @@ export async function consultarHorarios(pedido: PedidoHorarios, sessao: SessaoPo
       consulta: c, profissional: profissionais.find((p) => p.id === c.professional_id), ocupados,
       clinicHours: cfg.hours, regras: cfg.regras, agora, tz,
     })
-    const r = escolherDia(pedido.dia, diasDisponiveis(cfg.regras, agora, tz), todos === 'sem_expediente' ? [] : todos, tz)
-    if (todos === 'sem_expediente') return { status: 200, body: { dias: r.dias, dia: r.dia, horarios: [], aviso: AVISO_SEM_EXPEDIENTE } }
+    // Sem expediente não há dia a escolher: a tela troca os dias por "Falar com a clínica".
+    if (todos === 'sem_expediente') {
+      return { status: 200, body: { dias: [], dia: null, horarios: [], aviso: AVISO_SEM_EXPEDIENTE, semExpediente: true } }
+    }
+    const r = escolherDia(pedido.dia, diasDisponiveis(cfg.regras, agora, tz), todos, tz)
     return { status: 200, body: { dias: r.dias, dia: r.dia, horarios: r.horarios.map(paraHorario) } }
   }
 

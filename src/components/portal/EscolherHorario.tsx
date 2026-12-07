@@ -6,7 +6,7 @@ import { partesDataHora } from './formato'
 
 type Horario = { profissionalId: string; profissional: string; inicio: string; fim: string }
 type TipoOpcao = { id: string; nome: string; duracao: number; profissionais: { id: string; nome: string }[] }
-type Resposta = { dias?: string[]; dia?: string; horarios?: Horario[]; aviso?: string; error?: string }
+type Resposta = { dias?: string[]; dia?: string; horarios?: Horario[]; aviso?: string; semExpediente?: boolean; error?: string }
 
 const SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 const CARTAO = 'rounded-xl border border-linha bg-white p-3 text-[13px]'
@@ -21,7 +21,7 @@ function rotuloDia(ymd: string): { semana: string; dia: number } {
 export default function EscolherHorario(props: {
   token: string
   tz: string
-} & ({ modo: 'marcar'; tipos: TipoOpcao[] } | { modo: 'remarcar'; consultaId: string })) {
+} & ({ modo: 'marcar'; tipos: TipoOpcao[] } | { modo: 'remarcar'; consultaId: string; linkWhats: string | null })) {
   const { token, tz } = props
   const router = useRouter()
   const tipos = props.modo === 'marcar' ? props.tipos : []
@@ -32,6 +32,7 @@ export default function EscolherHorario(props: {
   const [horarios, setHorarios] = useState<Horario[]>([])
   const [carregando, setCarregando] = useState(true)
   const [aviso, setAviso] = useState<string | null>(null)
+  const [semExpediente, setSemExpediente] = useState(false)
   const [escolhido, setEscolhido] = useState<Horario | null>(null)
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
@@ -58,6 +59,7 @@ export default function EscolherHorario(props: {
         setDia(j.dia ?? null)
         setHorarios(j.horarios ?? [])
         setAviso(j.aviso ?? null)
+        setSemExpediente(j.semExpediente === true)
       }
     } catch {
       setAviso('Sem conexão. Tente novamente.')
@@ -103,6 +105,21 @@ export default function EscolherHorario(props: {
   const chip = (sel: boolean) =>
     `rounded-lg border px-2.5 py-1.5 text-xs ${sel ? 'border-petroleo bg-petroleo text-white' : 'border-petroleo-200 bg-white text-petroleo'}`
   const p = escolhido ? partesDataHora(escolhido.inicio, tz) : null
+
+  // Dentista ficou sem expediente depois que a página abriu: em vez dos dias, "Falar com a clínica".
+  if (semExpediente) {
+    const link = props.modo === 'remarcar' ? props.linkWhats : null
+    return (
+      <div className="rounded-xl border border-linha bg-white p-4 text-[13px] text-tinta-2">
+        <p>{aviso}</p>
+        {link && (
+          <a href={link} className="mt-2 block rounded-lg bg-petroleo-50 px-3 py-2 text-center text-xs font-semibold text-petroleo">
+            Falar com a clínica
+          </a>
+        )}
+      </div>
+    )
+  }
 
   return (
     <>

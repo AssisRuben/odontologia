@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { fakeAdmin } from '../fakeSupabase'
 import {
-  HORAS_LIVRES, podeAlterar, horariosRemarcar, horariosMarcar, diasDisponiveis, executarAcao, consultarHorarios, lerAcao,
+  HORAS_LIVRES, podeAlterar, horariosRemarcar, horariosMarcar, diasDisponiveis, executarAcao, consultarHorarios, lerAcao, semExpediente,
   ERRO_BLOQUEADA, ERRO_MUDOU, ERRO_PRAZO, ERRO_OCUPADO, ERRO_LIMITE, ERRO_TIPO, AVISO_SEM_EXPEDIENTE, ERRO_NAO_MARCOU,
   type PortalAgendaDeps,
 } from '@/lib/portal/agenda'
@@ -108,6 +108,11 @@ describe('horariosRemarcar', () => {
     expect(horas(r as { start: string }[])).toContain('08:00')
     const vazio = horariosRemarcar({ ...base, clinicHours: {} })
     expect(horas(vazio as { start: string }[])).toContain('08:00')
+  })
+  it('semExpediente: dentista ausente ou sem working_hours', () => {
+    expect(semExpediente(undefined)).toBe(true)
+    expect(semExpediente({ ...anne, workingHours: {} })).toBe(true)
+    expect(semExpediente(anne)).toBe(false)
   })
   it('dentista sem working_hours ou ausente → sem_expediente', () => {
     expect(horariosRemarcar({ ...base, profissional: { ...anne, workingHours: {} } })).toBe('sem_expediente')
@@ -338,7 +343,7 @@ describe('consultarHorarios', () => {
 
     const sem = deps({ carregar: vi.fn(async () => ({ profissionais: [{ ...anne, workingHours: {}, whatsappBooking: true }], ocupados: [] })) })
     const s = await consultarHorarios({ modo: 'remarcar', consultaId: C1, dia: '2026-12-11' }, sessao(), AGORA, sem.d)
-    expect(s.body).toMatchObject({ horarios: [], aviso: AVISO_SEM_EXPEDIENTE })
+    expect(s.body).toEqual({ dias: [], dia: null, horarios: [], aviso: AVISO_SEM_EXPEDIENTE, semExpediente: true })
     expect(AVISO_SEM_EXPEDIENTE).toBe('Para remarcar, fale com a clínica.')
   })
   it('marcar respeita tipo liberado e dentista', async () => {
