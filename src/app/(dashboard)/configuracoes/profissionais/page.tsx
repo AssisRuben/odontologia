@@ -182,7 +182,7 @@ export default function ProfissionaisPage() {
     }
 
     if (profId && (editing || form.whatsapp)) {
-      // Sem "Atende pelo WhatsApp" o horário editado não foi validado: mantém o salvo (normalizado).
+      // Sem "Aceita marcação online" o horário editado não foi validado: mantém o salvo (normalizado).
       let hours: Record<string, Periodos> = {}
       if (form.whatsapp) {
         for (const d of DIAS) if (semana[d.key].length) hours[d.key] = semana[d.key]
@@ -364,7 +364,7 @@ export default function ProfissionaisPage() {
               </div>
               <div className="border-t border-linha pt-4 space-y-3">
                 <label className="flex items-center justify-between gap-3 text-sm font-medium text-tinta">
-                  Atende pelo WhatsApp
+                  Aceita marcação online (WhatsApp e portal)
                   <input type="checkbox" role="switch" checked={form.whatsapp}
                     onChange={e => setForm(f => ({ ...f, whatsapp: e.target.checked }))}
                     className="w-5 h-5 accent-petroleo" />

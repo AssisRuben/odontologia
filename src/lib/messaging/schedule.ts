@@ -32,6 +32,8 @@ export interface PlanInput {
   payments: PaymentRow[]
   /** orçamentos 'sent' com link ativo */
   budgets: BudgetReminderRow[]
+  /** patient_id -> link do portal (só quem tem link; sem entrada, a linha {portal} some) */
+  portalLinks: Map<string, string>
 }
 
 export function dedupeKey(
@@ -107,6 +109,7 @@ function build(
     patient: t.patient,
     clinicName: input.clinicName,
     tz: input.cfg.timezone,
+    portal: input.portalLinks.get(t.patient.id),
     ...ctxArgs,
   })
   return {

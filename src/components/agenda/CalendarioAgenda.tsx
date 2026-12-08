@@ -273,6 +273,11 @@ export function CalendarioAgenda({
                     <MessageCircle size={13} strokeWidth={2.5} aria-label="Marcada pelo WhatsApp" />
                   </span>
                 )}
+                {apt.source === 'portal' && (
+                  <span title="Marcada pelo portal do paciente" style={{ display: 'inline-flex', verticalAlign: 'middle', marginRight: 4, fontSize: 10, fontWeight: 700 }}>
+                    Portal
+                  </span>
+                )}
                 {apt.status === 'in_progress' && <span className="ev-pulso" title="Em atendimento" aria-label="Em atendimento" />}
                 {apt.status === 'waiting' && (
                   <span title="Na sala de espera" style={{ display: 'inline-flex', verticalAlign: 'middle', marginRight: 4 }}>

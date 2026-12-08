@@ -45,7 +45,7 @@ describe('createAgendaDeps', () => {
     expect(r).toEqual({ ok: true, id: 'ap9' })
     expect(rpc).toHaveBeenCalledWith('book_whatsapp_appointment', {
       p_clinic_id: 'k1', p_patient_id: 'pa', p_professional_id: 'p1',
-      p_start: '2026-11-10T11:00:00Z', p_end: '2026-11-10T11:30:00Z', p_procedure: 'Avaliação', p_replace_id: null,
+      p_start: '2026-11-10T11:00:00Z', p_end: '2026-11-10T11:30:00Z', p_procedure: 'Avaliação', p_replace_id: null, p_source: 'whatsapp',
     })
   })
 

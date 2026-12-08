@@ -180,8 +180,8 @@ describe('reservaDasMarcas', () => {
     const dois = reservaDasMarcas(2, 0)
     const tres = reservaDasMarcas(3, 0)
     expect(um).toBeGreaterThan(0)
-    expect(dois - um).toBe(6) // 4 px da marquinha + 2 px de espaço
-    expect(tres - dois).toBe(6)
+    expect(dois - um).toBe(10) // 7 px da marquinha + 3 px de espaço
+    expect(tres - dois).toBe(10)
   })
 
   it('"+N" reserva mais, conforme os dígitos', () => {
@@ -194,8 +194,8 @@ describe('reservaDasMarcas', () => {
   })
 
   it('cobre a área ocupada: margem direita, marquinhas e "+N"', () => {
-    // 1 (além do recuo do bloco) + 3×4 + 2×2 (marquinhas) + 3 + 2×6 ("+1") + 3 (folga) = 35
-    expect(reservaDasMarcas(3, 1)).toBe(35)
+    // 1 (além do recuo do bloco) + 3×7 + 2×3 (marquinhas) + 4 + 2×7 ("+1") + 4 (contorno e folga) = 50
+    expect(reservaDasMarcas(3, 1)).toBe(50)
   })
 })
 

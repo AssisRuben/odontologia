@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { topoDentroDaJanela } from '@/lib/ui/posicaoMenu'
 import Link from 'next/link'
-import { X, Calendar, User2, Phone, FileText, Edit2, ExternalLink, ClipboardPlus, CheckCircle2, Check, CheckCheck, MessageCircle, ChevronDown, CircleDollarSign, CircleAlert, DoorOpen, Play, Flag, LogOut } from 'lucide-react'
+import { X, Calendar, User2, Phone, FileText, Edit2, ExternalLink, ClipboardPlus, CheckCircle2, Check, CheckCheck, MessageCircle, ChevronDown, CircleDollarSign, CircleAlert, DoorOpen, Play, Flag, LogOut, Globe } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { formatPhone } from '@/lib/utils'
@@ -152,10 +152,33 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
         <div className="flex items-start justify-between gap-2 mb-3">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-1">
-              {/* Etapa da consulta (inclui "Na saída"); para corrigir, "Mudar situação" lá embaixo */}
-              <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: statusColor + '20', color: statusColor }}>
-                {rotuloEtapa(atual)}
-              </span>
+              {/* Etapa da consulta (inclui "Na saída"). Quem edita a agenda muda a situação no próprio selo:
+                  a lista do navegador fica por cima dele, invisível, e o selo mostra a etapa. */}
+              {editarAgenda ? (
+                <span
+                  className="relative inline-flex items-center gap-1 rounded-full pl-2.5 pr-2 py-0.5 text-xs font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-petroleo has-[:disabled]:opacity-60"
+                  style={{ backgroundColor: statusColor + '20', color: statusColor, boxShadow: `inset 0 0 0 1px ${statusColor}55` }}
+                >
+                  {rotuloEtapa(atual)}
+                  <ChevronDown aria-hidden="true" className="w-3 h-3 shrink-0" />
+                  <select
+                    aria-label="Mudar situação"
+                    title="Mudar situação"
+                    value={situacao}
+                    disabled={salvando}
+                    onChange={(e) => mudarStatus(e.target.value as ValorSituacao)}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-wait"
+                  >
+                    {opcoesSituacao(situacao).map((o) => (
+                      <option key={o.value} value={o.value}>{o.label}</option>
+                    ))}
+                  </select>
+                </span>
+              ) : (
+                <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: statusColor + '20', color: statusColor }}>
+                  {rotuloEtapa(atual)}
+                </span>
+              )}
             </div>
             {erroStatus && <p role="alert" className="mb-1 text-xs text-red-600">{erroStatus}</p>}
             <h3 className="text-sm font-bold text-tinta leading-snug break-words">
@@ -244,6 +267,13 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
             </div>
           )}
 
+          {apt.source === 'portal' && (
+            <div className="flex items-center gap-2 text-xs text-tinta-3">
+              <Globe className="w-3.5 h-3.5 shrink-0" />
+              Portal
+            </div>
+          )}
+
           {apt.notes && (
             <p className="text-xs text-tinta-3 italic border-t border-porcelana pt-2 mt-2">
               {apt.notes}
@@ -318,25 +348,6 @@ export function PopoverConsulta({ appointment: apt, anchorRect, onClose, onEdit,
             )}
           </div>
 
-          {/* Mudar situação: para correções, com todas as situações */}
-          {editarAgenda && (
-            <label className="flex items-center justify-between gap-2 pt-1 text-xs text-tinta-3">
-              Mudar situação
-              <span className="relative inline-flex items-center">
-                <select
-                  value={situacao}
-                  disabled={salvando}
-                  onChange={(e) => mudarStatus(e.target.value as ValorSituacao)}
-                  className="appearance-none cursor-pointer bg-white border border-linha rounded-lg pl-2 pr-6 h-7 text-xs text-tinta-2 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-petroleo disabled:cursor-wait disabled:opacity-60"
-                >
-                  {opcoesSituacao(situacao).map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-1.5 w-3 h-3" />
-              </span>
-            </label>
-          )}
         </div>
       </div>
     </div>

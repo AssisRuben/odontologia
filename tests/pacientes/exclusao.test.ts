@@ -19,6 +19,11 @@ describe('mensagemExclusao', () => {
     expect(m.match(/outros registros/g)).toHaveLength(1)
   })
 
+  it('documentos emitidos têm rótulo próprio', () => {
+    const m = mensagemExclusao({ ok: false, motivo: 'tem_historico', tabelas: ['issued_documents'] })!
+    expect(m).toContain('documentos emitidos')
+  })
+
   it('sem permissão e não encontrado', () => {
     expect(mensagemExclusao({ ok: false, motivo: 'sem_permissao' })).toContain('permissão')
     expect(mensagemExclusao({ ok: false, motivo: 'nao_encontrado' })).toContain('não foi encontrado')

@@ -5,6 +5,7 @@ import { X, CheckCircle2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import type { Patient, InsurancePlan } from '@/types'
 import { normalizeCpf } from '@/lib/payments/cpf'
+import { exibirCpfCnpj, exibirTelefone, mascaraCpf, mascaraTelefone, soDigitos } from '@/lib/mascaras'
 import { validarCarteirinha } from '@/lib/convenios/cadastro'
 import { usePode } from '@/lib/acesso/tela'
 import { mensagemExclusao, type RespostaExclusao } from '@/lib/pacientes/exclusao'
@@ -65,9 +66,9 @@ export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose,
   useEffect(() => {
     if (!open) return
     setName(patient?.name ?? inicial?.name ?? '')
-    setCpf(patient?.cpf || '')
-    setPhone(patient?.phone ?? inicial?.phone ?? '')
-    setWhatsapp(patient?.whatsapp || '')
+    setCpf(exibirCpfCnpj(patient?.cpf))
+    setPhone(exibirTelefone(patient?.phone ?? inicial?.phone))
+    setWhatsapp(exibirTelefone(patient?.whatsapp))
     setEmail(patient?.email || '')
     setBirthdate(patient?.birthdate || '')
     setGender(patient?.gender || '')
@@ -82,7 +83,7 @@ export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose,
     setZip(patient?.address?.zip || '')
     setOptOut(!!patient?.whatsapp_opt_out)
     setPayerName(patient?.payer_name || '')
-    setPayerCpf(patient?.payer_cpf || '')
+    setPayerCpf(exibirCpfCnpj(patient?.payer_cpf))
     setSaved(false)
     setError('')
     setConfirmando(false)
@@ -120,9 +121,9 @@ export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose,
     const supabase = createClient()
     const dados = {
       name: name.trim(),
-      cpf: cpf || null,
-      phone: phone || null,
-      whatsapp: whatsapp || null,
+      cpf: soDigitos(cpf) || null,
+      phone: soDigitos(phone) || null,
+      whatsapp: soDigitos(whatsapp) || null,
       email: email || null,
       birthdate: birthdate || null,
       gender: gender || null,
@@ -180,7 +181,7 @@ export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose,
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-sm font-medium text-tinta mb-1">CPF</label>
-                  <input value={cpf} onChange={e => setCpf(e.target.value)} placeholder="000.000.000-00"
+                  <input value={cpf} onChange={e => setCpf(mascaraCpf(e.target.value))} placeholder="000.000.000-00" inputMode="numeric"
                     className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo" />
                 </div>
                 <div>
@@ -228,12 +229,12 @@ export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose,
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-sm font-medium text-tinta mb-1">Telefone</label>
-                  <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="(11) 99999-0000"
+                  <input value={phone} onChange={e => setPhone(mascaraTelefone(e.target.value))} placeholder="(11) 99999-0000" type="tel" inputMode="tel"
                     className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo" />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-tinta mb-1">WhatsApp</label>
-                  <input value={whatsapp} onChange={e => setWhatsapp(e.target.value)} placeholder="(11) 99999-0000"
+                  <input value={whatsapp} onChange={e => setWhatsapp(mascaraTelefone(e.target.value))} placeholder="(11) 99999-0000" type="tel" inputMode="tel"
                     className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo" />
                 </div>
               </div>
@@ -308,7 +309,7 @@ export function ModalEditarPaciente({ open, patient, clinicId, inicial, onClose,
               </div>
               <div>
                 <label className="block text-sm font-medium text-tinta mb-1">CPF do responsável</label>
-                <input value={payerCpf} onChange={e => setPayerCpf(e.target.value)} placeholder="000.000.000-00"
+                <input value={payerCpf} onChange={e => setPayerCpf(mascaraCpf(e.target.value))} placeholder="000.000.000-00" inputMode="numeric"
                   className="w-full h-10 px-3 rounded-lg border border-linha text-sm focus:outline-none focus:ring-2 focus:ring-petroleo" />
               </div>
             </div>

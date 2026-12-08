@@ -33,12 +33,14 @@ import { TabTratamentos } from '@/components/paciente/TabTratamentos'
 import { TabProteses } from '@/components/paciente/TabProteses'
 import { TabConsultas } from '@/components/paciente/TabConsultas'
 import { FaixaEmAtendimento } from '@/components/paciente/FaixaEmAtendimento'
+import { PortalDoPaciente } from '@/components/paciente/PortalDoPaciente'
 import { useClinicStore } from '@/store/clinicStore'
 import { ModalEnviarWhatsApp } from '@/components/mensagens/ModalEnviarWhatsApp'
 import ListaPagamentos from '@/components/pagamentos/ListaPagamentos'
 import { ModalNovaCobranca } from '@/components/pagamentos/ModalNovaCobranca'
 import { normalizePhone } from '@/lib/messaging/phone'
 import { abaPermitida, usePode } from '@/lib/acesso/tela'
+import { exibirCpfCnpj } from '@/lib/mascaras'
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -356,6 +358,8 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
                     Categorizar
                   </button>}
                 </div>
+
+                <PortalDoPaciente patientId={patient.id} podeEscrever={editarPaciente} />
               </div>
 
               {/* Ações */}
@@ -432,7 +436,7 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
                     value={patient.insurance_plan?.name || 'Particular'}
                   />
                   {patient.cpf && (
-                    <InfoRow label="CPF" value={patient.cpf} />
+                    <InfoRow label="CPF" value={exibirCpfCnpj(patient.cpf)} />
                   )}
                   {(patient.payer_name || patient.payer_cpf) && (
                     <InfoRow
@@ -591,7 +595,13 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
 
         {/* ── Documentos ──────────────────────────────────────────────────── */}
         {aba === 'documentos' && clinicId && (
-          <TabDocumentos patientId={patient.id} clinicId={clinicId} />
+          <TabDocumentos
+            patientId={patient.id}
+            clinicId={clinicId}
+            paciente={{ id: patient.id, name: patient.name, cpf: patient.cpf ?? null, nascimento: patient.birthdate ?? null, sexo: patient.gender ? (GENDER_PT[patient.gender] || patient.gender) : null }}
+            consultas={appointments.map(a => ({ id: a.id, start_time: a.start_time, end_time: a.end_time, status: a.status, professional_id: a.professional_id }))}
+            professionals={professionals}
+          />
         )}
       </div>
 

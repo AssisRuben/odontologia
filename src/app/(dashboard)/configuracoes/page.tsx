@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useClinicStore } from '@/store/clinicStore'
 import { rotaPermitida } from '@/lib/acesso/tela'
-import { Building2, Users, UserCog, ShieldCheck, CreditCard, MessageSquare, Shield, FileText, Wallet, Sparkles, Bot, FlaskConical, Receipt, Tag, ChevronRight } from 'lucide-react'
+import { Building2, Users, UserCog, ShieldCheck, CreditCard, MessageSquare, Shield, FileText, Wallet, Sparkles, Bot, FlaskConical, Receipt, Tag, Smartphone, ChevronRight } from 'lucide-react'
 
 const configCards = [
   {
@@ -103,6 +103,13 @@ const configCards = [
     description: 'Assistente virtual que responde os pacientes no WhatsApp.',
     icon: Bot,
     color: '#14B8A6',
+  },
+  {
+    id: 'portal',
+    title: 'Portal do paciente',
+    description: 'Link para o paciente ver e remarcar consultas, tratamento e pagamentos.',
+    icon: Smartphone,
+    color: '#0EA5E9',
   },
 ]
 

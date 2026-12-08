@@ -6,13 +6,15 @@ import { DEFAULT_TEMPLATES } from '@/lib/messaging/templates'
 const read = (f: string) =>
   readFileSync(path.resolve(__dirname, '../../supabase', f), 'utf8').replace(/\r\n/g, '\n')
 
-describe.each(['2026-11-04-cobranca-asaas.sql', '2026-11-05-funil-orcamentos.sql', 'schema.sql'])('%s', (file) => {
+describe.each(['2026-11-04-cobranca-asaas.sql', '2026-11-05-funil-orcamentos.sql', '2026-12-04-portal-paciente.sql', 'schema.sql'])('%s', (file) => {
   const sql = read(file)
   const budgetOnly = (t: string) => t.startsWith('budget')
   const entries = Object.entries(DEFAULT_TEMPLATES).filter(([t]) =>
     file === '2026-11-04-cobranca-asaas.sql' ? !budgetOnly(t) : file === '2026-11-05-funil-orcamentos.sql' ? budgetOnly(t) : true,
   )
-  it.each(entries)('contém o modelo padrão de %s', (_type, template) => {
+  // Migração histórica: os modelos de confirmação/lembrete ganharam {portal} depois (no SQL do portal e no schema.sql).
+  const cur = file === '2026-11-04-cobranca-asaas.sql' ? entries.filter(([t]) => t !== 'confirmation' && t !== 'reminder') : entries
+  it.each(cur)('contém o modelo padrão de %s', (_type, template) => {
     expect(sql).toContain(template.replace(/'/g, "''"))
   })
 })

@@ -12,6 +12,7 @@ const ROTULOS: Record<string, string> = {
   budgets: 'orçamentos',
   payments: 'pagamentos',
   documents: 'documentos',
+  issued_documents: 'documentos emitidos',
   insurance_guides: 'guias de convênio',
   prosthetics: 'próteses',
   messages: 'mensagens de WhatsApp',

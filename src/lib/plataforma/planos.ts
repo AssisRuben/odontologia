@@ -1,4 +1,4 @@
-import { MODULOS_ESSENCIAIS, MODULOS_OPCIONAIS, type Modulo } from '@/lib/acesso/modulos'
+import { MODULOS_ESSENCIAIS, MODULOS_OPCIONAIS_DE_PLANO, type Modulo, type ModuloDePlano } from '@/lib/acesso/modulos'
 
 export type PlanoInput = {
   nome: string
@@ -6,11 +6,16 @@ export type PlanoInput = {
   precoCentavos: number
   maxProfissionais: number | null
   diasTeste: number
-  /** Só os opcionais: os essenciais valem sempre e são descartados. */
-  modulos: Modulo[]
+  /** Só os opcionais (e os de plano, como o portal): os essenciais valem sempre e são descartados. */
+  modulos: ModuloDePlano[]
   publico: boolean
   ativo: boolean
   ordem: number
+}
+
+/** Plano em branco do formulário do Admin: o portal do paciente já vem marcado. */
+export function planoVazio(): Pick<PlanoInput, 'modulos'> {
+  return { modulos: ['portal_paciente'] }
 }
 
 type Resultado = { ok: true; input: Partial<PlanoInput> } | { ok: false; error: string }
@@ -53,11 +58,11 @@ export function validarPlano(raw: unknown, { parcial = false }: { parcial?: bool
   } else if (!parcial) out.diasTeste = 14
   if (tem('modulos')) {
     if (!Array.isArray(r.modulos)) return { ok: false, error: 'Módulos inválidos.' }
-    const lista: Modulo[] = []
+    const lista: ModuloDePlano[] = []
     for (const m of r.modulos) {
       if (MODULOS_ESSENCIAIS.includes(m as Modulo)) continue
-      if (!MODULOS_OPCIONAIS.includes(m as Modulo)) return { ok: false, error: 'Módulo inválido.' }
-      if (!lista.includes(m as Modulo)) lista.push(m as Modulo)
+      if (!MODULOS_OPCIONAIS_DE_PLANO.includes(m as ModuloDePlano)) return { ok: false, error: 'Módulo inválido.' }
+      if (!lista.includes(m as ModuloDePlano)) lista.push(m as ModuloDePlano)
     }
     out.modulos = lista
   } else if (!parcial) out.modulos = []

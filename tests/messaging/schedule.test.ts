@@ -35,7 +35,7 @@ function input(o: Partial<PlanInput> = {}): PlanInput {
   return {
     now: NOW, clinicId: 'c1', clinicName: 'Clínica X', cfg, settings: settings(),
     patients: new Map([['p1', patient()]]),
-    upcoming: [], lastCompleted: [], patientsWithFuture: new Set(), payments: [], budgets: [], ...o,
+    upcoming: [], lastCompleted: [], patientsWithFuture: new Set(), payments: [], budgets: [], portalLinks: new Map(), ...o,
   }
 }
 const withPatient = (p: Partial<PatientRow>) => new Map([['p1', patient(p)]])
@@ -265,5 +265,21 @@ describe('planMessages - budget_reminder', () => {
     expect(staleReason(it_, NOW, { budget: { status: 'sent', active_link_id: 'l2' } })).toBe('decided')
     expect(staleReason(it_, NOW, { budget: { status: 'sent', active_link_id: null } })).toBe('decided')
     expect(staleReason(it_, NOW, { budget: null })).toBe('decided')
+  })
+})
+
+describe('planMessages - {portal}', () => {
+  const reminder = () => settings({ confirmation: false, recall: false, birthday: false, charge: false, payment_due: false, budget_reminder: false })
+  const confirmed = () => appt({ status: 'confirmed', start_time: '2026-11-03T14:00:00Z' })
+  it('coloca o link do portal no corpo do lembrete', () => {
+    const [i] = planMessages(input({ settings: reminder(), upcoming: [confirmed()], portalLinks: new Map([['p1', 'https://x/p/T']]) }))
+    expect(i.type).toBe('reminder')
+    expect(i.body).toContain('Veja, confirme ou remarque: https://x/p/T')
+  })
+  it('paciente fora do mapa fica sem a linha do portal', () => {
+    const [i] = planMessages(input({ settings: reminder(), upcoming: [confirmed()] }))
+    expect(i.body).not.toContain('Veja, confirme')
+    expect(i.body).not.toContain('{portal}')
+    expect(i.body).toBe(i.body.trimEnd())
   })
 })
