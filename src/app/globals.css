@@ -218,20 +218,20 @@ body {
   right: 7px;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   pointer-events: none;
 }
 .fc-dental .ev-marca {
-  width: 4px;
-  height: 12px;
-  border-radius: 1px;
-  box-shadow: 0 0 0 1.5px #fff;
+  width: 7px;
+  height: 18px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px #fff;
 }
 .fc-dental .ev-marcas-mais {
   margin-left: 1px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  line-height: 12px;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
 .fc-dental .ev-hora {

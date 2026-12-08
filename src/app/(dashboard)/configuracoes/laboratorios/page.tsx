@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { ChevronLeft } from 'lucide-react'
 import { usePode } from '@/lib/acesso/tela'
+import { exibirTelefone, mascaraTelefone } from '@/lib/mascaras'
 
 type Laboratorio = {
   id: string
@@ -101,7 +102,7 @@ export default function LaboratoriosPage() {
   function abrirEdicao(l: Laboratorio) {
     setError('')
     setEditId(l.id)
-    setEdit({ name: l.name, phone: l.phone ?? '', notes: l.notes ?? '' })
+    setEdit({ name: l.name, phone: exibirTelefone(l.phone), notes: l.notes ?? '' })
   }
 
   async function salvarEdicao(e: React.FormEvent) {
@@ -136,8 +137,8 @@ export default function LaboratoriosPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input aria-label="Nome do laboratório" placeholder="Nome" value={novo.name}
               onChange={(e) => setNovo((n) => ({ ...n, name: e.target.value }))} className={inputCls} />
-            <input aria-label="Telefone do laboratório" placeholder="Telefone (opcional)" inputMode="tel" value={novo.phone}
-              onChange={(e) => setNovo((n) => ({ ...n, phone: e.target.value }))} className={inputCls} />
+            <input aria-label="Telefone do laboratório" placeholder="Telefone (opcional)" type="tel" inputMode="tel" value={novo.phone}
+              onChange={(e) => setNovo((n) => ({ ...n, phone: mascaraTelefone(e.target.value) }))} className={inputCls} />
           </div>
           <input aria-label="Observação do laboratório" placeholder="Observação (opcional)" value={novo.notes}
             onChange={(e) => setNovo((n) => ({ ...n, notes: e.target.value }))} className={inputCls} />
@@ -167,8 +168,8 @@ export default function LaboratoriosPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <input aria-label="Nome" value={edit.name}
                       onChange={(e) => setEdit((d) => ({ ...d, name: e.target.value }))} className={inputCls} />
-                    <input aria-label="Telefone" inputMode="tel" value={edit.phone}
-                      onChange={(e) => setEdit((d) => ({ ...d, phone: e.target.value }))} className={inputCls} />
+                    <input aria-label="Telefone" type="tel" inputMode="tel" value={edit.phone}
+                      onChange={(e) => setEdit((d) => ({ ...d, phone: mascaraTelefone(e.target.value) }))} className={inputCls} />
                   </div>
                   <input aria-label="Observação" value={edit.notes}
                     onChange={(e) => setEdit((d) => ({ ...d, notes: e.target.value }))} className={inputCls} />
@@ -191,7 +192,7 @@ export default function LaboratoriosPage() {
                       )}
                     </div>
                     <p className="text-xs text-tinta-3 mt-0.5">
-                      {[l.phone, `${l.emAndamento} em andamento`].filter(Boolean).join(' · ')}
+                      {[exibirTelefone(l.phone), `${l.emAndamento} em andamento`].filter(Boolean).join(' · ')}
                     </p>
                     {l.notes && <p className="text-xs text-tinta-3 mt-0.5">{l.notes}</p>}
                   </div>

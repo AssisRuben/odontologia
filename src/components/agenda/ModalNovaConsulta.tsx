@@ -14,6 +14,7 @@ import { mensagemErroEtiquetas, type Etiqueta } from '@/lib/agenda/etiquetas'
 import { FormCadastroPaciente } from '@/components/paciente/FormCadastroPaciente'
 import type { Patient, Professional, InsurancePlan } from '@/types'
 import { formatPhone } from '@/lib/utils'
+import { mascaraTelefone, soDigitos } from '@/lib/mascaras'
 
 // Builds an ISO string with the browser's local timezone offset
 // e.g. "2026-06-02T13:00:00-03:00" for UTC-3 browsers
@@ -160,7 +161,7 @@ export function ModalNovaConsulta({
     setSalvandoRapido(true)
     setErroRapido('')
     const { data, error: err } = await createClient().from('patients')
-      .insert({ clinic_id: clinicId, name: nome, phone: rapido.telefone.trim() })
+      .insert({ clinic_id: clinicId, name: nome, phone: soDigitos(rapido.telefone) || null })
       .select().single()
     setSalvandoRapido(false)
     if (err || !data) { setErroRapido('Não foi possível cadastrar o paciente. Tente de novo.'); return }
@@ -380,7 +381,7 @@ export function ModalNovaConsulta({
                     type="tel"
                     inputMode="tel"
                     value={rapido.telefone}
-                    onChange={(e) => setRapido({ ...rapido, telefone: e.target.value })}
+                    onChange={(e) => setRapido({ ...rapido, telefone: mascaraTelefone(e.target.value) })}
                     placeholder="Telefone (00) 00000-0000"
                     className="w-full h-10 px-3 rounded-lg border border-linha text-sm bg-white focus:outline-none focus:ring-2 focus:ring-petroleo"
                   />

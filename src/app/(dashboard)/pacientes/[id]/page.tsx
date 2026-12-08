@@ -40,6 +40,7 @@ import ListaPagamentos from '@/components/pagamentos/ListaPagamentos'
 import { ModalNovaCobranca } from '@/components/pagamentos/ModalNovaCobranca'
 import { normalizePhone } from '@/lib/messaging/phone'
 import { abaPermitida, usePode } from '@/lib/acesso/tela'
+import { exibirCpfCnpj } from '@/lib/mascaras'
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -435,7 +436,7 @@ function PacienteDetalhe({ params }: { params: Promise<{ id: string }> }) {
                     value={patient.insurance_plan?.name || 'Particular'}
                   />
                   {patient.cpf && (
-                    <InfoRow label="CPF" value={patient.cpf} />
+                    <InfoRow label="CPF" value={exibirCpfCnpj(patient.cpf)} />
                   )}
                   {(patient.payer_name || patient.payer_cpf) && (
                     <InfoRow

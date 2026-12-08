@@ -6,6 +6,7 @@ import { ChevronLeft, CheckCircle2, Plus, Trash2 } from 'lucide-react'
 import { MAX_TIPOS } from '@/lib/agente/agendamento/config'
 import { usePode } from '@/lib/acesso/tela'
 import type { TipoConsulta, RegrasAgendamento } from '@/lib/agente/agendamento/config'
+import { exibirTelefone } from '@/lib/mascaras'
 
 type Hours = Record<string, [string, string] | undefined>
 
@@ -405,7 +406,7 @@ export default function AgenteConfigPage() {
                 <p className="text-xs font-medium text-tinta-3">O agente também usa estes dados da clínica</p>
                 <p className="text-tinta">{view.clinica.name}</p>
                 <p className="text-tinta-3">Endereço: {view.clinica.address || 'não informado'}</p>
-                <p className="text-tinta-3">Telefone: {view.clinica.phone || 'não informado'}</p>
+                <p className="text-tinta-3">Telefone: {exibirTelefone(view.clinica.phone) || 'não informado'}</p>
                 <p className="text-xs"><Link href="/configuracoes/clinica" className={linkCls}>Editar dados da clínica</Link></p>
                 <p className="text-tinta-3 pt-1">
                   Convênios: {view.convenios.length ? view.convenios.join(', ') : 'nenhum cadastrado'}
